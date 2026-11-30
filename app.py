@@ -53,7 +53,7 @@ Các quy tắc bạn cần tuân theo như sau:
 """
 
 DAY_NAMES = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
-WINDOWS = {"Sáng": (6 * 60, 12 * 60), "Chiều": (12 * 60, 18 * 60), "Tối": (18 * 60, 22 * 60 + 30)}
+WINDOWS = {"Sáng": (7 * 60, 12 * 60), "Chiều": (12 * 60, 18 * 60), "Tối": (18 * 60, 22 * 60 + 30)}
 MAX_SESSION, MIN_SESSION, BUFFER = 90, 30, 15
 
 TIMETABLE_HEADERS = ["Môn học", "Thứ", "Giờ bắt đầu", "Giờ kết thúc", "Phòng"]
