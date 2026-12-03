@@ -3,7 +3,7 @@
 //   xám = giờ học trên trường (từ bảng thời khóa biểu), xanh = buổi tự học do thuật toán xếp
 // Chạy sau app.js
 // ============================================================
-PAGE_META['week'] = { category: 'Kế hoạch', title: 'Lịch tuần' };
+PAGE_META['week'] = { category: 'Kế hoạch', title: 'Lịch học & Bài tập' };
 
 const WEEK_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const GRID_START = 6 * 60, GRID_END = 22 * 60 + 30;      // khớp với khung xếp lịch của backend

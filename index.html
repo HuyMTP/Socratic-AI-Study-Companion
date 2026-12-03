@@ -575,6 +575,16 @@
             box-shadow: var(--shadow-sm);
         }
 
+        .plan-actions-group {
+            display: none;
+            gap: 8px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .plan-actions-group.active { display: flex; }
+        .plan-tab-panel { display: none; }
+        .plan-tab-panel.active { display: block; }
+
         .icon-inline {
             width: 16px;
             height: 16px;
@@ -1436,6 +1446,20 @@
                 max-width: none;
                 align-items: stretch;
             }
+            .view-tabs {
+                display: grid;
+                grid-template-columns: repeat(3, 1fr);
+                width: 100%;
+            }
+            .view-tab {
+                padding: 8px 6px;
+                font-size: 0.78rem;
+                line-height: 1.25;
+                text-align: center;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -1504,11 +1528,7 @@
             </div>
             <button class="nav-item" data-page="week" onclick="navigateTo('week')">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h2M14 14h2M8 18h2"/></svg>
-                <span>Lịch tuần</span>
-            </button>
-            <button class="nav-item" data-page="tasks-deadlines" onclick="navigateTo('tasks-deadlines')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                <span>Bài tập &amp; Hạn nộp</span>
+                <span>Lịch học &amp; Bài tập</span>
             </button>
             <button class="nav-item" data-page="ai-scheduler" onclick="navigateTo('ai-scheduler')">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 3l1.9 4.2L18 9.1l-4.1 1.9L12 15l-1.9-4L6 9.1l4.1-1.9L12 3z"/><path d="M5 18l.8 1.8L7.5 20.5l-1.7.7L5 23l-.8-1.8-1.7-.7 1.7-.7L5 18z"/></svg>
@@ -1585,7 +1605,7 @@
                         <div class="card-caption" style="margin:0;">Tài liệu đã nạp</div>
                     </div>
                     <div class="stat-card" role="button" tabindex="0" onclick="navigateTo('study-calendar')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('study-calendar');}">
-                        <div class="stat-label">Giờ học trên lớp</div>
+                        <div class="stat-label">Thời khóa biểu</div>
                         <div id="dashClassCount" class="stat-value">2</div>
                         <div class="card-caption" style="margin:0;">Môn cố định</div>
                     </div>
@@ -1733,78 +1753,6 @@
                         <h3 class="card-title" style="margin-bottom:6px;">Nội dung trích xuất</h3>
                         <p class="card-caption">Xem nhanh văn bản đã đọc từ tài liệu.</p>
                         <pre id="contextPreviewBox" class="context-preview">Chưa có nội dung trích xuất.</pre>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ==================== TRANG 4: GIỜ HỌC TRÊN LỚP ==================== -->
-            <section id="page-study-calendar" class="page-view">
-                <div class="page-header">
-                    <div>
-                        <h1 class="page-title">Lịch tuần &amp; Giờ học trên lớp</h1>
-                        <p class="page-subtitle">Cập nhật giờ lên lớp cố định để xếp buổi tự học không bị trùng.</p>
-                    </div>
-                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                        <button type="button" class="btn-dark-pill" onclick="addRow('ttBody', 5)">+ Thêm môn học</button>
-                        <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
-                        <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại</button>
-                    </div>
-                </div>
-
-                <div class="view-tabs" role="tablist" aria-label="Chế độ xem lịch">
-                    <button type="button" class="view-tab" role="tab" aria-selected="false" onclick="navigateTo('week')">Lưới tuần</button>
-                    <button type="button" class="view-tab active" role="tab" aria-selected="true" onclick="navigateTo('study-calendar')">Giờ học trên lớp</button>
-                </div>
-
-                <div class="finto-card">
-                    <p class="card-caption">Cột <strong>Thứ</strong> nhập 2–7 hoặc CN, cột <strong>Giờ</strong> nhập dạng 07:00. Hỗ trợ dán nhanh từ Excel bằng <strong>Ctrl + V</strong>.</p>
-                    <div class="table-wrap">
-                        <table class="finto-table">
-                            <thead>
-                                <tr>
-                                    <th>Môn học</th>
-                                    <th style="width:90px;">Thứ</th>
-                                    <th style="width:130px;">Giờ bắt đầu</th>
-                                    <th style="width:130px;">Giờ kết thúc</th>
-                                    <th style="width:120px;">Phòng học</th>
-                                    <th style="width:46px;" aria-label="Xóa dòng"></th>
-                                </tr>
-                            </thead>
-                            <tbody id="ttBody"></tbody>
-                        </table>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ==================== TRANG 5: BÀI TẬP & HẠN NỘP ==================== -->
-            <section id="page-tasks-deadlines" class="page-view">
-                <div class="page-header">
-                    <div>
-                        <h1 class="page-title">Bài tập &amp; Hạn nộp</h1>
-                        <p class="page-subtitle">Danh sách bài tập, đề cương ôn thi và số giờ ước tính.</p>
-                    </div>
-                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                        <button type="button" class="btn-dark-pill" onclick="addRow('dlBody', 4)">+ Thêm bài tập</button>
-                        <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
-                        <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại</button>
-                    </div>
-                </div>
-
-                <div class="finto-card">
-                    <p class="card-caption">Hỗ trợ dán nhiều dòng từ Excel bằng <strong>Ctrl + V</strong>.</p>
-                    <div class="table-wrap">
-                        <table class="finto-table">
-                            <thead>
-                                <tr>
-                                    <th>Tên bài tập / Nội dung ôn</th>
-                                    <th>Môn học</th>
-                                    <th style="width:140px;">Hạn nộp (dd/mm)</th>
-                                    <th style="width:150px;">Số giờ cần học</th>
-                                    <th style="width:46px;" aria-label="Xóa dòng"></th>
-                                </tr>
-                            </thead>
-                            <tbody id="dlBody"></tbody>
-                        </table>
                     </div>
                 </div>
             </section>
@@ -2059,35 +2007,91 @@
                 </div>
             </section>
 
-            <!-- ==================== TRANG 12: LỊCH TUẦN ==================== -->
+            <!-- ==================== TRANG HUB: LỊCH HỌC & BÀI TẬP ==================== -->
             <section id="page-week" class="page-view">
                 <div class="page-header">
                     <div>
-                        <h1 class="page-title">Lịch tuần &amp; Giờ học trên lớp</h1>
-                        <p class="page-subtitle">Theo dõi giờ học trên trường và các buổi tự học trong tuần.</p>
+                        <h1 class="page-title">Lịch học &amp; Bài tập</h1>
+                        <p class="page-subtitle">Quản lý thời khóa biểu trên lớp, bài tập cần làm và lịch tự học trong tuần.</p>
                     </div>
-                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                        <button type="button" class="btn-dark-pill" onclick="shiftWeek(-1)">◀ Tuần trước</button>
-                        <button type="button" class="btn-dark-pill" onclick="shiftWeek(0)">Tuần này</button>
-                        <button type="button" class="btn-dark-pill" onclick="shiftWeek(1)">Tuần sau ▶</button>
-                    </div>
-                </div>
-
-                <div class="view-tabs" role="tablist" aria-label="Chế độ xem lịch">
-                    <button type="button" class="view-tab active" role="tab" aria-selected="true" onclick="navigateTo('week')">Lưới tuần</button>
-                    <button type="button" class="view-tab" role="tab" aria-selected="false" onclick="navigateTo('study-calendar')">Giờ học trên lớp</button>
-                </div>
-
-                <div class="finto-card">
-                    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
-                        <h3 id="weekTitle" class="card-title"></h3>
-                        <div style="display:flex; gap:16px; font-size:0.84rem; color:var(--text-secondary); align-items:center;">
-                            <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--week-class-bg); border:1px solid var(--week-class-border); display:inline-block;"></span>Giờ học trên trường</span>
-                            <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--week-study-bg); border:1px solid var(--week-study-border); display:inline-block;"></span>Buổi tự học</span>
+                    <div>
+                        <div id="planActions-week" class="plan-actions-group active">
+                            <button type="button" class="btn-dark-pill" onclick="shiftWeek(-1)">◀ Tuần trước</button>
+                            <button type="button" class="btn-dark-pill" onclick="shiftWeek(0)">Tuần này</button>
+                            <button type="button" class="btn-dark-pill" onclick="shiftWeek(1)">Tuần sau ▶</button>
+                        </div>
+                        <div id="planActions-study-calendar" class="plan-actions-group">
+                            <button type="button" class="btn-dark-pill" onclick="addRow('ttBody', 5)">+ Thêm môn học</button>
+                            <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
+                            <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại</button>
+                        </div>
+                        <div id="planActions-tasks-deadlines" class="plan-actions-group">
+                            <button type="button" class="btn-dark-pill" onclick="addRow('dlBody', 4)">+ Thêm bài tập</button>
+                            <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
+                            <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại</button>
                         </div>
                     </div>
-                    <div style="overflow-x:auto;"><div id="weekGrid"></div></div>
-                    <p id="weekEmptyHint" class="card-caption" style="margin-top:14px; margin-bottom:0;">Chưa có buổi tự học nào. Vào <button type="button" style="background:none;border:none;color:var(--primary);font-weight:600;cursor:pointer;padding:0;text-decoration:underline;font-family:inherit;font-size:inherit;" onclick="navigateTo('ai-scheduler')">Tạo lịch tự học</button> để xếp lịch ngay.</p>
+                </div>
+
+                <div class="view-tabs" role="tablist" aria-label="Chuyển mục lịch học và bài tập">
+                    <button type="button" class="view-tab active" role="tab" aria-selected="true" data-plan-tab="week" onclick="navigateTo('week')">Lịch tuần</button>
+                    <button type="button" class="view-tab" role="tab" aria-selected="false" data-plan-tab="study-calendar" onclick="navigateTo('study-calendar')">Thời khóa biểu</button>
+                    <button type="button" class="view-tab" role="tab" aria-selected="false" data-plan-tab="tasks-deadlines" onclick="navigateTo('tasks-deadlines')">Bài tập &amp; Hạn nộp</button>
+                </div>
+
+                <div id="planPanel-week" class="plan-tab-panel active" role="tabpanel">
+                    <div class="finto-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+                            <h3 id="weekTitle" class="card-title"></h3>
+                            <div style="display:flex; gap:16px; font-size:0.84rem; color:var(--text-secondary); align-items:center;">
+                                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--week-class-bg); border:1px solid var(--week-class-border); display:inline-block;"></span>Giờ học trên trường</span>
+                                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--week-study-bg); border:1px solid var(--week-study-border); display:inline-block;"></span>Buổi tự học</span>
+                            </div>
+                        </div>
+                        <div style="overflow-x:auto;"><div id="weekGrid"></div></div>
+                        <p id="weekEmptyHint" class="card-caption" style="margin-top:14px; margin-bottom:0;">Chưa có buổi tự học nào. Vào <button type="button" style="background:none;border:none;color:var(--primary);font-weight:600;cursor:pointer;padding:0;text-decoration:underline;font-family:inherit;font-size:inherit;" onclick="navigateTo('ai-scheduler')">Tạo lịch tự học</button> để xếp lịch ngay.</p>
+                    </div>
+                </div>
+
+                <div id="planPanel-study-calendar" class="plan-tab-panel" role="tabpanel">
+                    <div class="finto-card">
+                        <p class="card-caption">Cột <strong>Thứ</strong> nhập 2–7 hoặc CN, cột <strong>Giờ</strong> nhập dạng 07:00. Hỗ trợ dán nhanh từ Excel bằng <strong>Ctrl + V</strong>.</p>
+                        <div class="table-wrap">
+                            <table class="finto-table">
+                                <thead>
+                                    <tr>
+                                        <th>Môn học</th>
+                                        <th style="width:90px;">Thứ</th>
+                                        <th style="width:130px;">Giờ bắt đầu</th>
+                                        <th style="width:130px;">Giờ kết thúc</th>
+                                        <th style="width:120px;">Phòng học</th>
+                                        <th style="width:46px;" aria-label="Xóa dòng"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="ttBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="planPanel-tasks-deadlines" class="plan-tab-panel" role="tabpanel">
+                    <div class="finto-card">
+                        <p class="card-caption">Hỗ trợ dán nhiều dòng từ Excel bằng <strong>Ctrl + V</strong>.</p>
+                        <div class="table-wrap">
+                            <table class="finto-table">
+                                <thead>
+                                    <tr>
+                                        <th>Tên bài tập / Nội dung ôn</th>
+                                        <th>Môn học</th>
+                                        <th style="width:140px;">Hạn nộp (dd/mm)</th>
+                                        <th style="width:150px;">Số giờ cần học</th>
+                                        <th style="width:46px;" aria-label="Xóa dòng"></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dlBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
             </section>
 

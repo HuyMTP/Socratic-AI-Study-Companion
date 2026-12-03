@@ -9,10 +9,10 @@ const PAGE_META = {
     'my-materials':     { category: 'Học tập',   title: 'Tài liệu học' },
     'quiz':             { category: 'Học tập',   title: 'Quiz ôn tập' },
     'focus-mode':       { category: 'Học tập',   title: 'Góc tập trung' },
-    'study-calendar':   { category: 'Kế hoạch',  title: 'Giờ học trên lớp' },
-    'tasks-deadlines':  { category: 'Kế hoạch',  title: 'Bài tập & Hạn nộp' },
+    'study-calendar':   { category: 'Kế hoạch',  title: 'Lịch học & Bài tập' },
+    'tasks-deadlines':  { category: 'Kế hoạch',  title: 'Lịch học & Bài tập' },
     'ai-scheduler':     { category: 'Kế hoạch',  title: 'Tạo lịch tự học' },
-    'week':             { category: 'Kế hoạch',  title: 'Lịch tuần' },
+    'week':             { category: 'Kế hoạch',  title: 'Lịch học & Bài tập' },
     'study-analytics':  { category: 'Cá nhân',   title: 'Thống kê học tập' },
     'profile':          { category: 'Cá nhân',   title: 'Tài khoản' },
     'settings':         { category: 'Cá nhân',   title: 'Cài đặt' }
@@ -340,14 +340,34 @@ function closeMobileSidebar() {
     if (bd) bd.classList.remove('open');
 }
 
+const PLAN_HUB_TABS = ['week', 'study-calendar', 'tasks-deadlines'];
+
+function setPlanHubTab(tabId) {
+    const activeTab = PLAN_HUB_TABS.includes(tabId) ? tabId : 'week';
+    document.querySelectorAll('.view-tab[data-plan-tab]').forEach(btn => {
+        const isActive = btn.getAttribute('data-plan-tab') === activeTab;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-selected', String(isActive));
+    });
+    PLAN_HUB_TABS.forEach(id => {
+        const isActive = id === activeTab;
+        const panel = document.getElementById('planPanel-' + id);
+        if (panel) panel.classList.toggle('active', isActive);
+        const actions = document.getElementById('planActions-' + id);
+        if (actions) actions.classList.toggle('active', isActive);
+    });
+}
+
 function navigateTo(pageId, pushUrl = true) {
     if (!PAGE_META[pageId]) pageId = 'dashboard';
 
+    const isPlanHub = PLAN_HUB_TABS.includes(pageId);
     document.querySelectorAll('.page-view').forEach(p => p.classList.remove('active'));
-    const target = document.getElementById('page-' + pageId);
+    const target = document.getElementById(isPlanHub ? 'page-week' : 'page-' + pageId);
     if (target) target.classList.add('active');
+    if (isPlanHub) setPlanHubTab(pageId);
 
-    const navActivePage = pageId === 'study-calendar' ? 'week' : pageId;
+    const navActivePage = isPlanHub ? 'week' : pageId;
     document.querySelectorAll('.sidebar .nav-item').forEach(btn => {
         btn.classList.toggle('active', btn.getAttribute('data-page') === navActivePage);
     });
@@ -757,7 +777,7 @@ function renderSubjectPriorityList() {
     if (!list.length) {
         const empty = document.createElement('div');
         empty.className = 'priority-empty';
-        empty.textContent = 'Chưa có môn học nào trong Giờ học trên lớp hoặc Bài tập.';
+        empty.textContent = 'Chưa có môn học nào trong Thời khóa biểu hoặc Bài tập.';
         container.appendChild(empty);
         return;
     }
