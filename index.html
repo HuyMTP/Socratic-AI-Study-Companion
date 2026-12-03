@@ -1139,56 +1139,433 @@
         }
         .row-del-btn:hover { color: var(--danger); background: var(--danger-soft); }
 
-        /* ==================== GÓC TẬP TRUNG POMODORO ==================== */
-        .pomo-card {
-            max-width: 460px;
-            margin: 0 auto;
-            background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-xl);
-            padding: 36px 28px;
+        /* ==================== GÓC TẬP TRUNG (2-STEP FOCUS MODE) ==================== */
+        body.focus-overlay-open {
+            overflow: hidden;
+        }
+        .focus-stage {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px 0 36px;
             text-align: center;
-            box-shadow: var(--shadow-lg);
+        }
+        .focus-ring-wrap {
+            position: relative;
+            width: 248px;
+            height: 248px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .focus-ring-wrap.is-overlay {
+            width: 280px;
+            height: 280px;
+        }
+        .focus-ring-svg {
+            width: 100%;
+            height: 100%;
+            transform: rotate(-90deg);
+            display: block;
+        }
+        .focus-ring-track {
+            fill: none;
+            stroke: var(--track-bg);
+            stroke-width: 7;
+        }
+        .focus-ring-progress {
+            fill: none;
+            stroke: var(--primary);
+            stroke-width: 7;
+            stroke-linecap: round;
+            transition: stroke-dashoffset 0.45s linear, stroke 0.25s ease;
+        }
+        .focus-ring-progress.is-break {
+            stroke: var(--accent-warm);
+        }
+        .focus-ring-center {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            pointer-events: none;
         }
         .pomo-digits {
-            font-size: clamp(3.4rem, 9vw, 4.6rem);
+            font-family: var(--font-heading);
+            font-size: 3.4rem;
             font-weight: 800;
             letter-spacing: -0.03em;
             color: var(--text-primary);
-            margin: 12px 0 14px;
             font-variant-numeric: tabular-nums;
             line-height: 1.05;
         }
-        .pomo-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 7px;
-            padding: 7px 16px;
-            border-radius: var(--radius-pill);
-            background: var(--primary-soft);
-            color: var(--primary);
-            font-size: 0.86rem;
+        .pomo-phase-label {
+            font-family: var(--font-heading);
+            font-size: 0.76rem;
             font-weight: 700;
-            margin-bottom: 22px;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--primary);
+            margin-top: 8px;
         }
-        .pomo-badge.is-break {
-            background: var(--accent-warm-soft);
+        .pomo-phase-label.is-break {
             color: var(--accent-warm-text);
         }
-        .pomo-progress-track {
-            width: 100%;
-            height: 10px;
-            background: var(--track-bg);
-            border-radius: var(--radius-pill);
-            overflow: hidden;
-            margin-bottom: 24px;
+        .focus-outside-controls {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 28px;
         }
-        .pomo-progress-fill {
-            height: 100%;
-            width: 0%;
-            background: var(--primary);
+        .focus-outside-pinned {
+            margin-top: 18px;
+            display: none;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 14px;
             border-radius: var(--radius-pill);
-            transition: width 0.3s linear;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-secondary);
+            font-size: 0.86rem;
+            max-width: min(420px, 92vw);
+        }
+        .focus-outside-pinned.has-pin {
+            display: inline-flex;
+        }
+        .focus-outside-pinned-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: var(--primary);
+            flex-shrink: 0;
+        }
+        .focus-outside-pinned-text {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* LỚP PHỦ TOÀN MÀN HÌNH (BƯỚC 2) */
+        .focus-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 9999;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(11, 14, 17, 0.86);
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            color: #F5F3EF;
+            padding: 32px;
+            overflow-y: auto;
+        }
+        .focus-overlay.open {
+            display: flex;
+            animation: focusOverlayIn 0.22s ease;
+        }
+        @keyframes focusOverlayIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+        .focus-overlay .focus-ring-track {
+            stroke: rgba(255, 255, 255, 0.12);
+        }
+        .focus-overlay .focus-ring-progress {
+            stroke: #2DD4BF;
+        }
+        .focus-overlay .focus-ring-progress.is-break {
+            stroke: #FBBF24;
+        }
+        .focus-overlay .pomo-digits {
+            font-size: 3.9rem;
+            color: #F5F3EF;
+        }
+        .focus-overlay .pomo-phase-label {
+            color: #5EEAD4;
+        }
+        .focus-overlay .pomo-phase-label.is-break {
+            color: #FBBF24;
+        }
+        .focus-overlay-close {
+            position: fixed;
+            top: 24px;
+            right: 24px;
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            background: rgba(255, 255, 255, 0.06);
+            color: #F5F3EF;
+            font-size: 1.35rem;
+            line-height: 1;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 5;
+            transition: background-color 0.15s, border-color 0.15s;
+        }
+        .focus-overlay-close:hover {
+            background: rgba(255, 255, 255, 0.14);
+            border-color: rgba(255, 255, 255, 0.34);
+        }
+        .focus-overlay-center {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            z-index: 2;
+        }
+        .focus-overlay-controls {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            margin-top: 28px;
+        }
+        .focus-circle-btn {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(255, 255, 255, 0.07);
+            color: #F5F3EF;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.16s, border-color 0.16s, transform 0.12s;
+        }
+        .focus-circle-btn:hover {
+            background: rgba(255, 255, 255, 0.14);
+            border-color: rgba(255, 255, 255, 0.32);
+        }
+        .focus-circle-btn.is-primary {
+            width: 58px;
+            height: 58px;
+        }
+        .focus-circle-btn.is-primary.is-running {
+            background: #2DD4BF;
+            border-color: #2DD4BF;
+            color: #0D1F1D;
+        }
+        .focus-circle-btn.is-primary.is-running:hover {
+            background: #5EEAD4;
+            border-color: #5EEAD4;
+        }
+        .focus-pinned-goal {
+            margin-top: 24px;
+            display: none;
+            align-items: center;
+            gap: 10px;
+            padding: 8px 16px;
+            border-radius: var(--radius-pill);
+            background: rgba(255, 255, 255, 0.07);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            max-width: min(440px, 86vw);
+        }
+        .focus-pinned-goal.has-pin {
+            display: inline-flex;
+        }
+        .focus-pinned-goal-text {
+            font-size: 0.9rem;
+            font-weight: 500;
+            color: #F5F3EF;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        /* CỘT NHIỆM VỤ TỐI GIẢN BÊN TRÁI */
+        .focus-tasks-panel {
+            position: fixed;
+            left: 32px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 272px;
+            max-height: 70vh;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            text-align: left;
+            z-index: 3;
+        }
+        .focus-tasks-title {
+            font-family: var(--font-heading);
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: rgba(245, 243, 239, 0.55);
+        }
+        .focus-tasks-empty {
+            font-size: 0.86rem;
+            color: rgba(245, 243, 239, 0.5);
+            padding: 2px 0;
+        }
+        .focus-tasks-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            overflow-y: auto;
+            max-height: 46vh;
+            padding-right: 4px;
+        }
+        .focus-task-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 6px 4px;
+            border-radius: 8px;
+            transition: background-color 0.15s;
+        }
+        .focus-task-item:hover {
+            background: rgba(255, 255, 255, 0.05);
+        }
+        .focus-task-check {
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(245, 243, 239, 0.48);
+            background: transparent;
+            color: #0D1F1D;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            transition: all 0.15s;
+        }
+        .focus-task-check:hover {
+            border-color: #2DD4BF;
+        }
+        .focus-task-check.done {
+            background: #2DD4BF;
+            border-color: #2DD4BF;
+        }
+        .focus-task-text {
+            flex: 1;
+            min-width: 0;
+            font-size: 0.88rem;
+            color: rgba(245, 243, 239, 0.92);
+            line-height: 1.4;
+            word-break: break-word;
+        }
+        .focus-task-text.done {
+            text-decoration: line-through;
+            color: rgba(245, 243, 239, 0.42);
+        }
+        .focus-task-actions {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            opacity: 0;
+            transition: opacity 0.15s;
+            flex-shrink: 0;
+        }
+        .focus-task-item:hover .focus-task-actions,
+        .focus-task-item:focus-within .focus-task-actions {
+            opacity: 1;
+        }
+        .focus-task-item.is-pinned .focus-task-actions {
+            opacity: 1;
+        }
+        .focus-task-icon-btn {
+            width: 26px;
+            height: 26px;
+            border-radius: 6px;
+            border: none;
+            background: transparent;
+            color: rgba(245, 243, 239, 0.65);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.92rem;
+            line-height: 1;
+            transition: background-color 0.15s, color 0.15s;
+        }
+        .focus-task-icon-btn:hover {
+            background: rgba(255, 255, 255, 0.1);
+            color: #F5F3EF;
+        }
+        .focus-task-item.is-pinned .focus-task-pin {
+            color: #2DD4BF;
+        }
+        .focus-task-input {
+            width: 100%;
+            background: transparent;
+            border: none;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.22);
+            color: #F5F3EF;
+            padding: 8px 2px;
+            font-size: 0.88rem;
+            font-family: inherit;
+            outline: none;
+            caret-color: #2DD4BF;
+        }
+        .focus-task-input::placeholder {
+            color: rgba(245, 243, 239, 0.44);
+        }
+        .focus-task-input:focus {
+            border-bottom-color: #2DD4BF;
+        }
+        .focus-tasks-done-bar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.78rem;
+            color: rgba(245, 243, 239, 0.58);
+            padding-top: 2px;
+        }
+        .focus-tasks-done-bar.visible {
+            display: flex;
+        }
+        .focus-clear-done-btn {
+            background: none;
+            border: none;
+            color: rgba(245, 243, 239, 0.78);
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            padding: 2px 4px;
+        }
+        .focus-clear-done-btn:hover {
+            color: #2DD4BF;
+            text-decoration: underline;
+        }
+
+        @media (max-width: 900px) {
+            .focus-overlay {
+                flex-direction: column;
+                justify-content: flex-start;
+                gap: 34px;
+                padding: 74px 20px 40px;
+            }
+            .focus-tasks-panel {
+                position: static;
+                transform: none;
+                width: 100%;
+                max-width: 360px;
+                max-height: none;
+            }
+            .focus-task-actions {
+                opacity: 0.92;
+            }
+            .focus-ring-wrap.is-overlay {
+                width: 244px;
+                height: 244px;
+            }
+            .focus-overlay .pomo-digits {
+                font-size: 3.3rem;
+            }
         }
 
         /* ==================== QUIZ & CALIBRATION ==================== */
@@ -1328,7 +1705,7 @@
             display: flex;
             flex-direction: column;
             gap: 10px;
-            z-index: 9999;
+            z-index: 10050;
             max-width: min(400px, calc(100vw - 32px));
             pointer-events: none;
         }
@@ -1854,21 +2231,25 @@
                     </div>
                 </div>
 
-                <div class="pomo-card">
-                    <div id="pomoDigits" class="pomo-digits">25:00</div>
-                    <div id="pomoPhaseBadge" class="pomo-badge">Tập trung sâu (25 phút)</div>
-
-                    <div class="pomo-progress-track">
-                        <div id="pomoBar" class="pomo-progress-fill"></div>
+                <div class="focus-stage">
+                    <div class="focus-ring-wrap">
+                        <svg class="focus-ring-svg" viewBox="0 0 240 240" aria-hidden="true">
+                            <circle class="focus-ring-track" cx="120" cy="120" r="108"/>
+                            <circle id="pomoRingProgress" class="focus-ring-progress" cx="120" cy="120" r="108"/>
+                        </svg>
+                        <div class="focus-ring-center">
+                            <div id="pomoDigits" class="pomo-digits">25:00</div>
+                            <div id="pomoPhaseBadge" class="pomo-phase-label">TẬP TRUNG</div>
+                        </div>
                     </div>
 
-                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
-                        <button type="button" id="pomoStartBtn" class="btn-white-pill" onclick="togglePomodoro()">Bắt đầu</button>
+                    <div class="focus-outside-controls">
+                        <button type="button" id="pomoStartBtn" class="btn-white-pill" onclick="startFocusSession()">Bắt đầu</button>
                         <button type="button" class="btn-dark-pill" onclick="resetPomodoro()">Đặt lại</button>
+                        <button type="button" id="pomoSwitchPhaseBtn" class="btn-dark-pill" onclick="switchPomodoroPhase()">Nghỉ ngắn (5p)</button>
                     </div>
-                    <p class="card-caption" style="margin-top:16px; margin-bottom:0; font-size:0.84rem;">
-                        Đồng hồ vẫn chạy khi bạn chuyển sang các trang khác.
-                    </p>
+
+                    <div id="focusOutsidePinned" class="focus-outside-pinned"></div>
                 </div>
             </section>
 
@@ -2129,6 +2510,49 @@
             <button type="button" class="btn-dark-pill btn-danger-pill" style="width:100%; margin-top:10px;" onclick="deleteAccount()">Xóa tài khoản và dữ liệu</button>
         </div>
     </div>
+</div>
+
+<!-- ==================== LỚP PHỦ TẬP TRUNG TOÀN MÀN HÌNH ==================== -->
+<div id="focusOverlay" class="focus-overlay" role="dialog" aria-modal="true" aria-label="Chế độ tập trung toàn màn hình">
+    <button type="button" id="focusOverlayCloseBtn" class="focus-overlay-close" onclick="exitFocusOverlay()" aria-label="Thoát chế độ toàn màn hình">×</button>
+
+    <div class="focus-overlay-center">
+        <div class="focus-ring-wrap is-overlay">
+            <svg class="focus-ring-svg" viewBox="0 0 240 240" aria-hidden="true">
+                <circle class="focus-ring-track" cx="120" cy="120" r="108"/>
+                <circle id="focusOverlayRingProgress" class="focus-ring-progress" cx="120" cy="120" r="108"/>
+            </svg>
+            <div class="focus-ring-center">
+                <div id="focusOverlayDigits" class="pomo-digits">25:00</div>
+                <div id="focusOverlayPhase" class="pomo-phase-label">TẬP TRUNG</div>
+            </div>
+        </div>
+
+        <div class="focus-overlay-controls">
+            <button type="button" id="focusOverlayToggleBtn" class="focus-circle-btn is-primary" onclick="togglePomodoro()" aria-label="Tạm dừng hoặc tiếp tục"></button>
+            <button type="button" class="focus-circle-btn" onclick="resetPomodoro()" title="Đặt lại phiên hiện tại" aria-label="Đặt lại phiên hiện tại">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+            </button>
+            <button type="button" class="focus-circle-btn" onclick="switchPomodoroPhase()" title="Chuyển phiên Tập trung / Nghỉ ngắn" aria-label="Chuyển phiên Tập trung hoặc Nghỉ ngắn">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+            </button>
+        </div>
+
+        <div id="focusPinnedGoal" class="focus-pinned-goal"></div>
+    </div>
+
+    <aside class="focus-tasks-panel" aria-label="Danh sách nhiệm vụ tập trung">
+        <div class="focus-tasks-title">NHIỆM VỤ</div>
+        <div id="focusTasksEmptyHint" class="focus-tasks-empty">Thêm việc bạn đang làm</div>
+        <div id="focusTasksList" class="focus-tasks-list"></div>
+        <form onsubmit="handleAddFocusTask(event)">
+            <input id="focusTaskInput" class="focus-task-input" placeholder="Thêm nhiệm vụ..." maxlength="140" autocomplete="off">
+        </form>
+        <div id="focusTasksDoneBar" class="focus-tasks-done-bar">
+            <span id="focusTasksDoneCount">0 đã xong</span>
+            <button type="button" class="focus-clear-done-btn" onclick="clearDoneFocusTasks()">Xóa đã xong</button>
+        </div>
+    </aside>
 </div>
 
 <div id="toastBox" class="toast-container" aria-live="polite"></div>

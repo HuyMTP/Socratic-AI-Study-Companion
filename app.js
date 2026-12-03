@@ -69,7 +69,10 @@ let schedulerPrefs = {
 
 // Đồng hồ Pomodoro (25 phút tập trung / 5 phút nghỉ)
 const FOCUS_S = 1500, BREAK_S = 300;
+const POMO_RING_CIRC = 2 * Math.PI * 108;
 let pomo = { phase: 'focus', running: false, remain: FOCUS_S, total: FOCUS_S, endAt: 0, timerId: null };
+let focusTasksState = { items: [], pinnedId: null };
+let focusOverlayOpen = false;
 
 let chatBusy = false;
 
@@ -94,7 +97,8 @@ const STORE = {
     docs: 'aistudy.docs',
     session: 'aistudy.session',
     schedulerPrefs: 'aistudy.schedulerPrefs',
-    theme: 'aistudy.theme'
+    theme: 'aistudy.theme',
+    focusTasks: 'aistudy.focusTasks'
 };
 
 function storageGet(store, key) {
@@ -173,6 +177,21 @@ function restoreLocalState() {
     if (sess && sess.access_token) state.session = sess;
 
     schedulerPrefs = normalizeSchedulerPrefs(storageGet(localStorage, STORE.schedulerPrefs));
+
+    const savedFocusTasks = storageGet(localStorage, STORE.focusTasks);
+    if (savedFocusTasks && Array.isArray(savedFocusTasks.items)) {
+        const items = savedFocusTasks.items
+            .filter(it => it && typeof it.text === 'string' && it.text.trim())
+            .map((it, idx) => ({
+                id: typeof it.id === 'string' && it.id ? it.id : `ft_${Date.now()}_${idx}`,
+                text: it.text.trim().slice(0, 140),
+                done: Boolean(it.done)
+            }));
+        const pinnedValid = items.some(it => it.id === savedFocusTasks.pinnedId && !it.done)
+            ? savedFocusTasks.pinnedId
+            : null;
+        focusTasksState = { items, pinnedId: pinnedValid };
+    }
 }
 
 // ============================================================
@@ -303,12 +322,17 @@ window.addEventListener('DOMContentLoaded', () => {
     updateDocsState();
     applySessionUI();
     updatePomoUI();
+    renderFocusTasks();
 
     document.getElementById('authPass').addEventListener('keydown', e => {
         if (e.key === 'Enter') submitAuth();
     });
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
+            if (focusOverlayOpen) {
+                exitFocusOverlay();
+                return;
+            }
             closeMobileSidebar();
             closeAuthModal();
         }
@@ -987,33 +1011,63 @@ async function runScheduleAlgorithm() {
 }
 
 // ============================================================
-// GÓC TẬP TRUNG (POMODORO)
+// GÓC TẬP TRUNG (POMODORO 2 BƯỚC & NHIỆM VỤ)
 // ============================================================
 function updatePomoUI() {
     const mins = String(Math.floor(pomo.remain / 60)).padStart(2, '0');
     const secs = String(pomo.remain % 60).padStart(2, '0');
     const timeStr = `${mins}:${secs}`;
 
-    document.getElementById('pomoDigits').textContent = timeStr;
-    document.getElementById('dashPomoState').textContent = timeStr;
-    document.getElementById('miniPomoText').textContent = timeStr;
-    document.getElementById('miniPomoBadge').style.display = pomo.running ? 'inline-flex' : 'none';
+    const isBreak = pomo.phase === 'break';
+    const phaseLabel = isBreak ? 'NGHỈ NGẮN' : 'TẬP TRUNG';
 
-    const badge = document.getElementById('pomoPhaseBadge');
-    if (pomo.phase === 'break') {
-        badge.textContent = 'Nghỉ ngắn thư giãn (5 phút)';
-        badge.classList.add('is-break');
-    } else {
-        badge.textContent = 'Tập trung sâu (25 phút)';
-        badge.classList.remove('is-break');
-    }
+    const outsideDigits = document.getElementById('pomoDigits');
+    if (outsideDigits) outsideDigits.textContent = timeStr;
+    const overlayDigits = document.getElementById('focusOverlayDigits');
+    if (overlayDigits) overlayDigits.textContent = timeStr;
 
-    const pct = ((pomo.total - pomo.remain) / pomo.total) * 100;
-    document.getElementById('pomoBar').style.width = `${Math.max(0, Math.min(100, pct))}%`;
+    const dashPomo = document.getElementById('dashPomoState');
+    if (dashPomo) dashPomo.textContent = timeStr;
+    const miniText = document.getElementById('miniPomoText');
+    if (miniText) miniText.textContent = timeStr;
+    const miniBadge = document.getElementById('miniPomoBadge');
+    if (miniBadge) miniBadge.style.display = pomo.running ? 'inline-flex' : 'none';
+
+    [document.getElementById('pomoPhaseBadge'), document.getElementById('focusOverlayPhase')].forEach(el => {
+        if (!el) return;
+        el.textContent = phaseLabel;
+        el.classList.toggle('is-break', isBreak);
+    });
+
+    const ratio = pomo.total > 0 ? Math.max(0, Math.min(1, pomo.remain / pomo.total)) : 0;
+    const dashOffset = POMO_RING_CIRC * (1 - ratio);
+    [document.getElementById('pomoRingProgress'), document.getElementById('focusOverlayRingProgress')].forEach(ring => {
+        if (!ring) return;
+        ring.style.strokeDasharray = `${POMO_RING_CIRC}`;
+        ring.style.strokeDashoffset = `${dashOffset}`;
+        ring.classList.toggle('is-break', isBreak);
+    });
 
     const startBtn = document.getElementById('pomoStartBtn');
-    if (pomo.running) startBtn.textContent = 'Tạm dừng';
-    else startBtn.textContent = (pomo.remain > 0 && pomo.remain < pomo.total) ? 'Tiếp tục' : 'Bắt đầu';
+    if (startBtn) {
+        if (pomo.running) startBtn.textContent = 'Đang tập trung...';
+        else startBtn.textContent = (pomo.remain > 0 && pomo.remain < pomo.total) ? 'Tiếp tục' : 'Bắt đầu';
+    }
+
+    const switchBtn = document.getElementById('pomoSwitchPhaseBtn');
+    if (switchBtn) {
+        switchBtn.textContent = isBreak ? 'Tập trung (25p)' : 'Nghỉ ngắn (5p)';
+    }
+
+    const overlayToggleBtn = document.getElementById('focusOverlayToggleBtn');
+    if (overlayToggleBtn) {
+        overlayToggleBtn.classList.toggle('is-running', pomo.running);
+        overlayToggleBtn.setAttribute('aria-label', pomo.running ? 'Tạm dừng' : 'Tiếp tục');
+        overlayToggleBtn.title = pomo.running ? 'Tạm dừng' : 'Tiếp tục';
+        overlayToggleBtn.innerHTML = pomo.running
+            ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
+            : '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>';
+    }
 }
 
 function tickPomodoro() {
@@ -1052,14 +1106,216 @@ function togglePomodoro() {
     }
 }
 
+function openFocusOverlay() {
+    const overlay = document.getElementById('focusOverlay');
+    if (!overlay) return;
+    focusOverlayOpen = true;
+    overlay.classList.add('open');
+    document.body.classList.add('focus-overlay-open');
+    updatePomoUI();
+    renderFocusTasks();
+}
+
+function exitFocusOverlay() {
+    if (pomo.running) {
+        tickPomodoro();
+        clearInterval(pomo.timerId);
+        pomo.running = false;
+    }
+    focusOverlayOpen = false;
+    const overlay = document.getElementById('focusOverlay');
+    if (overlay) overlay.classList.remove('open');
+    document.body.classList.remove('focus-overlay-open');
+    updatePomoUI();
+}
+
+function startFocusSession() {
+    openFocusOverlay();
+    if (!pomo.running) {
+        togglePomodoro();
+    }
+}
+
 function resetPomodoro() {
     clearInterval(pomo.timerId);
     pomo.running = false;
-    pomo.phase = 'focus';
-    pomo.total = FOCUS_S;
-    pomo.remain = FOCUS_S;
+    const dur = pomo.phase === 'break' ? BREAK_S : FOCUS_S;
+    pomo.total = dur;
+    pomo.remain = dur;
     pomo.endAt = 0;
     updatePomoUI();
+}
+
+function switchPomodoroPhase() {
+    clearInterval(pomo.timerId);
+    pomo.running = false;
+    pomo.phase = pomo.phase === 'break' ? 'focus' : 'break';
+    const dur = pomo.phase === 'break' ? BREAK_S : FOCUS_S;
+    pomo.total = dur;
+    pomo.remain = dur;
+    pomo.endAt = 0;
+    updatePomoUI();
+}
+
+function saveFocusTasks() {
+    storageSet(localStorage, STORE.focusTasks, focusTasksState);
+}
+
+function handleAddFocusTask(e) {
+    e.preventDefault();
+    const inp = document.getElementById('focusTaskInput');
+    if (!inp) return;
+    const text = inp.value.trim();
+    if (!text) return;
+    focusTasksState.items.push({
+        id: 'ft_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        text: text.slice(0, 140),
+        done: false
+    });
+    inp.value = '';
+    saveFocusTasks();
+    renderFocusTasks();
+}
+
+function toggleFocusTask(id) {
+    const item = focusTasksState.items.find(it => it.id === id);
+    if (!item) return;
+    item.done = !item.done;
+    if (item.done && focusTasksState.pinnedId === id) {
+        focusTasksState.pinnedId = null;
+    }
+    saveFocusTasks();
+    renderFocusTasks();
+}
+
+function pinFocusTask(id) {
+    const item = focusTasksState.items.find(it => it.id === id && !it.done);
+    if (!item) return;
+    focusTasksState.pinnedId = focusTasksState.pinnedId === id ? null : id;
+    saveFocusTasks();
+    renderFocusTasks();
+}
+
+function deleteFocusTask(id) {
+    focusTasksState.items = focusTasksState.items.filter(it => it.id !== id);
+    if (focusTasksState.pinnedId === id) {
+        focusTasksState.pinnedId = null;
+    }
+    saveFocusTasks();
+    renderFocusTasks();
+}
+
+function clearDoneFocusTasks() {
+    focusTasksState.items = focusTasksState.items.filter(it => !it.done);
+    saveFocusTasks();
+    renderFocusTasks();
+}
+
+function renderFocusTasks() {
+    const items = focusTasksState.items;
+    const listEl = document.getElementById('focusTasksList');
+    const emptyEl = document.getElementById('focusTasksEmptyHint');
+    const doneBar = document.getElementById('focusTasksDoneBar');
+    const doneCountEl = document.getElementById('focusTasksDoneCount');
+
+    if (emptyEl) emptyEl.style.display = items.length ? 'none' : 'block';
+
+    if (listEl) {
+        listEl.innerHTML = '';
+        items.forEach(item => {
+            const isPinned = !item.done && focusTasksState.pinnedId === item.id;
+            const row = document.createElement('div');
+            row.className = 'focus-task-item' + (isPinned ? ' is-pinned' : '');
+
+            const checkBtn = document.createElement('button');
+            checkBtn.type = 'button';
+            checkBtn.className = 'focus-task-check' + (item.done ? ' done' : '');
+            checkBtn.setAttribute('aria-label', item.done ? 'Bỏ đánh dấu hoàn thành' : 'Đánh dấu hoàn thành');
+            if (item.done) {
+                checkBtn.innerHTML = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+            }
+            checkBtn.onclick = () => toggleFocusTask(item.id);
+
+            const textSpan = document.createElement('span');
+            textSpan.className = 'focus-task-text' + (item.done ? ' done' : '');
+            textSpan.textContent = item.text;
+
+            const actions = document.createElement('div');
+            actions.className = 'focus-task-actions';
+
+            if (!item.done) {
+                const pinBtn = document.createElement('button');
+                pinBtn.type = 'button';
+                pinBtn.className = 'focus-task-icon-btn focus-task-pin';
+                pinBtn.textContent = '↑';
+                pinBtn.title = isPinned ? 'Bỏ ghim mục tiêu' : 'Ghim làm mục tiêu chính';
+                pinBtn.setAttribute('aria-label', pinBtn.title);
+                pinBtn.onclick = () => pinFocusTask(item.id);
+                actions.appendChild(pinBtn);
+            }
+
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'focus-task-icon-btn';
+            delBtn.textContent = '×';
+            delBtn.title = 'Xóa nhiệm vụ';
+            delBtn.setAttribute('aria-label', 'Xóa nhiệm vụ');
+            delBtn.onclick = () => deleteFocusTask(item.id);
+            actions.appendChild(delBtn);
+
+            row.append(checkBtn, textSpan, actions);
+            listEl.appendChild(row);
+        });
+    }
+
+    const doneCount = items.filter(it => it.done).length;
+    if (doneBar && doneCountEl) {
+        doneBar.classList.toggle('visible', doneCount > 0);
+        doneCountEl.textContent = `${doneCount} đã xong`;
+    }
+
+    const pinnedItem = items.find(it => it.id === focusTasksState.pinnedId && !it.done) || null;
+    if (!pinnedItem && focusTasksState.pinnedId !== null) {
+        focusTasksState.pinnedId = null;
+        saveFocusTasks();
+    }
+
+    const goalEl = document.getElementById('focusPinnedGoal');
+    if (goalEl) {
+        goalEl.innerHTML = '';
+        if (pinnedItem) {
+            goalEl.classList.add('has-pin');
+            const doneBtn = document.createElement('button');
+            doneBtn.type = 'button';
+            doneBtn.className = 'focus-task-check';
+            doneBtn.title = 'Đánh dấu đã xong';
+            doneBtn.setAttribute('aria-label', 'Hoàn thành nhiệm vụ đang ghim');
+            doneBtn.onclick = () => toggleFocusTask(pinnedItem.id);
+            const label = document.createElement('span');
+            label.className = 'focus-pinned-goal-text';
+            label.textContent = pinnedItem.text;
+            goalEl.append(doneBtn, label);
+        } else {
+            goalEl.classList.remove('has-pin');
+        }
+    }
+
+    const outsidePinnedEl = document.getElementById('focusOutsidePinned');
+    if (outsidePinnedEl) {
+        outsidePinnedEl.innerHTML = '';
+        if (pinnedItem) {
+            outsidePinnedEl.classList.add('has-pin');
+            const dot = document.createElement('span');
+            dot.className = 'focus-outside-pinned-dot';
+            dot.setAttribute('aria-hidden', 'true');
+            const txt = document.createElement('span');
+            txt.className = 'focus-outside-pinned-text';
+            txt.textContent = 'Đang ghim: ' + pinnedItem.text;
+            outsidePinnedEl.append(dot, txt);
+        } else {
+            outsidePinnedEl.classList.remove('has-pin');
+        }
+    }
 }
 
 // ============================================================
