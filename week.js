@@ -3,7 +3,7 @@
 //   xám = giờ học trên trường (từ bảng thời khóa biểu), xanh = buổi tự học do thuật toán xếp
 // Chạy sau app.js
 // ============================================================
-PAGE_META['week'] = { category: 'Kế hoạch học tập', title: 'Lịch tuần' };
+PAGE_META['week'] = { category: 'Kế hoạch', title: 'Lịch tuần' };
 
 const WEEK_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const GRID_START = 6 * 60, GRID_END = 22 * 60 + 30;      // khớp với khung xếp lịch của backend
@@ -108,8 +108,8 @@ function renderWeek() {
             const study = b.kind === 'study';
             div.style.cssText = `position:absolute; left:3px; right:3px; top:${top}px; height:${h}px; overflow:hidden; border-radius:8px; padding:4px 7px; font-size:0.74rem; line-height:1.3;`
                 + (study
-                    ? ' background:var(--week-study-bg); border-left:3px solid var(--week-study-border); color:var(--week-study-text);'
-                    : ' background:var(--week-class-bg); border-left:3px solid var(--week-class-border); color:var(--week-class-text);');
+                    ? ' background:var(--week-study-bg); border:1px solid var(--week-study-border); color:var(--week-study-text);'
+                    : ' background:var(--week-class-bg); border:1px solid var(--week-class-border); color:var(--week-class-text);');
             const t = document.createElement('div');
             t.style.fontWeight = '700';
             t.textContent = b.title;
@@ -124,6 +124,10 @@ function renderWeek() {
         grid.appendChild(col);
     });
     root.appendChild(grid);
+    const emptyHint = document.getElementById('weekEmptyHint');
+    if (emptyHint) {
+        emptyHint.style.display = (state.scheduleResult && state.scheduleResult.length > 0) ? 'none' : 'block';
+    }
 }
 
 onEvent('pageShown', pageId => { if (pageId === 'week') renderWeek(); });

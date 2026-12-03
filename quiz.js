@@ -9,7 +9,7 @@ const DAILY_QUIZ_SOFT_LIMIT = 3;       // sau ngần này quiz/ngày, app nhắc
 const LEVEL_NAMES = { 1: 'Nhớ', 2: 'Hiểu', 3: 'Áp dụng', 4: 'Phân tích', 5: 'Vận dụng cao' };
 const START_LEVEL = 2;
 
-PAGE_META['quiz'] = { category: 'Học cùng AI', title: 'Quiz ôn tập' };
+PAGE_META['quiz'] = { category: 'Học tập', title: 'Quiz ôn tập' };
 
 let quiz = newQuizState();
 function newQuizState() {
@@ -78,8 +78,7 @@ function renderToday() {
 
     const head = makeEl('div', undefined, 'display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; gap:10px; flex-wrap:wrap;');
     const t = makeEl('div');
-    t.appendChild(makeEl('div', 'HÔM NAY', "font-family:var(--font-heading); font-size:0.76rem; font-weight:700; letter-spacing:0.04em; color:var(--primary);"));
-    t.appendChild(makeEl('h3', `Việc cần làm hôm nay (${todayLabel()})`, 'font-size:1.18rem; font-weight:700; margin-top:4px;'));
+    t.appendChild(makeEl('h3', `Việc cần làm hôm nay (${todayLabel()})`, 'font-size:1.12rem; font-weight:700;'));
     head.appendChild(t);
     const actions = makeEl('div', undefined, 'display:flex; gap:10px; flex-wrap:wrap;');
     const quizBtn = makeEl('button', 'Làm quiz 5 câu'); quizBtn.type = 'button'; quizBtn.className = 'btn-white-pill'; quizBtn.onclick = () => navigateTo('quiz');
@@ -174,8 +173,8 @@ function updateLevelInfo() {
     const key = quizKey(currentChoice(), el('quizTopic').value);
     const level = levelOf(key);
     const n = quizzesToday();
-    info.textContent = `Cấp độ hiện tại: ${level}/5 (${LEVEL_NAMES[level]}). Đúng gần hết thì cấp tăng, sai nhiều thì cấp giảm, để câu hỏi luôn vừa sức.`
-        + (n >= DAILY_QUIZ_SOFT_LIMIT ? ` Hôm nay bạn đã làm ${n} quiz, nghỉ một chút rồi ôn tiếp ngày mai sẽ nhớ lâu hơn.` : '');
+    info.textContent = `Cấp độ hiện tại: ${level}/5 (${LEVEL_NAMES[level]}).`
+        + (n >= DAILY_QUIZ_SOFT_LIMIT ? ` Hôm nay bạn đã làm ${n} quiz, nghỉ một chút rồi ôn tiếp ngày mai.` : '');
 }
 
 function renderReviewBox() {
@@ -185,8 +184,8 @@ function renderReviewBox() {
     const due = dueReviewItems().length, total = progress.review.length;
     const row = makeEl('div', undefined, 'display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;');
     const left = makeEl('div');
-    left.appendChild(makeEl('div', 'ÔN TẬP GIÃN CÁCH', "font-family:var(--font-heading); font-size:0.76rem; font-weight:700; letter-spacing:0.04em; color:var(--primary); margin-bottom:6px;"));
-    left.appendChild(makeEl('div', due ? `${due} câu cần ôn hôm nay (tổng ${total} câu trong hàng đợi)` : (total ? `Hôm nay không có câu nào đến hạn (${total} câu đang chờ)` : 'Câu bạn làm sai sẽ tự vào đây và quay lại sau 1, 3, 7, 14 ngày.'), 'font-size:0.92rem;'));
+    left.appendChild(makeEl('h3', 'Ôn tập giãn cách', 'font-size:1rem; font-weight:700; margin-bottom:4px;'));
+    left.appendChild(makeEl('div', due ? `${due} câu cần ôn hôm nay (tổng ${total} câu)` : (total ? `Hôm nay chưa có câu đến hạn (${total} câu đang chờ)` : 'Câu làm sai sẽ tự vào đây để ôn lại theo lịch 1, 3, 7, 14 ngày.'), 'font-size:0.88rem; color:var(--text-secondary);'));
     row.appendChild(left);
     const b = makeEl('button', 'Ôn tập ngay'); b.type = 'button'; b.className = 'btn-white-pill'; b.disabled = !due; b.onclick = startReview;
     row.appendChild(b);
@@ -221,8 +220,8 @@ function renderQuizSetup() {
 async function startQuiz() {
     if (quiz.busy) return;
     const docs = state.uploadedDocs;
-    if (!docs.length) { showToast('⚠️ Hãy tải tài liệu ở My Materials trước.'); return; }
-    if (quiz.predicted === null) { showToast('⚠️ Hãy chọn trước bạn đoán mình đúng mấy câu.'); return; }
+    if (!docs.length) { showToast('Hãy tải tài liệu ở mục Tài liệu học trước.', 'warning'); return; }
+    if (quiz.predicted === null) { showToast('Hãy chọn trước bạn đoán mình đúng mấy câu.', 'warning'); return; }
 
     const choice = currentChoice();
     const topic = el('quizTopic').value.trim();

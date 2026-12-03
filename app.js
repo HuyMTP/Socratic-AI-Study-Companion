@@ -4,23 +4,23 @@
 
 // Bản đồ thông tin các trang trong thanh điều hướng
 const PAGE_META = {
-    'dashboard':        { category: 'Tổng quan',          title: 'Hôm nay' },
-    'socratic-ai':      { category: 'Học cùng AI',        title: 'Gia sư AI' },
-    'my-materials':     { category: 'Học cùng AI',        title: 'Tài liệu học' },
-    'quiz':             { category: 'Học cùng AI',        title: 'Quiz ôn tập' },
-    'study-calendar':   { category: 'Kế hoạch học tập',   title: 'Thời khóa biểu' },
-    'tasks-deadlines':  { category: 'Kế hoạch học tập',   title: 'Bài tập & Hạn nộp' },
-    'ai-scheduler':     { category: 'Kế hoạch học tập',   title: 'Tạo lịch tự học' },
-    'week':             { category: 'Kế hoạch học tập',   title: 'Lịch tuần' },
-    'focus-mode':       { category: 'Tập trung & Cá nhân', title: 'Góc tập trung' },
-    'study-analytics':  { category: 'Tập trung & Cá nhân', title: 'Thống kê học tập' },
-    'profile':          { category: 'Tập trung & Cá nhân', title: 'Tài khoản' },
-    'settings':         { category: 'Tập trung & Cá nhân', title: 'Cài đặt' }
+    'dashboard':        { category: 'Tổng quan', title: 'Hôm nay' },
+    'socratic-ai':      { category: 'Học tập',   title: 'Gia sư AI' },
+    'my-materials':     { category: 'Học tập',   title: 'Tài liệu học' },
+    'quiz':             { category: 'Học tập',   title: 'Quiz ôn tập' },
+    'focus-mode':       { category: 'Học tập',   title: 'Góc tập trung' },
+    'study-calendar':   { category: 'Kế hoạch',  title: 'Giờ học trên lớp' },
+    'tasks-deadlines':  { category: 'Kế hoạch',  title: 'Bài tập & Hạn nộp' },
+    'ai-scheduler':     { category: 'Kế hoạch',  title: 'Tạo lịch tự học' },
+    'week':             { category: 'Kế hoạch',  title: 'Lịch tuần' },
+    'study-analytics':  { category: 'Cá nhân',   title: 'Thống kê học tập' },
+    'profile':          { category: 'Cá nhân',   title: 'Tài khoản' },
+    'settings':         { category: 'Cá nhân',   title: 'Cài đặt' }
 };
 
 const MAX_CONTEXT_CHARS = 400000;      // phải khớp với MAX_DOC_CHARS ở backend
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
-const GREETING = 'Xin chào! Hãy tải lên tài liệu ở mục **Tài liệu học** hoặc đặt bất kỳ câu hỏi nào về bài học để chúng ta cùng phân tích nhé.';
+const GREETING = 'Xin chào! Tải tài liệu ở mục **Tài liệu học** hoặc nhập câu hỏi bên dưới để bắt đầu nhé.';
 
 const DEFAULT_TIMETABLE = [
     ["Giải tích 1", "2", "07:00", "09:30", "A101"],
@@ -213,13 +213,49 @@ function setTheme(theme) {
 // ============================================================
 // TIỆN ÍCH CHUNG
 // ============================================================
-function showToast(msg) {
+function showToast(msg, type) {
     const box = document.getElementById('toastBox');
+    if (!box) return;
+    const raw = String(msg || '');
+    const inferred = raw.startsWith('✅') || raw.startsWith('🎉') || raw.startsWith('🧠') || raw.startsWith('🔔')
+        ? 'success'
+        : raw.startsWith('⚠️')
+            ? 'warning'
+            : raw.startsWith('❌')
+                ? 'error'
+                : 'info';
+    const resolvedType = ['success', 'warning', 'error', 'info'].includes(type) ? type : inferred;
+    const cleanText = raw.replace(/^([✅⚠️❌]\s*)/, '') || raw;
+
     const el = document.createElement('div');
-    el.className = 'toast';
-    el.textContent = msg;
+    el.className = `toast toast-${resolvedType}`;
+    el.setAttribute('role', resolvedType === 'error' ? 'alert' : 'status');
+
+    const body = document.createElement('div');
+    body.className = 'toast-body';
+    const dot = document.createElement('span');
+    dot.className = 'toast-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    const textSpan = document.createElement('span');
+    textSpan.textContent = cleanText;
+    body.append(dot, textSpan);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', 'Đóng thông báo');
+    closeBtn.textContent = '×';
+
+    let timerId = null;
+    const dismiss = () => {
+        clearTimeout(timerId);
+        el.remove();
+    };
+    closeBtn.onclick = dismiss;
+
+    el.append(body, closeBtn);
     box.appendChild(el);
-    setTimeout(() => el.remove(), 4200);
+    timerId = setTimeout(dismiss, 3500);
 }
 
 async function postJSON(url, payload) {
@@ -311,8 +347,9 @@ function navigateTo(pageId, pushUrl = true) {
     const target = document.getElementById('page-' + pageId);
     if (target) target.classList.add('active');
 
+    const navActivePage = pageId === 'study-calendar' ? 'week' : pageId;
     document.querySelectorAll('.sidebar .nav-item').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-page') === pageId);
+        btn.classList.toggle('active', btn.getAttribute('data-page') === navActivePage);
     });
 
     document.getElementById('bcCategory').textContent = PAGE_META[pageId].category;
@@ -424,7 +461,6 @@ function refreshDashboardAndAnalytics() {
     document.getElementById('anaScheduledCount').textContent = state.scheduleResult.length + ' phiên';
 
     syncSubjectPriorityFromTables();
-    renderSchedulerSummary();
     saveLocalSoon();
     emit('dataChanged');
 }
@@ -720,9 +756,8 @@ function renderSubjectPriorityList() {
     const list = schedulerPrefs.subjectPriority;
     if (!list.length) {
         const empty = document.createElement('div');
-        empty.className = 'summary-banner';
-        empty.style.marginBottom = '0';
-        empty.textContent = 'Chưa có tên môn học nào trong Thời khóa biểu hoặc Bài tập. Hãy thêm môn học để sắp xếp thứ tự ưu tiên nhé.';
+        empty.className = 'priority-empty';
+        empty.textContent = 'Chưa có môn học nào trong Giờ học trên lớp hoặc Bài tập.';
         container.appendChild(empty);
         return;
     }
@@ -769,35 +804,9 @@ function renderSubjectPriorityList() {
     });
 }
 
-function renderSchedulerSummary() {
-    const sumEl = document.getElementById('schedulerDataSummary');
-    if (!sumEl) return;
-    const ttCount = collectTable('ttBody').length;
-    const dlCount = collectTable('dlBody').length;
-    const primarySlot = schedulerPrefs.preferredSlots[0] || 'Tối';
-    const topSubject = schedulerPrefs.subjectPriority[0];
-
-    sumEl.innerHTML = '';
-    const line1 = document.createElement('div');
-    line1.style.fontWeight = '600';
-    line1.style.color = 'var(--text-primary)';
-    line1.textContent = `Đang có ${ttCount} môn trên lớp và ${dlCount} bài tập cần xếp lịch.`;
-    const line2 = document.createElement('div');
-    line2.style.marginTop = '4px';
-    line2.textContent = `Nhịp ${PACE_LABELS[schedulerPrefs.studyPace]} (${schedulerPrefs.hoursPerDay.toFixed(1)} giờ/ngày) · Nghỉ ${schedulerPrefs.breakMinutes} phút · Ưu tiên buổi ${primarySlot.toLowerCase()}`
-        + (topSubject ? ` · Môn #1: ${topSubject}` : '');
-    sumEl.append(line1, line2);
-}
-
 function renderSchedulerUI() {
     document.querySelectorAll('#paceSelector .choice-card').forEach(btn => {
         const active = btn.getAttribute('data-pace') === schedulerPrefs.studyPace;
-        btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
-    });
-
-    document.querySelectorAll('#hoursPresetChips .chip-btn').forEach(btn => {
-        const active = Number(btn.getAttribute('data-hours')) === schedulerPrefs.hoursPerDay;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
     });
@@ -831,7 +840,6 @@ function renderSchedulerUI() {
     });
 
     renderSubjectPriorityList();
-    renderSchedulerSummary();
 }
 
 function getSchedulerUiState() {
@@ -904,17 +912,15 @@ function buildSchedulePayload(uiState) {
 
 function resetScheduleView() {
     state.scheduleResult = [];
-    document.getElementById('scheduleWarnings').innerHTML = '';
-    document.getElementById('scheduleResultBody').innerHTML = '';
-    document.getElementById('scheduleResultWrap').style.display = 'none';
+    if (typeof renderWeek === 'function') renderWeek();
 }
 
 async function runScheduleAlgorithm() {
     const uiState = getSchedulerUiState();
-    const { apiPayload, futureMeta } = buildSchedulePayload(uiState);
+    const { apiPayload } = buildSchedulePayload(uiState);
 
     if (apiPayload.deadlines.length === 0) {
-        showToast('⚠️ Hãy thêm ít nhất một bài tập hoặc chủ đề ở mục Bài tập & Hạn nộp trước nhé.');
+        showToast('Hãy thêm ít nhất một bài tập ở mục Bài tập & Hạn nộp trước nhé.', 'warning');
         return;
     }
 
@@ -929,7 +935,7 @@ async function runScheduleAlgorithm() {
     try {
         data = await postJSON('/api/schedule', apiPayload);
     } catch (err) {
-        showToast('⚠️ Chưa tạo được lịch học: ' + err.message);
+        showToast('Không tạo được lịch học: ' + err.message, 'error');
         return;
     } finally {
         if (runBtn) {
@@ -939,51 +945,25 @@ async function runScheduleAlgorithm() {
     }
 
     state.scheduleResult = data.schedule || [];
-
-    const warnBox = document.getElementById('scheduleWarnings');
-    warnBox.innerHTML = '';
-    (data.warnings || []).forEach(w => {
-        const p = document.createElement('div');
-        p.className = 'schedule-warning';
-        p.textContent = '⚠️ ' + w;
-        warnBox.appendChild(p);
-    });
-
-    const wrap = document.getElementById('scheduleResultWrap');
-    const tbody = document.getElementById('scheduleResultBody');
-    const metaEl = document.getElementById('scheduleMetaSummary');
-    tbody.innerHTML = '';
+    const warnings = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
 
     if (state.scheduleResult.length > 0) {
-        wrap.style.display = 'block';
-        if (metaEl) {
-            metaEl.textContent = `Đã xếp ${state.scheduleResult.length} buổi tự học · Nghỉ giữa ca đã lưu: ${futureMeta.break_minutes} phút · Khung giờ ưa thích: ${futureMeta.preferred_slots.join(', ')}.`;
-        }
-        state.scheduleResult.forEach(row => {
-            const tr = document.createElement('tr');
-            [row['Ngày'], row['Khung giờ'], row['Nội dung']].forEach((text, i) => {
-                const td = document.createElement('td');
-                td.style.padding = '12px 14px';
-                if (i === 1) {
-                    const pill = document.createElement('span');
-                    pill.className = 'time-slot-pill';
-                    pill.textContent = text;
-                    td.appendChild(pill);
-                } else {
-                    if (i === 0) td.style.fontWeight = '600';
-                    td.textContent = text;
-                }
-                tr.appendChild(td);
-            });
-            tbody.appendChild(tr);
-        });
-        showToast('✅ Đã tạo lịch tự học phù hợp cho bạn!');
         emit('scheduleGenerated');
+        refreshDashboardAndAnalytics();
+        showToast(`Đã tạo xong lịch tự học (${state.scheduleResult.length} buổi)!`, 'success');
+        if (warnings.length > 0) {
+            showToast(warnings[0], 'warning');
+        }
+        navigateTo('week');
+        if (typeof renderWeek === 'function') renderWeek();
     } else {
-        wrap.style.display = 'none';
-        showToast('Chưa có buổi tự học nào được tạo, bạn kiểm tra lại hạn nộp và giờ trống nhé.');
+        refreshDashboardAndAnalytics();
+        if (warnings.length > 0) {
+            showToast(warnings[0], 'warning');
+        } else {
+            showToast('Chưa xếp được buổi tự học nào. Hãy kiểm tra lại hạn nộp và giờ trống.', 'warning');
+        }
     }
-    refreshDashboardAndAnalytics();
 }
 
 // ============================================================
