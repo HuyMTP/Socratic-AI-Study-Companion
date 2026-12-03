@@ -3,7 +3,7 @@
 //   xám = giờ học trên trường (từ bảng thời khóa biểu), xanh = buổi tự học do thuật toán xếp
 // Chạy sau app.js
 // ============================================================
-PAGE_META['week'] = { category: 'STUDY MANAGEMENT', title: 'Lịch tuần' };
+PAGE_META['week'] = { category: 'Kế hoạch học tập', title: 'Lịch tuần' };
 
 const WEEK_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const GRID_START = 6 * 60, GRID_END = 22 * 60 + 30;      // khớp với khung xếp lịch của backend
@@ -67,7 +67,7 @@ function renderWeek() {
     if (title) title.textContent = `${fmtDM(monday)} – ${fmtDM(sunday)}` + (weekOffset === 0 ? ' (tuần này)' : '');
 
     const height = (GRID_END - GRID_START) * PX_PER_MIN;
-    const hourLines = `repeating-linear-gradient(to bottom, transparent 0, transparent ${60 * PX_PER_MIN - 1}px, rgba(255,255,255,0.07) ${60 * PX_PER_MIN - 1}px, rgba(255,255,255,0.07) ${60 * PX_PER_MIN}px)`;
+    const hourLines = `repeating-linear-gradient(to bottom, transparent 0, transparent ${60 * PX_PER_MIN - 1}px, var(--week-grid-line) ${60 * PX_PER_MIN - 1}px, var(--week-grid-line) ${60 * PX_PER_MIN}px)`;
     const grid = document.createElement('div');
     grid.style.cssText = 'display:grid; grid-template-columns:52px repeat(7, minmax(96px, 1fr)); min-width:780px;';
 
@@ -78,7 +78,7 @@ function renderWeek() {
         const d = new Date(monday); d.setDate(d.getDate() + i);
         const isToday = d.getTime() === today.getTime();
         const h = document.createElement('div');
-        h.style.cssText = `text-align:center; padding:8px 0; font-size:0.8rem; font-weight:600; border-bottom:1px solid var(--border-subtle);${isToday ? ' color:var(--accent-blue);' : ' color:var(--text-secondary);'}`;
+        h.style.cssText = `text-align:center; padding:10px 0; font-size:0.84rem; font-weight:700; border-bottom:1px solid var(--border-subtle);${isToday ? ' color:var(--primary);' : ' color:var(--text-secondary);'}`;
         h.textContent = `${name} ${fmtDM(d)}`;
         grid.appendChild(h);
     });
@@ -88,7 +88,7 @@ function renderWeek() {
     hours.style.cssText = `position:relative; height:${height}px;`;
     for (let m = GRID_START; m <= GRID_END; m += 60) {
         const lab = document.createElement('div');
-        lab.style.cssText = `position:absolute; top:${(m - GRID_START) * PX_PER_MIN - 7}px; right:6px; font-size:0.68rem; color:var(--text-muted);`;
+        lab.style.cssText = `position:absolute; top:${(m - GRID_START) * PX_PER_MIN - 7}px; right:8px; font-size:0.72rem; font-weight:600; color:var(--text-muted); font-variant-numeric:tabular-nums;`;
         lab.textContent = fmtHM(m);
         hours.appendChild(lab);
     }
@@ -100,20 +100,22 @@ function renderWeek() {
         const d = new Date(monday); d.setDate(d.getDate() + i);
         const isToday = d.getTime() === today.getTime();
         const col = document.createElement('div');
-        col.style.cssText = `position:relative; height:${height}px; border-left:1px solid var(--border-subtle); background-image:${hourLines};${isToday ? ' background-color:rgba(59,130,246,0.05);' : ''}`;
+        col.style.cssText = `position:relative; height:${height}px; border-left:1px solid var(--border-subtle); background-image:${hourLines};${isToday ? ' background-color:var(--week-today-bg);' : ''}`;
         blocks[i].forEach(b => {
             const top = (Math.max(b.start, GRID_START) - GRID_START) * PX_PER_MIN;
-            const h = Math.max(18, (Math.min(b.end, GRID_END) - Math.max(b.start, GRID_START)) * PX_PER_MIN - 2);
+            const h = Math.max(20, (Math.min(b.end, GRID_END) - Math.max(b.start, GRID_START)) * PX_PER_MIN - 2);
             const div = document.createElement('div');
             const study = b.kind === 'study';
-            div.style.cssText = `position:absolute; left:3px; right:3px; top:${top}px; height:${h}px; overflow:hidden; border-radius:6px; padding:3px 6px; font-size:0.7rem; line-height:1.25;`
-                + (study ? ' background:rgba(59,130,246,0.25); border-left:3px solid var(--accent-blue);' : ' background:rgba(255,255,255,0.10); border-left:3px solid #71717A;');
+            div.style.cssText = `position:absolute; left:3px; right:3px; top:${top}px; height:${h}px; overflow:hidden; border-radius:8px; padding:4px 7px; font-size:0.74rem; line-height:1.3;`
+                + (study
+                    ? ' background:var(--week-study-bg); border-left:3px solid var(--week-study-border); color:var(--week-study-text);'
+                    : ' background:var(--week-class-bg); border-left:3px solid var(--week-class-border); color:var(--week-class-text);');
             const t = document.createElement('div');
-            t.style.fontWeight = '600';
+            t.style.fontWeight = '700';
             t.textContent = b.title;
             div.appendChild(t);
             const s = document.createElement('div');
-            s.style.color = 'var(--text-secondary)';
+            s.style.cssText = 'opacity:0.85; font-variant-numeric:tabular-nums;';
             s.textContent = `${fmtHM(b.start)}–${fmtHM(b.end)}` + (b.sub ? ' · ' + b.sub : '');
             div.appendChild(s);
             div.title = `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)})`;

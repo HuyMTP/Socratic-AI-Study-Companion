@@ -9,7 +9,7 @@ const DAILY_QUIZ_SOFT_LIMIT = 3;       // sau ngần này quiz/ngày, app nhắc
 const LEVEL_NAMES = { 1: 'Nhớ', 2: 'Hiểu', 3: 'Áp dụng', 4: 'Phân tích', 5: 'Vận dụng cao' };
 const START_LEVEL = 2;
 
-PAGE_META['quiz'] = { category: 'AI LEARNING', title: 'Quiz' };
+PAGE_META['quiz'] = { category: 'Học cùng AI', title: 'Quiz ôn tập' };
 
 let quiz = newQuizState();
 function newQuizState() {
@@ -64,11 +64,11 @@ function daysUntil(dueText) {
 
 function todaySection(title) {
     const wrap = makeEl('div', undefined, 'margin-bottom:18px;');
-    wrap.appendChild(makeEl('div', title, "font-family:'JetBrains Mono',monospace; font-size:0.72rem; letter-spacing:0.06em; text-transform:uppercase; color:var(--text-secondary); margin-bottom:8px;"));
+    wrap.appendChild(makeEl('div', title, "font-family:var(--font-heading); font-size:0.76rem; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color:var(--primary); margin-bottom:8px;"));
     return wrap;
 }
 function todayLine(text, muted) {
-    return makeEl('div', text, 'font-size:0.88rem; padding:6px 0; border-bottom:1px solid var(--border-subtle);' + (muted ? ' color:var(--text-muted);' : ''));
+    return makeEl('div', text, 'font-size:0.9rem; padding:7px 0; border-bottom:1px solid var(--border-subtle);' + (muted ? ' color:var(--text-muted);' : ''));
 }
 
 function renderToday() {
@@ -78,21 +78,21 @@ function renderToday() {
 
     const head = makeEl('div', undefined, 'display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; gap:10px; flex-wrap:wrap;');
     const t = makeEl('div');
-    t.appendChild(makeEl('div', 'HÔM NAY', "font-family:'JetBrains Mono',monospace; font-size:0.72rem; letter-spacing:0.08em; color:var(--text-secondary);"));
-    t.appendChild(makeEl('h3', `Việc cần làm hôm nay (${todayLabel()})`, 'font-size:1.15rem; font-weight:700; margin-top:4px;'));
+    t.appendChild(makeEl('div', 'HÔM NAY', "font-family:var(--font-heading); font-size:0.76rem; font-weight:700; letter-spacing:0.04em; color:var(--primary);"));
+    t.appendChild(makeEl('h3', `Việc cần làm hôm nay (${todayLabel()})`, 'font-size:1.18rem; font-weight:700; margin-top:4px;'));
     head.appendChild(t);
     const actions = makeEl('div', undefined, 'display:flex; gap:10px; flex-wrap:wrap;');
-    const quizBtn = makeEl('button', '🧠 Làm quiz 5 câu'); quizBtn.className = 'btn-white-pill'; quizBtn.onclick = () => navigateTo('quiz');
-    const focusBtn = makeEl('button', '⏱️ Phiên tập trung'); focusBtn.className = 'btn-dark-pill'; focusBtn.onclick = () => navigateTo('focus-mode');
+    const quizBtn = makeEl('button', 'Làm quiz 5 câu'); quizBtn.type = 'button'; quizBtn.className = 'btn-white-pill'; quizBtn.onclick = () => navigateTo('quiz');
+    const focusBtn = makeEl('button', 'Phiên tập trung'); focusBtn.type = 'button'; focusBtn.className = 'btn-dark-pill'; focusBtn.onclick = () => navigateTo('focus-mode');
     actions.append(quizBtn, focusBtn);
     head.appendChild(actions);
     box.appendChild(head);
 
     const info = rankInfo(), streak = currentStreak();
-    const stat = makeEl('div', undefined, 'display:flex; gap:18px; flex-wrap:wrap; align-items:center; margin-bottom:18px; font-size:0.86rem;');
-    stat.appendChild(makeEl('span', `⭐ ${progress.xp} XP · Bậc ${info.rank}`, 'font-weight:600;'));
-    const track = makeEl('div', undefined, 'width:120px; height:6px; border-radius:3px; background:rgba(255,255,255,0.12); overflow:hidden;');
-    track.appendChild(makeEl('div', undefined, `height:100%; width:${Math.round(info.into / info.need * 100)}%; background:var(--accent-white);`));
+    const stat = makeEl('div', undefined, 'display:flex; gap:18px; flex-wrap:wrap; align-items:center; margin-bottom:18px; font-size:0.88rem;');
+    stat.appendChild(makeEl('span', `⭐ ${progress.xp} XP · Bậc ${info.rank}`, 'font-weight:700;'));
+    const track = makeEl('div', undefined, 'width:120px; height:7px; border-radius:999px; background:var(--track-bg); overflow:hidden;');
+    track.appendChild(makeEl('div', undefined, `height:100%; width:${Math.round(info.into / info.need * 100)}%; background:var(--primary); border-radius:999px;`));
     stat.appendChild(track);
     stat.appendChild(makeEl('span', streak > 0 ? `🔥 ${streak} ngày liên tiếp` : 'Học hôm nay để bắt đầu chuỗi ngày', 'color:var(--text-secondary);'));
     if (progress.mastered > 0) stat.appendChild(makeEl('span', `🎓 Đã thuộc ${progress.mastered} câu`, 'color:var(--text-secondary);'));
@@ -107,7 +107,7 @@ function renderToday() {
     if (sessions.length) sessions.forEach(r => s1.appendChild(todayLine(`${r['Khung giờ']}  ·  ${r['Nội dung']}`)));
     else {
         s1.appendChild(todayLine('Chưa có buổi tự học nào cho hôm nay.', true));
-        const b = makeEl('button', '✨ Xếp lịch tự học', 'margin-top:10px;'); b.className = 'btn-dark-pill'; b.onclick = () => navigateTo('ai-scheduler');
+        const b = makeEl('button', 'Tạo lịch tự học', 'margin-top:10px;'); b.type = 'button'; b.className = 'btn-dark-pill'; b.onclick = () => navigateTo('ai-scheduler');
         s1.appendChild(b);
     }
     grid.appendChild(s1);
@@ -119,7 +119,7 @@ function renderToday() {
         .filter(r => r.days !== null && r.days >= 0)
         .sort((a, b) => a.days - b.days).slice(0, 3);
     if (soon.length) soon.forEach(r => s2.appendChild(todayLine(`${r.name}${r.subject ? ' (' + r.subject + ')' : ''}  ·  ${r.days === 0 ? 'hôm nay' : 'còn ' + r.days + ' ngày'}`)));
-    else s2.appendChild(todayLine('Không có deadline nào sắp tới.', true));
+    else s2.appendChild(todayLine('Không có bài tập nào sắp đến hạn.', true));
     grid.appendChild(s2);
 
     // 3. Ôn tập giãn cách
@@ -127,9 +127,9 @@ function renderToday() {
     const dueN = dueReviewItems().length;
     s4.appendChild(todayLine(dueN ? `${dueN} câu cần ôn hôm nay` : 'Hôm nay chưa có câu nào cần ôn.', !dueN));
     const fc = reviewForecast(7).filter(f => f.count > 0).slice(0, 4);
-    if (fc.length) s4.appendChild(makeEl('div', 'Sắp tới: ' + fc.map(f => `${f.date.slice(8, 10)}/${f.date.slice(5, 7)} (${f.count})`).join(', '), 'font-size:0.8rem; color:var(--text-secondary); padding-top:6px;'));
+    if (fc.length) s4.appendChild(makeEl('div', 'Sắp tới: ' + fc.map(f => `${f.date.slice(8, 10)}/${f.date.slice(5, 7)} (${f.count})`).join(', '), 'font-size:0.82rem; color:var(--text-secondary); padding-top:6px;'));
     if (dueN) {
-        const rb = makeEl('button', '🔁 Ôn tập ngay', 'margin-top:10px;'); rb.className = 'btn-white-pill'; rb.onclick = () => { navigateTo('quiz'); startReview(); };
+        const rb = makeEl('button', 'Ôn tập ngay', 'margin-top:10px;'); rb.type = 'button'; rb.className = 'btn-white-pill'; rb.onclick = () => { navigateTo('quiz'); startReview(); };
         s4.appendChild(rb);
     }
     grid.appendChild(s4);
@@ -170,7 +170,7 @@ function currentChoice() { return el('quizDoc').value; }
 
 function updateLevelInfo() {
     const info = el('quizLevelInfo');
-    if (!docOptions().length) { info.textContent = 'Hãy tải tài liệu ở mục My Materials trước khi làm quiz.'; return; }
+    if (!docOptions().length) { info.textContent = 'Hãy tải tài liệu ở mục Tài liệu học trước khi làm quiz.'; return; }
     const key = quizKey(currentChoice(), el('quizTopic').value);
     const level = levelOf(key);
     const n = quizzesToday();
@@ -185,10 +185,10 @@ function renderReviewBox() {
     const due = dueReviewItems().length, total = progress.review.length;
     const row = makeEl('div', undefined, 'display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;');
     const left = makeEl('div');
-    left.appendChild(makeEl('div', 'ÔN TẬP GIÃN CÁCH', "font-family:'JetBrains Mono',monospace; font-size:0.72rem; letter-spacing:0.06em; color:var(--text-secondary); margin-bottom:6px;"));
-    left.appendChild(makeEl('div', due ? `${due} câu cần ôn hôm nay (tổng ${total} câu trong hàng đợi)` : (total ? `Hôm nay không có câu nào đến hạn (${total} câu đang chờ)` : 'Câu bạn làm sai sẽ tự vào đây và quay lại sau 1, 3, 7, 14 ngày.'), 'font-size:0.9rem;'));
+    left.appendChild(makeEl('div', 'ÔN TẬP GIÃN CÁCH', "font-family:var(--font-heading); font-size:0.76rem; font-weight:700; letter-spacing:0.04em; color:var(--primary); margin-bottom:6px;"));
+    left.appendChild(makeEl('div', due ? `${due} câu cần ôn hôm nay (tổng ${total} câu trong hàng đợi)` : (total ? `Hôm nay không có câu nào đến hạn (${total} câu đang chờ)` : 'Câu bạn làm sai sẽ tự vào đây và quay lại sau 1, 3, 7, 14 ngày.'), 'font-size:0.92rem;'));
     row.appendChild(left);
-    const b = makeEl('button', '🔁 Ôn tập ngay'); b.className = 'btn-white-pill'; b.disabled = !due; b.onclick = startReview;
+    const b = makeEl('button', 'Ôn tập ngay'); b.type = 'button'; b.className = 'btn-white-pill'; b.disabled = !due; b.onclick = startReview;
     row.appendChild(b);
     box.appendChild(row);
 }

@@ -3,58 +3,192 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Socratic AI Study Companion</title>
+    <title>Socratic AI Study Companion — Trợ lý học tập</title>
+    <script>
+        (function () {
+            try {
+                if (localStorage.getItem('aistudy.theme') === 'dark') {
+                    document.documentElement.setAttribute('data-theme', 'dark');
+                }
+            } catch (e) { /* bỏ qua nếu trình duyệt chặn storage */ }
+        })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Noto+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <style>
+        /* ==================== DESIGN SYSTEM: WARM PAPER EDTECH ==================== */
         :root {
-            --bg-base: #070709;
-            --bg-sidebar: #050507;
-            --bg-surface: #111114;
-            --bg-elevated: #18181C;
-            --border-subtle: rgba(255, 255, 255, 0.08);
-            --border-hover: rgba(255, 255, 255, 0.18);
-            --text-primary: #FAFAFA;
-            --text-secondary: #A1A1AA;
-            --text-muted: #63636E;
-            --accent-white: #FFFFFF;
-            --accent-blue: #3B82F6;
-            --accent-green: #22C55E;
-            --accent-red: #F87171;
-            --accent-amber: #FBBF24;
-            --radius-lg: 20px;
+            --bg-base: #FBF9F5;
+            --bg-sidebar: #F3EFE6;
+            --bg-surface: #FFFFFF;
+            --bg-elevated: #F6F2EA;
+            --bg-topbar: rgba(251, 249, 245, 0.88);
+            --border-subtle: #E7E1D6;
+            --border-hover: #D4CBB9;
+
+            --text-primary: #1F2937;
+            --text-secondary: #57534E;
+            --text-muted: #78716C;
+
+            --primary: #0F766E;
+            --primary-hover: #115E59;
+            --primary-fg: #FFFFFF;
+            --primary-soft: #E6F4F1;
+            --primary-soft-border: #99D5C9;
+
+            --accent-warm: #D97706;
+            --accent-warm-soft: #FEF3C7;
+            --accent-warm-text: #92400E;
+
+            --accent-indigo: #4F46E5;
+            --accent-indigo-soft: #EEF2FF;
+            --accent-indigo-text: #3730A3;
+
+            --success: #15803D;
+            --success-soft: #DCFCE7;
+            --success-text: #166534;
+
+            --warning: #B45309;
+            --warning-soft: #FEF3C7;
+            --warning-text: #92400E;
+
+            --danger: #DC2626;
+            --danger-soft: #FEE2E2;
+            --danger-text: #991B1B;
+
+            --track-bg: #E7E1D6;
+            --focus-ring: rgba(15, 118, 110, 0.28);
+            --backdrop-scrim: rgba(28, 25, 23, 0.45);
+
+            --week-grid-line: rgba(120, 113, 108, 0.16);
+            --week-today-bg: rgba(15, 118, 110, 0.06);
+            --week-class-bg: #F3EFE6;
+            --week-class-border: #A8A29E;
+            --week-class-text: #292524;
+            --week-study-bg: #EEF2FF;
+            --week-study-border: #4F46E5;
+            --week-study-text: #312E81;
+
+            --radius-xl: 24px;
+            --radius-lg: 18px;
             --radius-md: 12px;
             --radius-pill: 9999px;
-            --sidebar-width: 270px;
-            --sidebar-collapsed-width: 74px;
+
+            --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.05);
+            --shadow-md: 0 6px 20px rgba(28, 25, 23, 0.06);
+            --shadow-lg: 0 14px 32px rgba(28, 25, 23, 0.10);
+
+            --font-heading: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+            --font-body: 'Noto Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
+
+            --sidebar-width: 268px;
+            --sidebar-collapsed-width: 76px;
+        }
+
+        :root[data-theme="dark"] {
+            --bg-base: #16181A;
+            --bg-sidebar: #111315;
+            --bg-surface: #1E2124;
+            --bg-elevated: #262A2E;
+            --bg-topbar: rgba(22, 24, 26, 0.88);
+            --border-subtle: #31363B;
+            --border-hover: #474E55;
+
+            --text-primary: #F5F3EF;
+            --text-secondary: #C4BEB4;
+            --text-muted: #9A948A;
+
+            --primary: #2DD4BF;
+            --primary-hover: #5EEAD4;
+            --primary-fg: #0D1F1D;
+            --primary-soft: rgba(45, 212, 191, 0.14);
+            --primary-soft-border: rgba(45, 212, 191, 0.35);
+
+            --accent-warm: #FBBF24;
+            --accent-warm-soft: rgba(251, 191, 36, 0.16);
+            --accent-warm-text: #FDE68A;
+
+            --accent-indigo: #818CF8;
+            --accent-indigo-soft: rgba(129, 140, 248, 0.18);
+            --accent-indigo-text: #C7D2FE;
+
+            --success: #4ADE80;
+            --success-soft: rgba(74, 222, 128, 0.16);
+            --success-text: #BBF7D0;
+
+            --warning: #FBBF24;
+            --warning-soft: rgba(251, 191, 36, 0.16);
+            --warning-text: #FDE68A;
+
+            --danger: #F87171;
+            --danger-soft: rgba(248, 113, 113, 0.16);
+            --danger-text: #FECACA;
+
+            --track-bg: #31363B;
+            --focus-ring: rgba(45, 212, 191, 0.35);
+            --backdrop-scrim: rgba(0, 0, 0, 0.65);
+
+            --week-grid-line: rgba(255, 255, 255, 0.08);
+            --week-today-bg: rgba(45, 212, 191, 0.08);
+            --week-class-bg: #2A2E33;
+            --week-class-border: #8B857B;
+            --week-class-text: #F5F3EF;
+            --week-study-bg: rgba(129, 140, 248, 0.22);
+            --week-study-border: #818CF8;
+            --week-study-text: #E0E7FF;
+
+            --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
+            --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
+            --shadow-lg: 0 16px 36px rgba(0, 0, 0, 0.48);
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
 
+        html { scroll-behavior: smooth; }
+
         body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            font-family: var(--font-body);
             background-color: var(--bg-base);
             color: var(--text-primary);
             min-height: 100vh;
+            min-height: 100dvh;
             overflow-x: hidden;
-            background-image:
-                radial-gradient(circle at 60% 0%, rgba(255, 255, 255, 0.05) 0%, transparent 50%),
-                linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-                linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-            background-size: 100% 100%, 64px 64px, 64px 64px;
+            line-height: 1.55;
+            -webkit-font-smoothing: antialiased;
+            transition: background-color 0.2s ease, color 0.2s ease;
         }
 
-        /* ==================== KHUNG BỐ CỤC 2 CỘT (SIDEBAR + MAIN) ==================== */
+        h1, h2, h3, h4, button, .nav-item, .brand-logo, .stat-value, .pomo-digits {
+            font-family: var(--font-heading);
+        }
+
+        :focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        /* ==================== KHUNG BỐ CỤC 2 CỘT ==================== */
         .app-layout {
             display: flex;
             min-height: 100vh;
+            min-height: 100dvh;
         }
 
-        /* ==================== SIDEBAR NAVIGATION MAP (ĐÃ ẨN THANH TRƯỢT) ==================== */
+        .sidebar-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: var(--backdrop-scrim);
+            z-index: 55;
+            backdrop-filter: blur(2px);
+        }
+        .sidebar-backdrop.open { display: block; }
+
+        /* ==================== SIDEBAR ĐIỀU HƯỚNG ==================== */
         .sidebar {
             width: var(--sidebar-width);
             background: var(--bg-sidebar);
@@ -64,18 +198,17 @@
             position: sticky;
             top: 0;
             height: 100vh;
+            height: 100dvh;
             overflow-y: auto;
             overflow-x: hidden;
-            scrollbar-width: none; /* Ẩn thanh trượt trên Firefox */
-            -ms-overflow-style: none; /* Ẩn thanh trượt trên IE/Edge cũ */
-            padding: 18px 16px;
-            transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), padding 0.25s ease;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+            padding: 18px 14px;
+            transition: width 0.24s cubic-bezier(0.4, 0, 0.2, 1), padding 0.24s ease, transform 0.24s ease, background-color 0.2s ease;
             z-index: 60;
             flex-shrink: 0;
         }
-        .sidebar::-webkit-scrollbar {
-            display: none; /* Ẩn thanh trượt trên Chrome, Safari, Edge */
-        }
+        .sidebar::-webkit-scrollbar { display: none; }
 
         .sidebar.collapsed {
             width: var(--sidebar-collapsed-width);
@@ -86,66 +219,71 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding-bottom: 16px;
-            margin-bottom: 14px;
+            padding: 4px 6px 16px;
+            margin-bottom: 10px;
             border-bottom: 1px solid var(--border-subtle);
-            gap: 8px;
+            gap: 10px;
         }
 
         .brand-logo {
             display: flex;
             align-items: center;
             gap: 10px;
-            font-size: 1.15rem;
+            font-size: 1.05rem;
             font-weight: 800;
-            letter-spacing: -0.03em;
+            letter-spacing: -0.02em;
             color: var(--text-primary);
             white-space: nowrap;
             cursor: pointer;
+            background: transparent;
+            border: none;
+            padding: 2px;
         }
 
-        .nav-map-badge {
-            background: rgba(34, 197, 94, 0.14);
-            color: #4ADE80;
-            border: 1px solid rgba(34, 197, 94, 0.28);
-            font-size: 0.68rem;
-            font-weight: 600;
-            padding: 4px 10px;
-            border-radius: var(--radius-pill);
-            white-space: nowrap;
-            cursor: pointer;
-            transition: all 0.2s;
+        .brand-mark {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: var(--primary);
+            color: var(--primary-fg);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            box-shadow: var(--shadow-sm);
         }
-        .nav-map-badge:hover {
-            background: rgba(34, 197, 94, 0.24);
+
+        .sidebar-close-btn {
+            display: none;
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-surface);
+            color: var(--text-secondary);
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
         }
 
         .nav-section {
-            padding: 10px 0;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            padding: 8px 0;
+            border-bottom: 1px solid var(--border-subtle);
         }
-        .nav-section:last-of-type {
-            border-bottom: none;
-        }
+        .nav-section:last-of-type { border-bottom: none; }
 
         .nav-section-title {
             display: flex;
             align-items: center;
-            gap: 8px;
+            gap: 7px;
             font-size: 0.72rem;
             font-weight: 700;
-            letter-spacing: 0.06em;
+            letter-spacing: 0.04em;
             text-transform: uppercase;
-            color: var(--text-primary);
-            margin-bottom: 8px;
-            padding: 0 6px;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+            padding: 2px 10px;
             white-space: nowrap;
-        }
-        .nav-section-title svg {
-            width: 15px;
-            height: 15px;
-            color: var(--text-secondary);
-            flex-shrink: 0;
         }
 
         .nav-item {
@@ -156,34 +294,34 @@
             display: flex;
             align-items: center;
             gap: 11px;
-            padding: 9px 12px;
-            border-radius: 10px;
+            padding: 10px 12px;
+            border-radius: var(--radius-md);
             cursor: pointer;
-            font-size: 0.86rem;
+            font-size: 0.9rem;
             font-weight: 500;
             text-align: left;
-            transition: all 0.18s ease;
+            transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
             white-space: nowrap;
-            margin-bottom: 2px;
+            margin-bottom: 3px;
+            min-height: 40px;
         }
         .nav-item svg {
-            width: 16px;
-            height: 16px;
+            width: 18px;
+            height: 18px;
             flex-shrink: 0;
-            stroke-width: 1.9;
+            stroke-width: 1.85;
+            stroke-linecap: round;
+            stroke-linejoin: round;
         }
         .nav-item:hover {
             color: var(--text-primary);
-            background: rgba(255, 255, 255, 0.04);
+            background: rgba(120, 113, 108, 0.10);
         }
         .nav-item.active {
-            color: var(--text-primary);
-            background: rgba(59, 130, 246, 0.12);
-            border-color: rgba(59, 130, 246, 0.28);
-            font-weight: 600;
-        }
-        .nav-item.active svg {
-            color: var(--accent-blue);
+            color: var(--primary);
+            background: var(--primary-soft);
+            border-color: var(--primary-soft-border);
+            font-weight: 700;
         }
 
         .sidebar-footer {
@@ -196,32 +334,30 @@
             gap: 8px;
         }
         .sidebar-footer-note {
-            font-size: 0.7rem;
+            font-size: 0.76rem;
             color: var(--text-muted);
             line-height: 1.35;
         }
         .collapse-btn {
-            background: rgba(255, 255, 255, 0.05);
+            background: var(--bg-surface);
             border: 1px solid var(--border-subtle);
             color: var(--text-secondary);
-            border-radius: 8px;
-            width: 32px;
-            height: 32px;
+            border-radius: 10px;
+            width: 34px;
+            height: 34px;
             display: inline-flex;
             align-items: center;
             justify-content: center;
             cursor: pointer;
             flex-shrink: 0;
-            transition: all 0.2s;
+            transition: all 0.18s;
         }
         .collapse-btn:hover {
             color: var(--text-primary);
             border-color: var(--border-hover);
         }
 
-        /* Ẩn chữ khi Sidebar ở chế độ icon-only */
         .sidebar.collapsed .brand-text,
-        .sidebar.collapsed .nav-map-badge,
         .sidebar.collapsed .nav-section-title span,
         .sidebar.collapsed .nav-item span,
         .sidebar.collapsed .sidebar-footer-note {
@@ -236,7 +372,7 @@
             padding-right: 0;
         }
 
-        /* ==================== MAIN WORKSPACE & TOPBAR ==================== */
+        /* ==================== TOPBAR & WORKSPACE ==================== */
         .main-wrapper {
             flex: 1;
             display: flex;
@@ -251,109 +387,169 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 16px 36px;
-            background: rgba(7, 7, 9, 0.82);
-            backdrop-filter: blur(16px);
+            padding: 14px 32px;
+            background: var(--bg-topbar);
+            backdrop-filter: blur(12px);
             border-bottom: 1px solid var(--border-subtle);
+            gap: 12px;
+        }
+
+        .topbar-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+
+        .mobile-menu-btn {
+            display: none;
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
         }
 
         .breadcrumb-box {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 8px;
+            min-width: 0;
+            flex-wrap: wrap;
         }
         .breadcrumb-category {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            text-transform: uppercase;
-            letter-spacing: 0.06em;
-            color: var(--text-secondary);
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: var(--text-muted);
         }
         .breadcrumb-sep { color: var(--text-muted); }
         .breadcrumb-page {
-            font-size: 0.95rem;
+            font-size: 0.96rem;
             font-weight: 700;
             color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
         .topbar-right {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 10px;
+            flex-shrink: 0;
         }
 
         .mini-pomo-pill {
             display: none;
             align-items: center;
-            gap: 8px;
-            padding: 7px 14px;
+            gap: 7px;
+            padding: 8px 14px;
             border-radius: var(--radius-pill);
-            background: rgba(34, 197, 94, 0.12);
-            border: 1px solid rgba(34, 197, 94, 0.3);
-            color: #4ADE80;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.78rem;
-            font-weight: 600;
+            background: var(--primary-soft);
+            border: 1px solid var(--primary-soft-border);
+            color: var(--primary);
+            font-size: 0.84rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
             cursor: pointer;
         }
 
-        /* ==================== NÚT BONG BÓNG ==================== */
+        /* ==================== NÚT BẤM ==================== */
         .btn-white-pill {
-            background: var(--accent-white);
-            color: #09090B;
+            background: var(--primary);
+            color: var(--primary-fg);
             font-weight: 600;
-            font-size: 0.85rem;
+            font-size: 0.88rem;
             padding: 10px 20px;
+            min-height: 40px;
             border-radius: var(--radius-pill);
-            border: none;
+            border: 1px solid transparent;
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             justify-content: center;
             gap: 8px;
-            transition: transform 0.15s ease, opacity 0.15s ease;
+            box-shadow: var(--shadow-sm);
+            transition: background-color 0.16s ease, transform 0.14s ease, opacity 0.16s ease;
         }
-        .btn-white-pill:hover { opacity: 0.92; transform: translateY(-1px); }
+        .btn-white-pill:hover:not(:disabled) {
+            background: var(--primary-hover);
+            transform: translateY(-1px);
+        }
+        .btn-white-pill:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
 
         .btn-dark-pill {
-            background: rgba(255, 255, 255, 0.06);
+            background: var(--bg-surface);
             color: var(--text-primary);
-            font-weight: 500;
-            font-size: 0.85rem;
-            padding: 10px 18px;
+            font-weight: 600;
+            font-size: 0.86rem;
+            padding: 9px 16px;
+            min-height: 40px;
             border-radius: var(--radius-pill);
             border: 1px solid var(--border-subtle);
             cursor: pointer;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 8px;
-            transition: all 0.2s;
+            gap: 7px;
+            box-shadow: var(--shadow-sm);
+            transition: background-color 0.16s ease, border-color 0.16s ease;
         }
-        .btn-dark-pill:hover {
-            background: rgba(255, 255, 255, 0.1);
+        .btn-dark-pill:hover:not(:disabled) {
+            background: var(--bg-elevated);
             border-color: var(--border-hover);
         }
+        .btn-dark-pill:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
 
-        /* ==================== PAGE VIEWS ==================== */
+        .btn-danger-pill {
+            color: var(--danger);
+            border-color: var(--danger-soft);
+            background: var(--bg-surface);
+        }
+        .btn-danger-pill:hover:not(:disabled) {
+            background: var(--danger-soft);
+            border-color: var(--danger);
+        }
+
+        .icon-inline {
+            width: 16px;
+            height: 16px;
+            flex-shrink: 0;
+            stroke-width: 1.9;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
+        /* ==================== KHUNG NỘI DUNG TRANG ==================== */
         .page-container {
-            max-width: 1240px;
+            max-width: 1180px;
             width: 100%;
             margin: 0 auto;
-            padding: 32px 36px 64px;
+            padding: 28px 32px 64px;
         }
 
         .page-view { display: none; }
-        .page-view.active { display: block; animation: pageFade 0.22s ease; }
+        .page-view.active { display: block; animation: pageFade 0.2s ease; }
 
         @keyframes pageFade {
-            from { opacity: 0; transform: translateY(6px); }
+            from { opacity: 0; transform: translateY(4px); }
             to { opacity: 1; transform: translateY(0); }
         }
 
         .page-header {
             margin-bottom: 24px;
-            padding-bottom: 18px;
+            padding-bottom: 16px;
             border-bottom: 1px solid var(--border-subtle);
             display: flex;
             justify-content: space-between;
@@ -362,58 +558,73 @@
             gap: 14px;
         }
         .section-tag {
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            color: var(--text-secondary);
-            letter-spacing: 0.08em;
+            font-family: var(--font-heading);
+            font-size: 0.76rem;
+            font-weight: 700;
+            color: var(--primary);
+            letter-spacing: 0.03em;
             text-transform: uppercase;
-            margin-bottom: 8px;
-            display: flex;
+            margin-bottom: 6px;
+            display: inline-flex;
             align-items: center;
-            gap: 8px;
+            gap: 7px;
         }
         .section-tag::before {
             content: "";
-            width: 6px;
-            height: 6px;
+            width: 7px;
+            height: 7px;
             border-radius: 50%;
-            background: var(--text-primary);
+            background: var(--primary);
         }
         .page-title {
-            font-size: 1.85rem;
-            font-weight: 700;
-            letter-spacing: -0.03em;
+            font-size: clamp(1.45rem, 2.2vw, 1.85rem);
+            font-weight: 800;
+            letter-spacing: -0.02em;
+            color: var(--text-primary);
+            line-height: 1.25;
         }
         .page-subtitle {
             color: var(--text-secondary);
-            font-size: 0.88rem;
-            max-width: 560px;
-            line-height: 1.5;
+            font-size: 0.94rem;
+            max-width: 65ch;
+            line-height: 1.55;
+            margin-top: 4px;
         }
 
-        /* ==================== FINTO CARDS & GRIDS ==================== */
+        /* ==================== CARDS & GRIDS ==================== */
         .finto-card {
             background: var(--bg-surface);
             border: 1px solid var(--border-subtle);
             border-radius: var(--radius-lg);
             padding: 24px;
-            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+            box-shadow: var(--shadow-md);
+            transition: background-color 0.2s ease, border-color 0.2s ease;
         }
         .card-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            margin-bottom: 16px;
+            margin-bottom: 14px;
             gap: 12px;
+            flex-wrap: wrap;
         }
-        .card-title { font-size: 1.02rem; font-weight: 600; }
-        .card-caption { font-size: 0.82rem; color: var(--text-secondary); margin-bottom: 14px; line-height: 1.5; }
+        .card-title {
+            font-size: 1.06rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+        .card-caption {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-bottom: 14px;
+            line-height: 1.6;
+        }
 
         .stats-grid {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
-            gap: 18px;
-            margin-bottom: 24px;
+            gap: 16px;
+            margin-bottom: 22px;
         }
         .stat-card {
             background: var(--bg-surface);
@@ -421,86 +632,395 @@
             border-radius: var(--radius-lg);
             padding: 20px;
             cursor: pointer;
-            transition: border-color 0.2s, transform 0.15s;
+            box-shadow: var(--shadow-sm);
+            transition: border-color 0.18s ease, transform 0.16s ease, box-shadow 0.18s ease;
         }
         .stat-card:hover {
-            border-color: var(--border-hover);
+            border-color: var(--primary-soft-border);
+            box-shadow: var(--shadow-md);
             transform: translateY(-2px);
         }
         .stat-value {
-            font-size: 2rem;
+            font-size: 1.95rem;
             font-weight: 800;
-            letter-spacing: -0.03em;
-            margin: 8px 0 4px;
+            letter-spacing: -0.02em;
+            color: var(--text-primary);
+            margin: 6px 0 4px;
+            font-variant-numeric: tabular-nums;
         }
 
         .grid-2col {
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 22px;
+            gap: 20px;
         }
         .grid-socratic {
             display: grid;
             grid-template-columns: 340px 1fr;
-            gap: 22px;
+            gap: 20px;
             align-items: start;
         }
 
         /* ==================== FORMS & INPUTS ==================== */
         .field-label {
             display: block;
-            font-family: 'JetBrains Mono', monospace;
-            font-size: 0.72rem;
-            text-transform: uppercase;
-            color: var(--text-secondary);
-            letter-spacing: 0.05em;
+            font-family: var(--font-heading);
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: var(--text-primary);
             margin-bottom: 8px;
             margin-top: 14px;
         }
+        .field-hint {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            margin-bottom: 10px;
+            line-height: 1.45;
+        }
         .finto-input, .finto-select {
             width: 100%;
-            background: var(--bg-base);
+            background: var(--bg-elevated);
             border: 1px solid var(--border-subtle);
             color: var(--text-primary);
             padding: 11px 14px;
             border-radius: var(--radius-md);
-            font-size: 0.88rem;
+            font-size: 0.94rem;
             font-family: inherit;
             outline: none;
-            transition: border-color 0.2s;
+            min-height: 44px;
+            transition: border-color 0.18s, background-color 0.18s, box-shadow 0.18s;
         }
-        .finto-input:focus, .finto-select:focus { border-color: var(--accent-white); }
+        .finto-input:focus, .finto-select:focus {
+            border-color: var(--primary);
+            background: var(--bg-surface);
+            box-shadow: 0 0 0 3px var(--focus-ring);
+        }
 
         .radio-group { display: flex; flex-direction: column; gap: 8px; }
         .radio-option {
             display: flex;
             align-items: center;
             gap: 10px;
-            padding: 10px 14px;
-            background: var(--bg-base);
+            padding: 11px 14px;
+            background: var(--bg-elevated);
             border: 1px solid var(--border-subtle);
             border-radius: var(--radius-md);
             cursor: pointer;
-            font-size: 0.86rem;
+            font-size: 0.92rem;
+            font-weight: 500;
+            transition: border-color 0.16s, background-color 0.16s;
         }
-        .radio-option input { accent-color: var(--accent-white); }
+        .radio-option:has(input:checked) {
+            background: var(--primary-soft);
+            border-color: var(--primary);
+            color: var(--primary);
+            font-weight: 600;
+        }
+        .radio-option input { accent-color: var(--primary); }
 
         .upload-zone {
-            border: 1px dashed rgba(255, 255, 255, 0.2);
-            border-radius: var(--radius-md);
+            border: 2px dashed var(--border-hover);
+            border-radius: var(--radius-lg);
             padding: 28px 20px;
             text-align: center;
-            background: rgba(255, 255, 255, 0.02);
+            background: var(--bg-elevated);
             cursor: pointer;
-            transition: all 0.2s;
+            transition: border-color 0.2s, background-color 0.2s;
             display: block;
         }
         .upload-zone:hover {
-            border-color: var(--accent-white);
-            background: rgba(255, 255, 255, 0.04);
+            border-color: var(--primary);
+            background: var(--primary-soft);
         }
 
-        /* ==================== CHAT INTERFACE ==================== */
+        .doc-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 10px 14px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            font-size: 0.88rem;
+            gap: 10px;
+        }
+
+        .context-preview {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: 16px;
+            height: 280px;
+            overflow-y: auto;
+            font-family: var(--font-body);
+            font-size: 0.86rem;
+            line-height: 1.6;
+            color: var(--text-secondary);
+            white-space: pre-wrap;
+        }
+
+        /* ==================== AI SCHEDULER (TẠO LỊCH TỰ HỌC) ==================== */
+        .scheduler-layout {
+            display: grid;
+            grid-template-columns: 1.15fr 0.85fr;
+            gap: 22px;
+            align-items: start;
+        }
+        .scheduler-step {
+            padding-bottom: 20px;
+            margin-bottom: 20px;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+        .scheduler-step:last-of-type {
+            padding-bottom: 0;
+            margin-bottom: 0;
+            border-bottom: none;
+        }
+        .step-heading {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 6px;
+        }
+        .step-badge {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: var(--primary-soft);
+            color: var(--primary);
+            font-family: var(--font-heading);
+            font-size: 0.8rem;
+            font-weight: 800;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .step-title {
+            font-size: 1rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .choice-grid-3 {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 10px;
+        }
+        .choice-card {
+            background: var(--bg-elevated);
+            border: 1.5px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            text-align: left;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            color: var(--text-primary);
+            transition: border-color 0.16s, background-color 0.16s, transform 0.12s;
+        }
+        .choice-card:hover { border-color: var(--border-hover); }
+        .choice-card.active {
+            background: var(--primary-soft);
+            border-color: var(--primary);
+        }
+        .choice-card-title {
+            font-size: 0.9rem;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 6px;
+        }
+        .choice-card.active .choice-card-title { color: var(--primary); }
+        .choice-card-sub {
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+            line-height: 1.35;
+        }
+
+        .hours-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-top: 12px;
+        }
+        .chip-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .chip-btn {
+            background: var(--bg-elevated);
+            border: 1.5px solid var(--border-subtle);
+            color: var(--text-primary);
+            border-radius: var(--radius-pill);
+            padding: 8px 15px;
+            min-height: 38px;
+            font-size: 0.86rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s ease;
+        }
+        .chip-btn:hover { border-color: var(--border-hover); }
+        .chip-btn.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: var(--primary-fg);
+        }
+
+        .stepper-box {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-pill);
+            padding: 4px 6px;
+        }
+        .stepper-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: none;
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: var(--shadow-sm);
+        }
+        .stepper-btn:hover { background: var(--primary-soft); color: var(--primary); }
+        .stepper-value {
+            font-weight: 700;
+            font-size: 0.9rem;
+            min-width: 64px;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .slot-badge-primary {
+            font-size: 0.68rem;
+            font-weight: 700;
+            padding: 2px 7px;
+            border-radius: var(--radius-pill);
+            background: var(--primary);
+            color: var(--primary-fg);
+        }
+
+        .priority-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .priority-item {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+        }
+        .priority-left {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+        }
+        .priority-rank {
+            min-width: 28px;
+            height: 28px;
+            border-radius: 8px;
+            background: var(--primary-soft);
+            color: var(--primary);
+            font-weight: 800;
+            font-size: 0.8rem;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .priority-name {
+            font-weight: 600;
+            font-size: 0.92rem;
+            color: var(--text-primary);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .priority-actions {
+            display: flex;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .priority-move-btn {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            font-size: 0.95rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.15s, border-color 0.15s;
+        }
+        .priority-move-btn:hover:not(:disabled) {
+            background: var(--primary-soft);
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+        .priority-move-btn:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+        }
+
+        .summary-banner {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+            padding: 14px 16px;
+            font-size: 0.88rem;
+            color: var(--text-secondary);
+            line-height: 1.5;
+            margin-bottom: 16px;
+        }
+        .schedule-warning {
+            background: var(--warning-soft);
+            color: var(--warning-text);
+            border: 1px solid rgba(217, 119, 6, 0.25);
+            padding: 11px 14px;
+            border-radius: var(--radius-md);
+            font-size: 0.88rem;
+            line-height: 1.45;
+        }
+        .time-slot-pill {
+            display: inline-block;
+            padding: 3px 10px;
+            border-radius: var(--radius-pill);
+            background: var(--accent-indigo-soft);
+            color: var(--accent-indigo-text);
+            font-weight: 600;
+            font-size: 0.82rem;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        /* ==================== CHAT GIA SƯ AI ==================== */
         .chat-card {
             display: flex;
             flex-direction: column;
@@ -509,22 +1029,22 @@
         .chat-messages {
             flex: 1;
             overflow-y: auto;
-            padding-right: 8px;
+            padding-right: 6px;
             display: flex;
             flex-direction: column;
             gap: 14px;
         }
         .msg-bubble {
-            max-width: 82%;
+            max-width: 84%;
             padding: 14px 18px;
             border-radius: 18px;
-            font-size: 0.9rem;
-            line-height: 1.6;
+            font-size: 0.94rem;
+            line-height: 1.62;
         }
         .msg-user {
             align-self: flex-end;
-            background: var(--accent-white);
-            color: #09090B;
+            background: var(--primary);
+            color: var(--primary-fg);
             border-bottom-right-radius: 4px;
             font-weight: 500;
         }
@@ -539,11 +1059,34 @@
         .msg-assistant p:last-child { margin-bottom: 0; }
         .msg-assistant ul, .msg-assistant ol { padding-left: 20px; margin-bottom: 8px; }
 
+        .prompt-suggestions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 12px;
+        }
+        .prompt-chip {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-secondary);
+            border-radius: var(--radius-pill);
+            padding: 6px 12px;
+            font-size: 0.8rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .prompt-chip:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+            background: var(--primary-soft);
+        }
+
         .chat-input-bar {
             display: flex;
             gap: 10px;
-            margin-top: 16px;
-            padding-top: 16px;
+            margin-top: 12px;
+            padding-top: 14px;
             border-top: 1px solid var(--border-subtle);
         }
 
@@ -552,83 +1095,94 @@
             overflow-x: auto;
             border: 1px solid var(--border-subtle);
             border-radius: var(--radius-md);
-            background: var(--bg-base);
+            background: var(--bg-surface);
         }
         table.finto-table {
             width: 100%;
             border-collapse: collapse;
-            font-size: 0.86rem;
+            font-size: 0.9rem;
         }
         table.finto-table th {
             text-align: left;
-            padding: 11px 14px;
+            padding: 12px 14px;
             background: var(--bg-elevated);
             color: var(--text-secondary);
-            font-weight: 600;
-            font-size: 0.76rem;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
+            font-family: var(--font-heading);
+            font-weight: 700;
+            font-size: 0.8rem;
             border-bottom: 1px solid var(--border-subtle);
+            white-space: nowrap;
         }
         table.finto-table td {
             border-bottom: 1px solid var(--border-subtle);
             padding: 0;
         }
+        table.finto-table tr:last-child td { border-bottom: none; }
         table.finto-table td input {
             width: 100%;
             background: transparent;
             border: none;
             color: var(--text-primary);
-            padding: 11px 14px;
-            font-size: 0.86rem;
+            padding: 12px 14px;
+            font-size: 0.9rem;
             font-family: inherit;
             outline: none;
+            min-height: 44px;
         }
-        table.finto-table td input:focus { background: rgba(255, 255, 255, 0.05); }
+        table.finto-table td input:focus { background: var(--primary-soft); }
         .row-del-btn {
             background: transparent;
             border: none;
             color: var(--text-muted);
             cursor: pointer;
-            padding: 0 12px;
-            font-size: 1.05rem;
+            padding: 6px 12px;
+            font-size: 1.15rem;
+            min-width: 36px;
+            min-height: 36px;
+            border-radius: 8px;
         }
-        .row-del-btn:hover { color: var(--accent-red); }
+        .row-del-btn:hover { color: var(--danger); background: var(--danger-soft); }
 
-        /* ==================== POMODORO PHONE CARD ==================== */
-        .pomo-device {
-            max-width: 440px;
+        /* ==================== GÓC TẬP TRUNG POMODORO ==================== */
+        .pomo-card {
+            max-width: 460px;
             margin: 0 auto;
-            background: linear-gradient(180deg, #18181D 0%, #0E0E11 100%);
-            border: 2px solid rgba(255, 255, 255, 0.12);
-            border-radius: 32px;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-xl);
             padding: 36px 28px;
             text-align: center;
-            box-shadow: 0 25px 60px rgba(0, 0, 0, 0.65);
+            box-shadow: var(--shadow-lg);
         }
         .pomo-digits {
-            font-size: 4.2rem;
+            font-size: clamp(3.4rem, 9vw, 4.6rem);
             font-weight: 800;
-            letter-spacing: -0.04em;
-            margin: 10px 0 12px;
+            letter-spacing: -0.03em;
+            color: var(--text-primary);
+            margin: 12px 0 14px;
             font-variant-numeric: tabular-nums;
+            line-height: 1.05;
         }
         .pomo-badge {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            padding: 6px 14px;
+            gap: 7px;
+            padding: 7px 16px;
             border-radius: var(--radius-pill);
-            background: rgba(34, 197, 94, 0.14);
-            color: #4ADE80;
-            font-size: 0.8rem;
-            font-weight: 600;
+            background: var(--primary-soft);
+            color: var(--primary);
+            font-size: 0.86rem;
+            font-weight: 700;
             margin-bottom: 22px;
+        }
+        .pomo-badge.is-break {
+            background: var(--accent-warm-soft);
+            color: var(--accent-warm-text);
         }
         .pomo-progress-track {
             width: 100%;
-            height: 8px;
-            background: rgba(255, 255, 255, 0.08);
+            height: 10px;
+            background: var(--track-bg);
             border-radius: var(--radius-pill);
             overflow: hidden;
             margin-bottom: 24px;
@@ -636,34 +1190,119 @@
         .pomo-progress-fill {
             height: 100%;
             width: 0%;
-            background: var(--accent-white);
+            background: var(--primary);
+            border-radius: var(--radius-pill);
             transition: width 0.3s linear;
+        }
+
+        /* ==================== QUIZ & CALIBRATION ==================== */
+        .quiz-option {
+            display: block;
+            width: 100%;
+            text-align: left;
+            background: var(--bg-elevated);
+            border: 1.5px solid var(--border-subtle);
+            color: var(--text-primary);
+            padding: 14px 16px;
+            border-radius: var(--radius-md);
+            font-size: 0.94rem;
+            font-family: inherit;
+            cursor: pointer;
+            margin-bottom: 10px;
+            transition: border-color 0.15s, background-color 0.15s;
+            line-height: 1.5;
+        }
+        .quiz-option:hover:not(:disabled) {
+            border-color: var(--primary);
+            background: var(--primary-soft);
+        }
+        .quiz-option:disabled { cursor: default; }
+        .quiz-option.correct { border-color: var(--success); background: var(--success-soft); color: var(--success-text); }
+        .quiz-option.wrong { border-color: var(--danger); background: var(--danger-soft); color: var(--danger-text); }
+        .quiz-option.dim { opacity: 0.55; }
+        .predict-btn {
+            width: 46px;
+            height: 46px;
+            border-radius: var(--radius-md);
+            border: 1.5px solid var(--border-subtle);
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            font-family: var(--font-heading);
+            transition: all 0.15s;
+        }
+        .predict-btn:hover { border-color: var(--primary); }
+        .predict-btn.selected {
+            background: var(--primary);
+            color: var(--primary-fg);
+            border-color: var(--primary);
+        }
+        .level-seg {
+            width: 24px;
+            height: 8px;
+            border-radius: 4px;
+            background: var(--track-bg);
+        }
+        .level-seg.on { background: var(--accent-indigo); }
+
+        /* ==================== SETTINGS THEME SWITCH ==================== */
+        .theme-switch-group {
+            display: inline-flex;
+            gap: 8px;
+            background: var(--bg-elevated);
+            padding: 6px;
+            border-radius: var(--radius-pill);
+            border: 1px solid var(--border-subtle);
+        }
+        .theme-switch-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            padding: 9px 18px;
+            min-height: 40px;
+            border-radius: var(--radius-pill);
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.16s ease;
+        }
+        .theme-switch-btn.active {
+            background: var(--bg-surface);
+            color: var(--primary);
+            box-shadow: var(--shadow-sm);
         }
 
         /* ==================== MODAL & TOAST ==================== */
         .modal-backdrop {
             position: fixed;
             inset: 0;
-            background: rgba(0, 0, 0, 0.75);
-            backdrop-filter: blur(8px);
+            background: var(--backdrop-scrim);
+            backdrop-filter: blur(6px);
             display: none;
             align-items: center;
             justify-content: center;
+            padding: 16px;
             z-index: 100;
         }
         .modal-backdrop.open { display: flex; }
         .modal-box {
             width: 100%;
-            max-width: 420px;
+            max-width: 430px;
             background: var(--bg-surface);
-            border: 1px solid var(--border-hover);
-            border-radius: var(--radius-lg);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-xl);
             padding: 28px;
+            box-shadow: var(--shadow-lg);
         }
         .auth-tabs {
             display: flex;
             gap: 6px;
-            background: var(--bg-base);
+            background: var(--bg-elevated);
             padding: 5px;
             border-radius: var(--radius-pill);
             border: 1px solid var(--border-subtle);
@@ -674,179 +1313,210 @@
             background: transparent;
             border: none;
             color: var(--text-secondary);
-            padding: 8px 12px;
+            padding: 9px 12px;
             border-radius: var(--radius-pill);
             cursor: pointer;
-            font-size: 0.84rem;
+            font-size: 0.88rem;
             font-weight: 600;
         }
         .auth-tab.active {
-            background: var(--bg-elevated);
+            background: var(--bg-surface);
             color: var(--text-primary);
+            box-shadow: var(--shadow-sm);
         }
 
         .toast-container {
             position: fixed;
-            bottom: 24px;
-            right: 24px;
+            bottom: 20px;
+            right: 20px;
             display: flex;
             flex-direction: column;
             gap: 10px;
             z-index: 200;
+            max-width: calc(100vw - 40px);
         }
         .toast {
-            background: var(--bg-elevated);
+            background: var(--bg-surface);
             border: 1px solid var(--border-hover);
             color: var(--text-primary);
             padding: 12px 18px;
             border-radius: var(--radius-md);
-            font-size: 0.85rem;
-            box-shadow: 0 12px 30px rgba(0,0,0,0.5);
+            font-size: 0.88rem;
+            font-weight: 500;
+            box-shadow: var(--shadow-lg);
         }
 
+        /* ==================== RESPONSIVE (TABLET & MOBILE) ==================== */
         @media (max-width: 992px) {
-            .stats-grid, .grid-2col, .grid-socratic { grid-template-columns: 1fr; }
-            .page-container { padding: 20px; }
-            .topbar { padding: 14px 20px; }
-        }
-    </style>
+            .sidebar {
+                position: fixed;
+                left: 0;
+                top: 0;
+                bottom: 0;
+                width: min(290px, 84vw);
+                transform: translateX(-100%);
+                box-shadow: var(--shadow-lg);
+            }
+            .sidebar.mobile-open { transform: translateX(0); }
+            .sidebar.collapsed { width: min(290px, 84vw); padding: 18px 14px; }
+            .sidebar.collapsed .brand-text,
+            .sidebar.collapsed .nav-section-title span,
+            .sidebar.collapsed .nav-item span,
+            .sidebar.collapsed .sidebar-footer-note { display: inline; }
+            .sidebar.collapsed .sidebar-header { justify-content: space-between; }
+            .sidebar.collapsed .nav-item,
+            .sidebar.collapsed .nav-section-title { justify-content: flex-start; padding-left: 12px; padding-right: 12px; }
+            .sidebar-close-btn { display: inline-flex; }
+            .collapse-btn { display: none; }
+            .mobile-menu-btn { display: inline-flex; }
 
-    <style>
-        .quiz-option { display:block; width:100%; text-align:left; background:var(--bg-base); border:1px solid var(--border-subtle);
-            color:var(--text-primary); padding:13px 16px; border-radius:var(--radius-md); font-size:0.92rem; font-family:inherit;
-            cursor:pointer; margin-bottom:10px; transition:all .15s; line-height:1.45; }
-        .quiz-option:hover:not(:disabled) { border-color:var(--border-hover); background:rgba(255,255,255,0.04); }
-        .quiz-option:disabled { cursor:default; }
-        .quiz-option.correct { border-color:var(--accent-green); background:rgba(34,197,94,0.12); }
-        .quiz-option.wrong { border-color:var(--accent-red); background:rgba(248,113,113,0.12); }
-        .quiz-option.dim { opacity:.55; }
-        .predict-btn { width:46px; height:46px; border-radius:var(--radius-md); border:1px solid var(--border-subtle);
-            background:var(--bg-base); color:var(--text-primary); font-size:1rem; font-weight:600; cursor:pointer; font-family:inherit; }
-        .predict-btn:hover { border-color:var(--border-hover); }
-        .predict-btn.selected { background:var(--accent-white); color:#09090B; border-color:var(--accent-white); }
-        .level-seg { width:22px; height:8px; border-radius:4px; background:rgba(255,255,255,0.12); }
-        .level-seg.on { background:var(--accent-blue); }
+            .stats-grid { grid-template-columns: repeat(2, 1fr); }
+            .grid-2col, .grid-socratic, .scheduler-layout { grid-template-columns: 1fr; }
+            .page-container { padding: 20px 18px 56px; }
+            .topbar { padding: 12px 18px; }
+        }
+
+        @media (max-width: 600px) {
+            .stats-grid, .choice-grid-3 { grid-template-columns: 1fr; }
+            .finto-card { padding: 18px; }
+            .chat-card { height: 520px; }
+            .msg-bubble { max-width: 92%; }
+            .priority-move-btn { width: 44px; height: 44px; }
+            .topbar-right .btn-white-pill { padding: 9px 14px; font-size: 0.82rem; }
+            .breadcrumb-category, .breadcrumb-sep { display: none; }
+            .chat-input-bar { flex-direction: column; }
+            .chat-input-bar button { width: 100%; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation-duration: 0.01ms !important;
+                transition-duration: 0.01ms !important;
+                scroll-behavior: auto !important;
+            }
+        }
     </style>
 </head>
 <body>
 
+<div id="sidebarBackdrop" class="sidebar-backdrop" onclick="closeMobileSidebar()" aria-hidden="true"></div>
+
 <div class="app-layout">
-    <!-- ==================== THANH NAVIGATION BÊN TRÁI ==================== -->
-    <aside id="appSidebar" class="sidebar">
+    <!-- ==================== THANH ĐIỀU HƯỚNG BÊN TRÁI ==================== -->
+    <aside id="appSidebar" class="sidebar" aria-label="Menu điều hướng chính">
         <div class="sidebar-header">
-            <div class="brand-logo" onclick="navigateTo('dashboard')">
-                <span>🎓</span>
-                <span class="brand-text">socraticai.study</span>
-            </div>
+            <button type="button" class="brand-logo" onclick="navigateTo('dashboard')">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+                </span>
+                <span class="brand-text">Socratic Study</span>
+            </button>
+            <button type="button" class="sidebar-close-btn" onclick="closeMobileSidebar()" aria-label="Đóng menu">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
         </div>
 
-        <!-- 1. OVERVIEW -->
+        <!-- 1. TỔNG QUAN -->
         <div class="nav-section">
             <div class="nav-section-title">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
-                <span>OVERVIEW</span>
+                <span>Tổng quan</span>
             </div>
             <button class="nav-item active" data-page="dashboard" onclick="navigateTo('dashboard')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
-                <span>Dashboard</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+                <span>Hôm nay</span>
             </button>
         </div>
 
-        <!-- 2. AI LEARNING -->
+        <!-- 2. HỌC CÙNG AI -->
         <div class="nav-section">
             <div class="nav-section-title">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3a6 6 0 0 0-6 6c0 2.2 1.2 4.1 3 5.2V17a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-2.8c1.8-1.1 3-3 3-5.2a6 6 0 0 0-6-6z"/><path d="M9 21h6"/></svg>
-                <span>AI LEARNING</span>
+                <span>Học cùng AI</span>
             </div>
             <button class="nav-item" data-page="socratic-ai" onclick="navigateTo('socratic-ai')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                <span>Socratic AI</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                <span>Gia sư AI</span>
             </button>
             <button class="nav-item" data-page="my-materials" onclick="navigateTo('my-materials')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M2 4h7a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-7a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h8z"/></svg>
-                <span>My Materials</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M2 4h7a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-7a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h8z"/></svg>
+                <span>Tài liệu học</span>
             </button>
             <button class="nav-item" data-page="quiz" onclick="navigateTo('quiz')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
-                <span>Quiz</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+                <span>Quiz ôn tập</span>
             </button>
         </div>
 
-        <!-- 3. STUDY MANAGEMENT -->
+        <!-- 3. KẾ HOẠCH HỌC TẬP -->
         <div class="nav-section">
             <div class="nav-section-title">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-                <span>STUDY MANAGEMENT</span>
+                <span>Kế hoạch học tập</span>
             </div>
             <button class="nav-item" data-page="study-calendar" onclick="navigateTo('study-calendar')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
-                <span>Study Calendar</span>
-            </button>
-            <button class="nav-item" data-page="week" onclick="navigateTo('week')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h2M14 14h2M8 18h2"/></svg>
-                <span>Lịch tuần</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+                <span>Thời khóa biểu</span>
             </button>
             <button class="nav-item" data-page="tasks-deadlines" onclick="navigateTo('tasks-deadlines')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                <span>Tasks & Deadlines</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                <span>Bài tập &amp; Hạn nộp</span>
             </button>
             <button class="nav-item" data-page="ai-scheduler" onclick="navigateTo('ai-scheduler')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M15 4V2m0 14v-2M8 9h2m10 0h2m-4.2-4.8L19 3m-1.2 11.8L19 16M3 21l9-9m.2-6.8L11 3"/></svg>
-                <span>Scheduler</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M12 3l1.9 4.2L18 9.1l-4.1 1.9L12 15l-1.9-4L6 9.1l4.1-1.9L12 3z"/><path d="M5 18l.8 1.8L7.5 20.5l-1.7.7L5 23l-.8-1.8-1.7-.7 1.7-.7L5 18z"/></svg>
+                <span>Tạo lịch tự học</span>
+            </button>
+            <button class="nav-item" data-page="week" onclick="navigateTo('week')">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 14h2M14 14h2M8 18h2"/></svg>
+                <span>Lịch tuần</span>
             </button>
         </div>
 
-        <!-- 4. FOCUS & PROGRESS -->
+        <!-- 4. TẬP TRUNG & CÁ NHÂN -->
         <div class="nav-section">
             <div class="nav-section-title">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>
-                <span>FOCUS & PROGRESS</span>
+                <span>Tập trung &amp; Cá nhân</span>
             </div>
             <button class="nav-item" data-page="focus-mode" onclick="navigateTo('focus-mode')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg>
-                <span>Focus Mode</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg>
+                <span>Góc tập trung</span>
             </button>
-        </div>
-
-        <!-- 5. PERSONAL -->
-        <div class="nav-section">
-            <div class="nav-section-title">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.05 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                <span>PERSONAL</span>
-            </div>
             <button class="nav-item" data-page="profile" onclick="navigateTo('profile')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                <span>Profile</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                <span>Tài khoản</span>
             </button>
             <button class="nav-item" data-page="settings" onclick="navigateTo('settings')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-                <span>Settings</span>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.05 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                <span>Cài đặt</span>
             </button>
         </div>
 
         <div class="sidebar-footer">
-            <span class="sidebar-footer-note">Sidebar có thể thu gọn thành icon-only để tiết kiệm không gian.</span>
-            <button class="collapse-btn" onclick="toggleSidebar()" title="Thu gọn / Mở rộng Sidebar">⇄</button>
+            <span class="sidebar-footer-note">Thu gọn thanh menu để mở rộng góc học tập.</span>
+            <button type="button" class="collapse-btn" onclick="toggleSidebar()" title="Thu gọn hoặc mở rộng menu" aria-label="Thu gọn hoặc mở rộng menu">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg>
+            </button>
         </div>
     </aside>
 
-    <!-- ==================== VÙNG NỘI DUNG BÊN PHẢI ==================== -->
+    <!-- ==================== VÙNG NỘI DUNG CHÍNH ==================== -->
     <div class="main-wrapper">
-        <!-- Thanh Topbar giữ nút bong bóng Đăng nhập / Đăng ký ở góc phải -->
         <header class="topbar">
-            <div class="breadcrumb-box">
-                <span id="bcCategory" class="breadcrumb-category">OVERVIEW</span>
-                <span class="breadcrumb-sep">/</span>
-                <span id="bcPage" class="breadcrumb-page">Dashboard</span>
+            <div class="topbar-left">
+                <button type="button" id="mobileMenuBtn" class="mobile-menu-btn" onclick="openMobileSidebar()" aria-label="Mở menu điều hướng">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+                </button>
+                <div class="breadcrumb-box">
+                    <span id="bcCategory" class="breadcrumb-category">Tổng quan</span>
+                    <span class="breadcrumb-sep">/</span>
+                    <span id="bcPage" class="breadcrumb-page">Hôm nay</span>
+                </div>
             </div>
 
             <div class="topbar-right">
-                <div id="miniPomoBadge" class="mini-pomo-pill" onclick="navigateTo('focus-mode')">
-                    <span>⏱️</span>
+                <button type="button" id="miniPomoBadge" class="mini-pomo-pill" onclick="navigateTo('focus-mode')" aria-label="Mở đồng hồ tập trung">
+                    <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg>
                     <span id="miniPomoText">25:00</span>
-                </div>
-                <button id="navbarUserBtn" class="btn-white-pill" onclick="openAuthModal()">
-                    <span>👤 Đăng nhập / Đăng ký</span>
+                </button>
+                <button type="button" id="navbarUserBtn" class="btn-white-pill" onclick="openAuthModal()">
+                    <span>Đăng nhập / Đăng ký</span>
                     <span>→</span>
                 </button>
             </div>
@@ -854,90 +1524,93 @@
 
         <main class="page-container">
 
-            <!-- ==================== PAGE 1: DASHBOARD ==================== -->
+            <!-- ==================== TRANG 1: HÔM NAY (DASHBOARD) ==================== -->
             <section id="page-dashboard" class="page-view active">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">OVERVIEW / DASHBOARD</div>
-                        <h1 class="page-title">Không gian điều khiển học tập</h1>
+                        <div class="section-tag">Tổng quan hôm nay</div>
+                        <h1 class="page-title">Góc học tập của bạn</h1>
+                        <p class="page-subtitle">Theo dõi buổi tự học hôm nay, bài tập sắp đến hạn và tiến độ ôn bài mỗi ngày.</p>
                     </div>
                 </div>
 
-                <div id="todayCard" class="finto-card" style="margin-bottom:24px;"></div>
+                <div id="todayCard" class="finto-card" style="margin-bottom:22px;"></div>
+
                 <div class="stats-grid">
                     <div class="stat-card" onclick="navigateTo('my-materials')">
-                        <div class="section-tag" style="margin-bottom:4px;">MY MATERIALS</div>
+                        <div class="section-tag" style="margin-bottom:4px;">Tài liệu học</div>
                         <div id="dashDocCount" class="stat-value">0</div>
-                        <div class="card-caption" style="margin:0;">Tài liệu bài giảng đã nạp</div>
+                        <div class="card-caption" style="margin:0;">Bài giảng đã tải lên</div>
                     </div>
                     <div class="stat-card" onclick="navigateTo('study-calendar')">
-                        <div class="section-tag" style="margin-bottom:4px;">STUDY CALENDAR</div>
+                        <div class="section-tag" style="margin-bottom:4px;">Thời khóa biểu</div>
                         <div id="dashClassCount" class="stat-value">2</div>
-                        <div class="card-caption" style="margin:0;">Môn học trong thời khóa biểu</div>
+                        <div class="card-caption" style="margin:0;">Tiết học trên trường</div>
                     </div>
                     <div class="stat-card" onclick="navigateTo('tasks-deadlines')">
-                        <div class="section-tag" style="margin-bottom:4px;">DEADLINES</div>
+                        <div class="section-tag" style="margin-bottom:4px;">Bài tập &amp; Hạn nộp</div>
                         <div id="dashTaskCount" class="stat-value">1</div>
-                        <div class="card-caption" style="margin:0;">Công việc / Ôn tập đang chờ</div>
+                        <div class="card-caption" style="margin:0;">Việc cần hoàn thành</div>
                     </div>
                     <div class="stat-card" onclick="navigateTo('focus-mode')">
-                        <div class="section-tag" style="margin-bottom:4px;">FOCUS MODE</div>
+                        <div class="section-tag" style="margin-bottom:4px;">Góc tập trung</div>
                         <div id="dashPomoState" class="stat-value">25:00</div>
-                        <div class="card-caption" style="margin:0;">Đồng hồ Pomodoro tập trung</div>
+                        <div class="card-caption" style="margin:0;">Đồng hồ Pomodoro</div>
                     </div>
                 </div>
 
                 <div class="grid-2col">
                     <div class="finto-card">
-                        <div class="section-tag">AI LEARNING SHORTCUTS</div>
-                        <h3 class="card-title" style="margin-bottom:10px;">Trợ lý học tập Socratic</h3>
-                        <p class="card-caption">Tải giáo trình, đặt câu hỏi gợi mở tư duy.</p>
-                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;">
-                            <button class="btn-white-pill" onclick="navigateTo('socratic-ai')">💬 Mở Socratic AI</button>
-                            <button class="btn-dark-pill" onclick="navigateTo('my-materials')">📂 Nạp tài liệu</button>
+                        <div class="section-tag">Học cùng gia sư AI</div>
+                        <h3 class="card-title" style="margin-bottom:8px;">Hỏi bài và ôn tập theo tài liệu</h3>
+                        <p class="card-caption">Tải slide hoặc giáo trình lên để gia sư AI giải thích từng bước, tóm tắt ý chính hoặc tạo câu hỏi luyện tập.</p>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
+                            <button type="button" class="btn-white-pill" onclick="navigateTo('socratic-ai')">Hỏi gia sư AI</button>
+                            <button type="button" class="btn-dark-pill" onclick="navigateTo('my-materials')">Tải tài liệu lên</button>
                         </div>
                     </div>
 
                     <div class="finto-card">
-                        <div class="section-tag">STUDY MANAGEMENT SHORTCUTS</div>
-                        <h3 class="card-title" style="margin-bottom:10px;">Quản lý Thời khóa biểu & Xếp lịch</h3>
-                        <p class="card-caption">Cập nhật lịch học trên trường, hạn nộp bài và tự động chia lịch tự học.</p>
-                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;">
-                            <button class="btn-white-pill" onclick="navigateTo('ai-scheduler')">✨ Xếp lịch tự học</button>
-                            <button class="btn-dark-pill" onclick="navigateTo('study-calendar')">🏫 Sửa TKB</button>
-                            <button class="btn-dark-pill" onclick="navigateTo('tasks-deadlines')">📝 Sửa Deadline</button>
+                        <div class="section-tag">Sắp xếp lịch học</div>
+                        <h3 class="card-title" style="margin-bottom:8px;">Xây dựng thời gian biểu cân bằng</h3>
+                        <p class="card-caption">Cập nhật giờ học trên lớp, bài tập sắp nộp rồi để hệ thống gợi ý các buổi tự học hợp lý cho bạn.</p>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
+                            <button type="button" class="btn-white-pill" onclick="navigateTo('ai-scheduler')">Tạo lịch tự học</button>
+                            <button type="button" class="btn-dark-pill" onclick="navigateTo('study-calendar')">Sửa TKB</button>
+                            <button type="button" class="btn-dark-pill" onclick="navigateTo('tasks-deadlines')">Sửa bài tập</button>
                         </div>
                     </div>
                 </div>
             </section>
 
-            <!-- ==================== PAGE 2: SOCRATIC AI ==================== -->
+            <!-- ==================== TRANG 2: GIA SƯ AI ==================== -->
             <section id="page-socratic-ai" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">AI LEARNING / SOCRATIC AI</div>
-                        <h1 class="page-title">💬 Đối thoại cùng Trợ lý gợi mở</h1>
+                        <div class="section-tag">Học cùng AI</div>
+                        <h1 class="page-title">Trò chuyện cùng Gia sư AI</h1>
+                        <p class="page-subtitle">Gia sư sẽ gợi mở từng bước để bạn tự hiểu bản chất thay vì chỉ đưa đáp án sẵn.</p>
                     </div>
-                    <button class="btn-dark-pill" onclick="navigateTo('my-materials')">📂 Quản lý tài liệu bài giảng</button>
+                    <button type="button" class="btn-dark-pill" onclick="navigateTo('my-materials')">Quản lý tài liệu học</button>
                 </div>
 
                 <div class="grid-socratic">
                     <div style="display:flex; flex-direction:column; gap:18px;">
                         <div class="finto-card">
-                            <div class="section-tag">CHẾ ĐỘ TƯƠNG TÁC</div>
-                            <span class="field-label" style="margin-top:4px;">Bạn muốn AI làm gì?</span>
+                            <div class="section-tag">Cách hỗ trợ</div>
+                            <span class="field-label" style="margin-top:4px;">Bạn muốn gia sư giúp gì?</span>
                             <div class="radio-group">
                                 <label class="radio-option">
                                     <input type="radio" name="ai_mode" value="Giải thích khái niệm" checked>
-                                    <span>Giải thích khái niệm</span>
+                                    <span>Giải thích khái niệm dễ hiểu</span>
                                 </label>
                                 <label class="radio-option">
                                     <input type="radio" name="ai_mode" value="Tóm tắt tài liệu">
-                                    <span>Tóm tắt tài liệu</span>
+                                    <span>Tóm tắt ý chính tài liệu</span>
                                 </label>
                             </div>
 
-                            <span class="field-label">Mức độ diễn giải:</span>
+                            <label for="aiLevel" class="field-label">Mức độ giải thích</label>
                             <select id="aiLevel" class="finto-select">
                                 <option value="Dễ hiểu (như mới học lần đầu)">Dễ hiểu (như mới học lần đầu)</option>
                                 <option value="Vừa phải">Vừa phải</option>
@@ -946,22 +1619,23 @@
                         </div>
 
                         <div class="finto-card">
-                            <div class="section-tag">ĐƯA VÀO LỊCH ÔN TẬP</div>
-                            <p class="card-caption">Chủ đề thêm tại đây sẽ tự động chuyển sang trang <strong>Tasks & Deadlines</strong>.</p>
-                            <span class="field-label" style="margin-top:0;">Chủ đề cần củng cố</span>
-                            <input id="topicInput" class="finto-input" placeholder="vd: Đạo hàm riêng cấp 2">
+                            <div class="section-tag">Lưu để ôn lại sau</div>
+                            <h3 class="card-title" style="margin-bottom:6px;">Thêm phần chưa vững vào lịch</h3>
+                            <p class="card-caption">Chủ đề thêm ở đây sẽ được đưa thẳng sang danh sách <strong>Bài tập &amp; Hạn nộp</strong>.</p>
+                            <label for="topicInput" class="field-label" style="margin-top:0;">Chủ đề cần ôn</label>
+                            <input id="topicInput" class="finto-input" placeholder="Ví dụ: Đạo hàm riêng cấp 2">
                             <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                                 <div>
-                                    <span class="field-label">Hạn / Ngày thi</span>
+                                    <label for="dueInput" class="field-label">Ngày kiểm tra / hạn</label>
                                     <input id="dueInput" class="finto-input" placeholder="30/11">
                                 </div>
                                 <div>
-                                    <span class="field-label">Số giờ dự kiến</span>
+                                    <label for="hoursInput" class="field-label">Thời gian dự kiến (giờ)</label>
                                     <input id="hoursInput" type="number" step="0.5" min="0.5" value="2.0" class="finto-input">
                                 </div>
                             </div>
-                            <button class="btn-white-pill" style="width:100%; margin-top:16px;" onclick="addTopicToSchedule()">
-                                ➕ Thêm vào danh sách việc
+                            <button type="button" class="btn-white-pill" style="width:100%; margin-top:16px;" onclick="addTopicToSchedule()">
+                                Thêm vào danh sách ôn tập
                             </button>
                         </div>
                     </div>
@@ -969,46 +1643,55 @@
                     <div class="finto-card chat-card">
                         <div class="card-header">
                             <div>
-                                <div class="section-tag" style="margin-bottom:4px;">SOCRATIC DIALOGUE</div>
-                                <h3 class="card-title">Khung đối thoại Socratic</h3>
+                                <div class="section-tag" style="margin-bottom:4px;">Hội thoại học tập</div>
+                                <h3 class="card-title">Khung hỏi đáp cùng Gia sư</h3>
                             </div>
-                            <button class="btn-dark-pill" onclick="clearChat()">Làm mới hội thoại</button>
+                            <button type="button" class="btn-dark-pill" onclick="clearChat()">Bắt đầu cuộc trò chuyện mới</button>
                         </div>
 
                         <div id="chatBox" class="chat-messages">
                             <div class="msg-bubble msg-assistant">
-                                Xin chào! Hãy tải lên tài liệu ở mục <strong>My Materials</strong> hoặc đặt bất kỳ câu hỏi nào về bài học để chúng ta cùng phân tích nhé.
+                                Xin chào! Hãy tải lên tài liệu ở mục <strong>Tài liệu học</strong> hoặc đặt bất kỳ câu hỏi nào về bài học để chúng ta cùng phân tích nhé.
                             </div>
                         </div>
 
+                        <div class="prompt-suggestions" aria-label="Gợi ý câu hỏi nhanh">
+                            <button type="button" class="prompt-chip" onclick="fillChatPrompt('Giải thích dễ hiểu giúp mình ý chính của bài này nhé.')">Giải thích ý chính</button>
+                            <button type="button" class="prompt-chip" onclick="fillChatPrompt('Cho mình một ví dụ thực tế gần gũi để dễ hình dung hơn.')">Cho ví dụ thực tế</button>
+                            <button type="button" class="prompt-chip" onclick="fillChatPrompt('Đặt giúp mình một câu hỏi nhỏ để kiểm tra xem mình hiểu đúng chưa.')">Kiểm tra mức độ hiểu</button>
+                        </div>
+
                         <form class="chat-input-bar" onsubmit="sendChatMessage(event)">
-                            <input id="chatInput" class="finto-input" placeholder="Đặt câu hỏi về bài giảng hoặc khái niệm chưa hiểu..." autocomplete="off">
-                            <button type="submit" class="btn-white-pill">Gửi ➔</button>
+                            <input id="chatInput" class="finto-input" placeholder="Nhập câu hỏi hoặc phần bài bạn đang vướng..." autocomplete="off">
+                            <button type="submit" class="btn-white-pill">Gửi câu hỏi</button>
                         </form>
                     </div>
                 </div>
             </section>
 
-            <!-- ==================== PAGE 3: MY MATERIALS ==================== -->
+            <!-- ==================== TRANG 3: TÀI LIỆU HỌC ==================== -->
             <section id="page-my-materials" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">AI LEARNING / MY MATERIALS</div>
-                        <h1 class="page-title">📂 Tài liệu bài giảng của tôi</h1>
+                        <div class="section-tag">Học cùng AI</div>
+                        <h1 class="page-title">Tài liệu học tập của bạn</h1>
+                        <p class="page-subtitle">Tải lên bài giảng, slide hoặc ghi chú để gia sư AI và bài Quiz bám sát đúng nội dung môn học.</p>
                     </div>
-                    <button class="btn-white-pill" onclick="navigateTo('socratic-ai')">💬 Hỏi AI về tài liệu này →</button>
+                    <button type="button" class="btn-white-pill" onclick="navigateTo('socratic-ai')">Hỏi Gia sư về tài liệu này →</button>
                 </div>
 
                 <div class="grid-2col">
                     <div class="finto-card">
-                        <div class="section-tag">01 / UPLOAD DOCUMENTS</div>
-                        <h3 class="card-title" style="margin-bottom:8px;">Tải file (.pdf, .docx, .pptx, .txt)</h3>
-                        <p class="card-caption">Hệ thống tự động trích xuất văn bản kèm số Trang/Slide để AI trích dẫn chính xác nguồn khi giải thích.</p>
+                        <div class="section-tag">Bước 1</div>
+                        <h3 class="card-title" style="margin-bottom:8px;">Chọn file bài giảng (.pdf, .docx, .pptx, .txt)</h3>
+                        <p class="card-caption">Hệ thống tự giữ lại số trang hoặc số slide để gia sư chỉ rõ bạn cần xem lại đoạn nào.</p>
 
                         <label class="upload-zone" for="fileInput">
-                            <div style="font-size:2rem; margin-bottom:8px;">📄</div>
-                            <div style="font-size:0.92rem; font-weight:600;">Nhấn để chọn một hoặc nhiều file bài giảng</div>
-                            <div id="uploadStatus" style="font-size:0.8rem; color:var(--text-secondary); margin-top:6px;">Chưa có tài liệu nào được tải lên</div>
+                            <div style="display:inline-flex; width:44px; height:44px; border-radius:12px; background:var(--primary-soft); color:var(--primary); align-items:center; justify-content:center; margin-bottom:10px;">
+                                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                            </div>
+                            <div style="font-size:0.96rem; font-weight:700; color:var(--text-primary);">Bấm để chọn một hoặc nhiều tài liệu</div>
+                            <div id="uploadStatus" style="font-size:0.84rem; color:var(--text-secondary); margin-top:6px;">Chưa có tài liệu nào được tải lên</div>
                         </label>
                         <input type="file" id="fileInput" multiple accept=".pdf,.docx,.pptx,.txt" style="display:none;" onchange="handleFileUpload(this.files)">
 
@@ -1016,29 +1699,31 @@
                     </div>
 
                     <div class="finto-card">
-                        <div class="section-tag">02 / EXTRACTED CONTEXT PREVIEW</div>
-                        <h3 class="card-title" style="margin-bottom:8px;">Nội dung văn bản đã số hóa</h3>
-                        <pre id="contextPreviewBox" style="background:var(--bg-base); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:14px; height:260px; overflow-y:auto; font-family:'JetBrains Mono',monospace; font-size:0.78rem; color:var(--text-secondary); white-space:pre-wrap;">Chưa có nội dung trích xuất.</pre>
+                        <div class="section-tag">Bước 2</div>
+                        <h3 class="card-title" style="margin-bottom:8px;">Xem trước nội dung đã đọc được</h3>
+                        <p class="card-caption">Kiểm tra nhanh xem văn bản từ tài liệu đã hiển thị rõ ràng hay chưa.</p>
+                        <pre id="contextPreviewBox" class="context-preview">Chưa có nội dung trích xuất.</pre>
                     </div>
                 </div>
             </section>
 
-            <!-- ==================== PAGE 5: STUDY CALENDAR ==================== -->
+            <!-- ==================== TRANG 4: THỜI KHÓA BIỂU ==================== -->
             <section id="page-study-calendar" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">STUDY MANAGEMENT / STUDY CALENDAR</div>
-                        <h1 class="page-title">🏫 1. Thời khóa biểu trên trường</h1>
+                        <div class="section-tag">Kế hoạch học tập · Bước 1</div>
+                        <h1 class="page-title">Thời khóa biểu trên trường</h1>
+                        <p class="page-subtitle">Điền lịch lên lớp cố định để hệ thống tránh xếp buổi tự học trùng vào giờ học của bạn.</p>
                     </div>
-                    <div style="display:flex; gap:10px;">
-                        <button class="btn-dark-pill" onclick="addRow('ttBody', 5)">+ Thêm môn học</button>
-                        <button class="btn-white-pill" onclick="saveToSupabase()">💾 Lưu vào tài khoản</button>
-                        <button class="btn-dark-pill" onclick="loadFromSupabase()">🔄 Nạp lại dữ liệu</button>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <button type="button" class="btn-dark-pill" onclick="addRow('ttBody', 5)">+ Thêm môn học</button>
+                        <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
+                        <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại từ tài khoản</button>
                     </div>
                 </div>
 
                 <div class="finto-card">
-                    <p class="card-caption">Thứ: 2–7 hoặc CN. Giờ nhập chuẩn: 07:00. Có thể dán trực tiếp nhiều dòng từ Excel bằng <strong>Ctrl+V</strong>.</p>
+                    <p class="card-caption">Cột <strong>Thứ</strong> nhập từ 2 đến 7 hoặc CN. Cột <strong>Giờ</strong> nhập dạng 07:00. Bạn có thể copy từ Excel rồi bấm <strong>Ctrl + V</strong> để dán nhanh nhiều dòng.</p>
                     <div class="table-wrap">
                         <table class="finto-table">
                             <thead>
@@ -1047,8 +1732,8 @@
                                     <th style="width:90px;">Thứ</th>
                                     <th style="width:130px;">Giờ bắt đầu</th>
                                     <th style="width:130px;">Giờ kết thúc</th>
-                                    <th style="width:120px;">Phòng</th>
-                                    <th style="width:44px;"></th>
+                                    <th style="width:120px;">Phòng học</th>
+                                    <th style="width:46px;" aria-label="Xóa dòng"></th>
                                 </tr>
                             </thead>
                             <tbody id="ttBody"></tbody>
@@ -1057,31 +1742,32 @@
                 </div>
             </section>
 
-            <!-- ==================== PAGE 6: TASKS & DEADLINES ==================== -->
+            <!-- ==================== TRANG 5: BÀI TẬP & HẠN NỘP ==================== -->
             <section id="page-tasks-deadlines" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">STUDY MANAGEMENT / TASKS & DEADLINES</div>
-                        <h1 class="page-title">📝 2. Việc cần làm / Deadline</h1>
+                        <div class="section-tag">Kế hoạch học tập · Bước 2</div>
+                        <h1 class="page-title">Bài tập &amp; Hạn nộp</h1>
+                        <p class="page-subtitle">Liệt kê bài tập lớn, đề cương ôn thi và thời lượng dự kiến cho từng việc.</p>
                     </div>
-                    <div style="display:flex; gap:10px;">
-                        <button class="btn-dark-pill" onclick="addRow('dlBody', 4)">+ Thêm công việc</button>
-                        <button class="btn-white-pill" onclick="saveToSupabase()">💾 Lưu vào tài khoản</button>
-                        <button class="btn-dark-pill" onclick="loadFromSupabase()">🔄 Nạp lại dữ liệu</button>
+                    <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                        <button type="button" class="btn-dark-pill" onclick="addRow('dlBody', 4)">+ Thêm bài tập</button>
+                        <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
+                        <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại từ tài khoản</button>
                     </div>
                 </div>
 
                 <div class="finto-card">
-                    <p class="card-caption">Các chủ đề lưu từ trang <strong>Socratic AI</strong> sẽ tự động được liệt kê vào đây. Hỗ trợ dán trực tiếp từ Excel bằng <strong>Ctrl+V</strong>.</p>
+                    <p class="card-caption">Các chủ đề bạn thêm từ <strong>Gia sư AI</strong> cũng tự động xuất hiện ở đây. Hỗ trợ dán nhiều dòng từ Excel bằng <strong>Ctrl + V</strong>.</p>
                     <div class="table-wrap">
                         <table class="finto-table">
                             <thead>
                                 <tr>
-                                    <th>Công việc</th>
+                                    <th>Tên bài tập / Nội dung ôn</th>
                                     <th>Môn học</th>
-                                    <th style="width:140px;">Hạn (dd/mm)</th>
-                                    <th style="width:140px;">Số giờ ước tính</th>
-                                    <th style="width:44px;"></th>
+                                    <th style="width:140px;">Hạn nộp (dd/mm)</th>
+                                    <th style="width:150px;">Số giờ cần học</th>
+                                    <th style="width:46px;" aria-label="Xóa dòng"></th>
                                 </tr>
                             </thead>
                             <tbody id="dlBody"></tbody>
@@ -1090,240 +1776,359 @@
                 </div>
             </section>
 
-            <!-- ==================== PAGE 7: AI SCHEDULER ==================== -->
+            <!-- ==================== TRANG 6: TẠO LỊCH TỰ HỌC (NÂNG CẤP TRỌNG TÂM) ==================== -->
             <section id="page-ai-scheduler" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">STUDY MANAGEMENT / AI SCHEDULER</div>
-                        <h1 class="page-title">✨ 3. Tự động xếp lịch tự học</h1>
+                        <div class="section-tag">Kế hoạch học tập · Bước 3</div>
+                        <h1 class="page-title">Tạo lịch tự học theo thói quen của bạn</h1>
+                        <p class="page-subtitle">Chọn nhịp độ, thời gian nghỉ giải lao, khung giờ ưa thích và sắp xếp môn học bạn muốn ưu tiên trước.</p>
                     </div>
+                    <button type="button" class="btn-dark-pill" onclick="navigateTo('week')">Xem lịch tuần</button>
                 </div>
 
-                <div class="finto-card">
-                    <div class="grid-2col" style="margin-bottom:20px;">
-                        <div>
-                            <span class="field-label" style="margin-top:0;">Số giờ tự học tối đa mỗi ngày: <strong id="hoursSliderLabel" style="color:var(--accent-white);">3.0h</strong></span>
-                            <input type="range" id="hoursSlider" min="1.0" max="8.0" step="0.5" value="3.0" style="width:100%; accent-color:var(--accent-white);" oninput="document.getElementById('hoursSliderLabel').innerText = this.value + 'h'">
-                        </div>
-                        <div>
-                            <span class="field-label" style="margin-top:0;">Khung giờ học ưa thích:</span>
-                            <div style="display:flex; gap:10px;">
-                                <label class="radio-option" style="flex:1; justify-content:center;">
-                                    <input type="radio" name="time_pref" value="Sáng"> <span>Sáng</span>
-                                </label>
-                                <label class="radio-option" style="flex:1; justify-content:center;">
-                                    <input type="radio" name="time_pref" value="Chiều"> <span>Chiều</span>
-                                </label>
-                                <label class="radio-option" style="flex:1; justify-content:center;">
-                                    <input type="radio" name="time_pref" value="Tối" checked> <span>Tối</span>
-                                </label>
+                <div class="scheduler-layout">
+                    <!-- CỘT TRÁI: THIẾT LẬP THÓI QUEN HỌC -->
+                    <div class="finto-card">
+                        <!-- 1. Nhịp độ học & số giờ/ngày -->
+                        <div class="scheduler-step">
+                            <div class="step-heading">
+                                <span class="step-badge">1</span>
+                                <h2 class="step-title">Nhịp độ và thời lượng học mỗi ngày</h2>
                             </div>
+                            <p class="field-hint">Chọn nhịp độ phù hợp với lịch sinh hoạt của bạn hoặc chỉnh số giờ mong muốn.</p>
+
+                            <div class="choice-grid-3" id="paceSelector">
+                                <button type="button" class="choice-card" data-pace="relaxed" aria-pressed="false" onclick="selectStudyPace('relaxed')">
+                                    <span class="choice-card-title">Nhẹ nhàng</span>
+                                    <span class="choice-card-sub">Khoảng 2 giờ/ngày, phù hợp ngày nhiều tiết.</span>
+                                </button>
+                                <button type="button" class="choice-card active" data-pace="balanced" aria-pressed="true" onclick="selectStudyPace('balanced')">
+                                    <span class="choice-card-title">Cân bằng</span>
+                                    <span class="choice-card-sub">Khoảng 3 giờ/ngày, giữ nhịp đều mỗi tuần.</span>
+                                </button>
+                                <button type="button" class="choice-card" data-pace="intensive" aria-pressed="false" onclick="selectStudyPace('intensive')">
+                                    <span class="choice-card-title">Tập trung cao</span>
+                                    <span class="choice-card-sub">Khoảng 5 giờ/ngày, phù hợp giai đoạn ôn thi.</span>
+                                </button>
+                            </div>
+
+                            <div class="hours-row">
+                                <div class="chip-row" id="hoursPresetChips" aria-label="Chọn nhanh số giờ mỗi ngày">
+                                    <button type="button" class="chip-btn" data-hours="1.5" onclick="setStudyHours(1.5)">1.5 giờ</button>
+                                    <button type="button" class="chip-btn" data-hours="2" onclick="setStudyHours(2)">2 giờ</button>
+                                    <button type="button" class="chip-btn active" data-hours="3" onclick="setStudyHours(3)">3 giờ</button>
+                                    <button type="button" class="chip-btn" data-hours="4" onclick="setStudyHours(4)">4 giờ</button>
+                                    <button type="button" class="chip-btn" data-hours="5" onclick="setStudyHours(5)">5 giờ</button>
+                                    <button type="button" class="chip-btn" data-hours="6" onclick="setStudyHours(6)">6 giờ</button>
+                                </div>
+                                <div class="stepper-box" aria-label="Tinh chỉnh số giờ tự học mỗi ngày">
+                                    <button type="button" class="stepper-btn" onclick="adjustStudyHours(-0.5)" aria-label="Giảm 0.5 giờ">−</button>
+                                    <span id="hoursValueDisplay" class="stepper-value">3.0 giờ</span>
+                                    <button type="button" class="stepper-btn" onclick="adjustStudyHours(0.5)" aria-label="Tăng 0.5 giờ">+</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2. Thời lượng nghỉ giải lao -->
+                        <div class="scheduler-step">
+                            <div class="step-heading">
+                                <span class="step-badge">2</span>
+                                <h2 class="step-title">Thời gian nghỉ giải lao giữa các ca</h2>
+                            </div>
+                            <p class="field-hint">Giúp bạn giữ sự tỉnh táo giữa hai buổi học liên tiếp (được ghi nhớ trên thiết bị này).</p>
+
+                            <div class="choice-grid-3" id="breakSelector">
+                                <button type="button" class="choice-card" data-break="5" aria-pressed="false" onclick="selectBreakMinutes(5)">
+                                    <span class="choice-card-title">5 phút</span>
+                                    <span class="choice-card-sub">Nghỉ ngắn, giữ mạch tập trung</span>
+                                </button>
+                                <button type="button" class="choice-card active" data-break="15" aria-pressed="true" onclick="selectBreakMinutes(15)">
+                                    <span class="choice-card-title">15 phút</span>
+                                    <span class="choice-card-sub">Thư giãn mắt và uống nước</span>
+                                </button>
+                                <button type="button" class="choice-card" data-break="30" aria-pressed="false" onclick="selectBreakMinutes(30)">
+                                    <span class="choice-card-title">30 phút</span>
+                                    <span class="choice-card-sub">Nghỉ dài nạp lại năng lượng</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 3. Khung giờ học ưa thích -->
+                        <div class="scheduler-step">
+                            <div class="step-heading">
+                                <span class="step-badge">3</span>
+                                <h2 class="step-title">Khung giờ bạn học hiệu quả nhất</h2>
+                            </div>
+                            <p class="field-hint">Chạm để chọn một hoặc nhiều buổi bạn thích; buổi chọn đầu tiên sẽ được ưu tiên xếp lịch trước.</p>
+
+                            <div class="choice-grid-3" id="slotSelector">
+                                <button type="button" class="choice-card" data-slot="Sáng" aria-pressed="false" onclick="togglePreferredSlot('Sáng')">
+                                    <span class="choice-card-title"><span>Buổi sáng</span></span>
+                                    <span class="choice-card-sub">07:00 – 12:00 · Tỉnh táo, hợp môn khó</span>
+                                </button>
+                                <button type="button" class="choice-card" data-slot="Chiều" aria-pressed="false" onclick="togglePreferredSlot('Chiều')">
+                                    <span class="choice-card-title"><span>Buổi chiều</span></span>
+                                    <span class="choice-card-sub">12:00 – 18:00 · Làm bài tập, ôn nhóm</span>
+                                </button>
+                                <button type="button" class="choice-card active" data-slot="Tối" aria-pressed="true" onclick="togglePreferredSlot('Tối')">
+                                    <span class="choice-card-title"><span>Buổi tối</span><span class="slot-badge-primary">Ưu tiên chính</span></span>
+                                    <span class="choice-card-sub">18:00 – 22:30 · Yên tĩnh, ít bị làm phiền</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 4. Thứ tự ưu tiên môn học -->
+                        <div class="scheduler-step">
+                            <div class="step-heading">
+                                <span class="step-badge">4</span>
+                                <h2 class="step-title">Thứ tự ưu tiên môn học</h2>
+                            </div>
+                            <p class="field-hint">Môn ở vị trí cao hơn sẽ được xếp ưu tiên trước khi gửi sang bộ xếp lịch.</p>
+                            <div id="subjectPriorityList" class="priority-list"></div>
                         </div>
                     </div>
 
-                    <button class="btn-white-pill" style="width:100%; margin-bottom:18px;" onclick="runScheduleAlgorithm()">
-                        🚀 Chạy thuật toán xếp lịch
-                    </button>
+                    <!-- CỘT PHẢI: TÓM TẮT & KẾT QUẢ LỊCH HỌC -->
+                    <div class="finto-card">
+                        <div class="section-tag">Sẵn sàng tạo lịch</div>
+                        <h2 class="card-title" style="margin-bottom:10px;">Xem lại thiết lập &amp; Kết quả</h2>
+                        <div id="schedulerDataSummary" class="summary-banner">Đang kiểm tra dữ liệu môn học và bài tập...</div>
 
-                    <div id="scheduleWarnings" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
+                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
+                            <button type="button" id="runScheduleBtn" class="btn-white-pill" style="flex:1;" onclick="runScheduleAlgorithm()">
+                                Tạo lịch học cho tôi
+                            </button>
+                            <button type="button" class="btn-dark-pill" onclick="navigateTo('tasks-deadlines')">Sửa bài tập</button>
+                        </div>
 
-                    <div id="scheduleResultWrap" class="table-wrap" style="display:none;">
-                        <table class="finto-table">
-                            <thead>
-                                <tr>
-                                    <th>Ngày</th>
-                                    <th>Khung giờ</th>
-                                    <th>Nội dung</th>
-                                </tr>
-                            </thead>
-                            <tbody id="scheduleResultBody"></tbody>
-                        </table>
+                        <div id="scheduleWarnings" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
+
+                        <div id="scheduleResultWrap" style="display:none;">
+                            <div id="scheduleMetaSummary" class="summary-banner" style="margin-bottom:12px;"></div>
+                            <div class="table-wrap">
+                                <table class="finto-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Ngày</th>
+                                            <th>Khung giờ</th>
+                                            <th>Nội dung tự học</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="scheduleResultBody"></tbody>
+                                </table>
+                            </div>
+                            <div style="margin-top:14px; display:flex; justify-content:flex-end;">
+                                <button type="button" class="btn-dark-pill" onclick="navigateTo('week')">Mở xem trên Lịch tuần →</button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>
 
-            <!-- ==================== PAGE 8: FOCUS MODE ==================== -->
+            <!-- ==================== TRANG 7: GÓC TẬP TRUNG POMODORO ==================== -->
             <section id="page-focus-mode" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">FOCUS & PROGRESS / FOCUS MODE</div>
-                        <h1 class="page-title">⏱️ 4. Đồng hồ Pomodoro tập trung</h1>
+                        <div class="section-tag">Tập trung &amp; Nhịp học</div>
+                        <h1 class="page-title">Đồng hồ Pomodoro tập trung</h1>
+                        <p class="page-subtitle">Học sâu 25 phút rồi nghỉ 5 phút giúp não bộ tiếp thu tốt hơn và đỡ mệt mỏi.</p>
                     </div>
                 </div>
 
-                <div class="pomo-device">
-                    <div class="section-tag" style="justify-content:center;">POMODORO FOCUS BALANCE</div>
+                <div class="pomo-card">
+                    <div class="section-tag" style="justify-content:center;">Nhịp học tập trung</div>
                     <div id="pomoDigits" class="pomo-digits">25:00</div>
-                    <div id="pomoPhaseBadge" class="pomo-badge">🎯 Tập trung sâu (25 phút)</div>
+                    <div id="pomoPhaseBadge" class="pomo-badge">Tập trung sâu (25 phút)</div>
 
                     <div class="pomo-progress-track">
                         <div id="pomoBar" class="pomo-progress-fill"></div>
                     </div>
 
                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
-                        <button id="pomoStartBtn" class="btn-white-pill" onclick="togglePomodoro()">▶️ Bắt đầu</button>
-                        <button class="btn-dark-pill" onclick="resetPomodoro()">🔄 Đặt lại</button>
+                        <button type="button" id="pomoStartBtn" class="btn-white-pill" onclick="togglePomodoro()">Bắt đầu</button>
+                        <button type="button" class="btn-dark-pill" onclick="resetPomodoro()">Đặt lại</button>
                     </div>
+                    <p class="card-caption" style="margin-top:18px; margin-bottom:0; font-size:0.84rem;">
+                        Đồng hồ vẫn tiếp tục chạy chính xác kể cả khi bạn chuyển sang xem tài liệu hoặc hỏi Gia sư AI.
+                    </p>
                 </div>
             </section>
 
-            <!-- ==================== PAGE 9: STUDY ANALYTICS ==================== -->
+            <!-- ==================== TRANG 8: THỐNG KÊ HỌC TẬP ==================== -->
             <section id="page-study-analytics" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">FOCUS & PROGRESS / STUDY ANALYTICS</div>
-                        <h1 class="page-title">📊 Phân tích khối lượng học tập</h1>
+                        <div class="section-tag">Tập trung &amp; Tiến độ</div>
+                        <h1 class="page-title">Thống kê khối lượng học tập</h1>
                     </div>
-                    <button class="btn-dark-pill" onclick="refreshAnalytics()">🔄 Cập nhật số liệu</button>
+                    <button type="button" class="btn-dark-pill" onclick="refreshAnalytics()">Cập nhật số liệu</button>
                 </div>
 
                 <div class="stats-grid" style="grid-template-columns: repeat(3, 1fr);">
                     <div class="stat-card">
-                        <div class="section-tag">CLASSROOM HOURS</div>
+                        <div class="section-tag">Trên trường</div>
                         <div id="anaClassCount" class="stat-value">0 môn</div>
-                        <div class="card-caption" style="margin:0;">Tổng số ca học trên trường trong tuần</div>
+                        <div class="card-caption" style="margin:0;">Tổng số ca học trên lớp trong tuần</div>
                     </div>
                     <div class="stat-card">
-                        <div class="section-tag">ESTIMATED WORKLOAD</div>
+                        <div class="section-tag">Khối lượng bài tập</div>
                         <div id="anaTotalHours" class="stat-value">0.0h</div>
-                        <div class="card-caption" style="margin:0;">Tổng số giờ ước tính cho toàn bộ Deadline</div>
+                        <div class="card-caption" style="margin:0;">Tổng số giờ dự kiến cho bài tập</div>
                     </div>
                     <div class="stat-card">
-                        <div class="section-tag">SCHEDULED SESSIONS</div>
+                        <div class="section-tag">Lịch tự học</div>
                         <div id="anaScheduledCount" class="stat-value">0 phiên</div>
-                        <div class="card-caption" style="margin:0;">Số phiên tự học đã được thuật toán phân bổ</div>
+                        <div class="card-caption" style="margin:0;">Số buổi tự học đã được lên lịch</div>
                     </div>
                 </div>
             </section>
 
-            <!-- ==================== PAGE 10: PROFILE ==================== -->
+            <!-- ==================== TRANG 9: TÀI KHOẢN ==================== -->
             <section id="page-profile" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">PERSONAL / PROFILE</div>
-                        <h1 class="page-title">👤 Hồ sơ tài khoản & Đồng bộ đám mây</h1>
+                        <div class="section-tag">Cá nhân</div>
+                        <h1 class="page-title">Tài khoản &amp; Đồng bộ dữ liệu</h1>
                     </div>
                 </div>
 
-                <div class="finto-card" style="max-width:560px;">
-                    <div class="section-tag">SUPABASE CLOUD STATUS</div>
-                    <h3 id="profileStatusTitle" class="card-title" style="font-size:1.2rem; margin-bottom:8px;">Chưa đăng nhập</h3>
-                    <p id="profileStatusDesc" class="card-caption">Hãy đăng nhập bằng nút bong bóng ở góc trên bên phải để đồng bộ Thời khóa biểu và Deadline lên cơ sở dữ liệu Supabase.</p>
-                    <p class="card-caption" style="margin-top:14px;"><strong>Quyền riêng tư:</strong> tài liệu bạn tải lên chỉ được xử lý rồi lưu trong trình duyệt của bạn, không lưu trên máy chủ. Chỉ thời khóa biểu và việc cần làm được lưu lên đám mây khi bạn bấm Lưu. Câu hỏi và nội dung tài liệu được gửi cho Google Gemini để xử lý. Tiến độ học (điểm, câu cần ôn) được lưu trên trình duyệt và, nếu bạn đã đăng nhập, đồng bộ lên tài khoản của bạn.</p>
+                <div class="finto-card" style="max-width:600px;">
+                    <div class="section-tag">Trạng thái đồng bộ</div>
+                    <h3 id="profileStatusTitle" class="card-title" style="font-size:1.18rem; margin-bottom:8px;">Chưa đăng nhập</h3>
+                    <p id="profileStatusDesc" class="card-caption">Đăng nhập bằng nút ở góc trên bên phải để đồng bộ Thời khóa biểu, Bài tập và Tiến độ học giữa các thiết bị.</p>
+                    <p class="card-caption" style="margin-top:12px;">
+                        <strong>Quyền riêng tư:</strong> Tài liệu bạn tải lên được xử lý và lưu ngay trên trình duyệt của bạn. Chỉ Thời khóa biểu, Bài tập và Tiến độ ôn tập được đồng bộ lên tài khoản khi bạn đăng nhập và bấm Lưu.
+                    </p>
 
                     <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:18px;">
-                        <button class="btn-white-pill" onclick="openAuthModal()">🔐 Mở bảng Tài khoản</button>
-                        <button class="btn-dark-pill" onclick="saveToSupabase()">💾 Lưu dữ liệu lên Cloud</button>
-                        <button class="btn-dark-pill" onclick="loadFromSupabase()">🔄 Nạp dữ liệu từ Cloud</button>
-                        <button class="btn-dark-pill" style="color:#F87171; border-color:rgba(248,113,113,0.4);" onclick="deleteAccount()">🗑️ Xóa tài khoản</button>
+                        <button type="button" class="btn-white-pill" onclick="openAuthModal()">Mở bảng tài khoản</button>
+                        <button type="button" class="btn-dark-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
+                        <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại dữ liệu</button>
+                        <button type="button" class="btn-dark-pill btn-danger-pill" onclick="deleteAccount()">Xóa tài khoản</button>
                     </div>
                 </div>
             </section>
 
-            <!-- ==================== PAGE 11: SETTINGS ==================== -->
+            <!-- ==================== TRANG 10: CÀI ĐẶT ==================== -->
             <section id="page-settings" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">PERSONAL / SETTINGS</div>
-                        <h1 class="page-title">⚙️ Cài đặt giao diện & Thông tin hệ thống</h1>
+                        <div class="section-tag">Cá nhân</div>
+                        <h1 class="page-title">Cài đặt không gian học tập</h1>
+                        <p class="page-subtitle">Tùy chỉnh giao diện Sáng / Tối và bố cục sao cho dễ chịu nhất với mắt của bạn.</p>
                     </div>
                 </div>
 
                 <div class="grid-2col">
                     <div class="finto-card">
-                        <div class="section-tag">UI PREFERENCES</div>
-                        <h3 class="card-title" style="margin-bottom:10px;">Tùy chỉnh thanh điều hướng</h3>
-                        <p class="card-caption">Thu gọn thanh Navigation bên trái thành chế độ chỉ hiển thị biểu tượng (icon-only) để mở rộng không gian học tập.</p>
-                        <button class="btn-white-pill" onclick="toggleSidebar()">⇄ Bật / Tắt chế độ Sidebar Icon-Only</button>
+                        <div class="section-tag">Chế độ hiển thị</div>
+                        <h3 class="card-title" style="margin-bottom:8px;">Giao diện Sáng / Tối</h3>
+                        <p class="card-caption">Mặc định là chế độ Sáng giấy ấm dịu mắt cho ban ngày; bạn có thể chuyển sang chế độ Tối khi học khuya.</p>
+                        <div class="theme-switch-group" role="group" aria-label="Chọn giao diện sáng hoặc tối">
+                            <button type="button" id="themeBtnLight" class="theme-switch-btn active" aria-pressed="true" onclick="setTheme('light')">
+                                <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                                <span>Chế độ Sáng</span>
+                            </button>
+                            <button type="button" id="themeBtnDark" class="theme-switch-btn" aria-pressed="false" onclick="setTheme('dark')">
+                                <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                                <span>Chế độ Tối</span>
+                            </button>
+                        </div>
                     </div>
 
                     <div class="finto-card">
-                        <div class="section-tag">SYSTEM ARCHITECTURE</div>
-                        <h3 class="card-title" style="margin-bottom:10px;">💡 Thông tin dự án</h3>
-                        <ul style="color:var(--text-secondary); font-size:0.88rem; line-height:1.9; padding-left:18px;">
-                            <li><strong>Kiến trúc</strong>: Multi-Page HTML/CSS/JS + FastAPI</li>
-                            <li><strong>Phong cách</strong>: Finto Modern Minimalist Dark</li>
-                            <li><strong>Mô hình AI</strong>: Google Gemini API (Socratic Pedagogical)</li>
-                            <li><strong>Cơ sở dữ liệu</strong>: Supabase Cloud Auth & PostgreSQL</li>
-                        </ul>
+                        <div class="section-tag">Không gian hiển thị</div>
+                        <h3 class="card-title" style="margin-bottom:8px;">Thu gọn thanh menu trái</h3>
+                        <p class="card-caption">Chuyển thanh menu bên trái thành chỉ hiện biểu tượng trên màn hình máy tính để có thêm chỗ đọc tài liệu.</p>
+                        <button type="button" class="btn-white-pill" onclick="toggleSidebar()">Bật / Tắt thu gọn menu</button>
+                    </div>
+
+                    <div class="finto-card" style="grid-column: 1 / -1;">
+                        <div class="section-tag">Giới thiệu</div>
+                        <h3 class="card-title" style="margin-bottom:8px;">Về Socratic AI Study Companion</h3>
+                        <p class="card-caption" style="margin-bottom:0;">
+                            Người bạn đồng hành giúp sinh viên tự sắp xếp thời gian biểu, hỏi đáp theo phương pháp gợi mở Socratic từ chính tài liệu bài giảng, ôn tập ngắt quãng qua Quiz và rèn thói quen tập trung Pomodoro mỗi ngày.
+                        </p>
                     </div>
                 </div>
             </section>
 
-        
-            <!-- ==================== PAGE: QUIZ ==================== -->
+            <!-- ==================== TRANG 11: QUIZ ÔN TẬP ==================== -->
             <section id="page-quiz" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">AI LEARNING / QUIZ</div>
-                        <h1 class="page-title">🧠 Quiz tự kiểm tra</h1>
+                        <div class="section-tag">Học cùng AI</div>
+                        <h1 class="page-title">Quiz tự kiểm tra kiến thức</h1>
+                        <p class="page-subtitle">Tự kiểm tra nhanh từ chính tài liệu của bạn để biết phần nào đã chắc và phần nào cần ôn thêm.</p>
                     </div>
-                    <button class="btn-dark-pill" onclick="navigateTo('my-materials')">📂 Quản lý tài liệu</button>
+                    <button type="button" class="btn-dark-pill" onclick="navigateTo('my-materials')">Quản lý tài liệu</button>
                 </div>
 
-                <div id="reviewBox" class="finto-card" style="max-width:680px; margin-bottom:18px;"></div>
-                <div id="quizSetup" class="finto-card" style="max-width:680px;">
-                    <div class="section-tag">BƯỚC 1 / CHUẨN BỊ</div>
-                    <p class="card-caption">Câu hỏi lấy từ chính tài liệu của bạn. Tự trả lời trước khi xem đáp án giúp nhớ lâu hơn đọc lại.</p>
-                    <span class="field-label" style="margin-top:0;">Tài liệu</span>
+                <div id="reviewBox" class="finto-card" style="max-width:720px; margin-bottom:18px;"></div>
+
+                <div id="quizSetup" class="finto-card" style="max-width:720px;">
+                    <div class="section-tag">Chuẩn bị bài kiểm tra nhanh</div>
+                    <p class="card-caption">Câu hỏi lấy từ chính tài liệu bạn đã tải. Tự trả lời trước khi xem đáp án giúp nhớ lâu hơn đọc lại.</p>
+                    <label for="quizDoc" class="field-label" style="margin-top:0;">Chọn tài liệu</label>
                     <select id="quizDoc" class="finto-select"></select>
-                    <span class="field-label">Chủ đề hoặc chương (không bắt buộc)</span>
-                    <input id="quizTopic" class="finto-input" placeholder="vd: co giãn của cầu" maxlength="120">
+                    <label for="quizTopic" class="field-label">Chủ đề hoặc chương muốn tập trung (không bắt buộc)</label>
+                    <input id="quizTopic" class="finto-input" placeholder="Ví dụ: co giãn của cầu" maxlength="120">
                     <p id="quizLevelInfo" class="card-caption" style="margin-top:14px;"></p>
                     <span class="field-label">Trước khi làm, bạn đoán mình sẽ đúng mấy câu trên 5?</span>
                     <div id="quizPredict" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
-                    <button id="quizStartBtn" class="btn-white-pill" style="width:100%; margin-top:22px;" onclick="startQuiz()">🚀 Bắt đầu quiz</button>
+                    <button type="button" id="quizStartBtn" class="btn-white-pill" style="width:100%; margin-top:22px;" onclick="startQuiz()">Bắt đầu làm Quiz</button>
                 </div>
 
-                <div id="quizLoading" class="finto-card" style="display:none; max-width:680px; text-align:center;">
-                    <div style="font-size:2rem; margin-bottom:8px;">⏳</div>
-                    <h3 class="card-title">Đang tạo câu hỏi từ tài liệu của bạn...</h3>
-                    <p class="card-caption" style="margin-top:8px;">Việc này có thể mất vài giây.</p>
+                <div id="quizLoading" class="finto-card" style="display:none; max-width:720px; text-align:center;">
+                    <h3 class="card-title">Đang soạn câu hỏi từ tài liệu của bạn...</h3>
+                    <p class="card-caption" style="margin-top:8px; margin-bottom:0;">Việc này có thể mất vài giây, bạn chờ một chút nhé.</p>
                 </div>
 
                 <div id="quizRun" class="finto-card" style="display:none; max-width:760px;">
                     <div id="quizProgressText" class="section-tag"></div>
                     <h3 id="quizQuestionText" class="card-title" style="font-size:1.15rem; line-height:1.5; margin-bottom:18px;"></h3>
                     <div id="quizOptions"></div>
-                    <div id="quizFeedback" style="display:none; background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:14px 16px; margin-top:6px;"></div>
-                    <button id="quizNextBtn" class="btn-white-pill" style="display:none; margin-top:16px;" onclick="nextQuestion()">Câu tiếp theo ➔</button>
+                    <div id="quizFeedback" style="display:none; background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:14px 16px; margin-top:8px;"></div>
+                    <button type="button" id="quizNextBtn" class="btn-white-pill" style="display:none; margin-top:16px;" onclick="nextQuestion()">Câu tiếp theo →</button>
                 </div>
 
-                <div id="quizResult" class="finto-card" style="display:none; max-width:680px;">
-                    <div class="section-tag">KẾT QUẢ</div>
+                <div id="quizResult" class="finto-card" style="display:none; max-width:720px;">
+                    <div class="section-tag">Kết quả bài làm</div>
                     <h2 id="quizScoreText" style="font-size:2rem; font-weight:800; margin:6px 0 14px;"></h2>
                     <p id="quizCalibration" class="card-caption"></p>
                     <p id="quizLevelResult" class="card-caption" style="color:var(--text-primary); font-weight:600;"></p>
                     <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:18px;">
-                        <button class="btn-white-pill" onclick="renderQuizSetup()">🔁 Làm bộ khác</button>
-                        <button class="btn-dark-pill" onclick="navigateTo('dashboard')">🏠 Về Hôm nay</button>
+                        <button type="button" class="btn-white-pill" onclick="renderQuizSetup()">Làm bộ câu hỏi khác</button>
+                        <button type="button" class="btn-dark-pill" onclick="navigateTo('dashboard')">Về trang Hôm nay</button>
                     </div>
                 </div>
             </section>
 
-        
-            <!-- ==================== PAGE: LỊCH TUẦN ==================== -->
+            <!-- ==================== TRANG 12: LỊCH TUẦN ==================== -->
             <section id="page-week" class="page-view">
                 <div class="page-header">
                     <div>
-                        <div class="section-tag">STUDY MANAGEMENT / LỊCH TUẦN</div>
-                        <h1 class="page-title">📆 Lịch tuần</h1>
+                        <div class="section-tag">Kế hoạch học tập</div>
+                        <h1 class="page-title">Lịch học theo tuần</h1>
+                        <p class="page-subtitle">Xem trực quan các tiết học cố định trên lớp cùng những buổi tự học vừa tạo.</p>
                     </div>
-                    <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-                        <button class="btn-dark-pill" onclick="shiftWeek(-1)">◀ Tuần trước</button>
-                        <button class="btn-dark-pill" onclick="shiftWeek(0)">Tuần này</button>
-                        <button class="btn-dark-pill" onclick="shiftWeek(1)">Tuần sau ▶</button>
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                        <button type="button" class="btn-dark-pill" onclick="shiftWeek(-1)">◀ Tuần trước</button>
+                        <button type="button" class="btn-dark-pill" onclick="shiftWeek(0)">Tuần này</button>
+                        <button type="button" class="btn-dark-pill" onclick="shiftWeek(1)">Tuần sau ▶</button>
                     </div>
                 </div>
                 <div class="finto-card">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
                         <h3 id="weekTitle" class="card-title"></h3>
-                        <div style="display:flex; gap:16px; font-size:0.78rem; color:var(--text-secondary);">
-                            <span>⬜ Giờ học trên trường</span><span>🟦 Buổi tự học</span>
+                        <div style="display:flex; gap:16px; font-size:0.84rem; color:var(--text-secondary); align-items:center;">
+                            <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--week-class-bg); border-left:3px solid var(--week-class-border); display:inline-block;"></span>Giờ học trên trường</span>
+                            <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--week-study-bg); border-left:3px solid var(--week-study-border); display:inline-block;"></span>Buổi tự học</span>
                         </div>
                     </div>
                     <div style="overflow-x:auto;"><div id="weekGrid"></div></div>
-                    <p class="card-caption" style="margin-top:14px;">Chưa thấy buổi tự học? Vào mục AI Scheduler và bấm "Chạy thuật toán xếp lịch".</p>
+                    <p class="card-caption" style="margin-top:14px; margin-bottom:0;">Chưa thấy buổi tự học? Vào mục <strong>Tạo lịch tự học</strong> và bấm "Tạo lịch học cho tôi".</p>
                 </div>
             </section>
 
@@ -1331,41 +2136,41 @@
     </div>
 </div>
 
-<!-- ==================== MODAL ĐĂNG NHẬP / ĐĂNG KÝ (GÓC PHẢI TRÊN CÙNG) ==================== -->
+<!-- ==================== MODAL ĐĂNG NHẬP / ĐĂNG KÝ ==================== -->
 <div id="authModal" class="modal-backdrop" onclick="if(event.target===this) closeAuthModal()">
-    <div class="modal-box">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
         <div id="authLoggedOutView">
-            <div class="section-tag" style="color:var(--accent-red);">TÀI KHOẢN HỆ THỐNG</div>
-            <h2 style="font-size:1.5rem; font-weight:800; margin-bottom:16px;">Truy cập hệ thống</h2>
+            <div class="section-tag">Tài khoản đồng bộ</div>
+            <h2 id="authModalTitle" style="font-size:1.45rem; font-weight:800; margin-bottom:16px;">Đăng nhập để lưu dữ liệu</h2>
 
             <div class="auth-tabs">
-                <button id="tabBtnLogin" class="auth-tab active" onclick="switchAuthTab('login')">Đăng nhập</button>
-                <button id="tabBtnReg" class="auth-tab" onclick="switchAuthTab('reg')">Tạo tài khoản</button>
+                <button type="button" id="tabBtnLogin" class="auth-tab active" onclick="switchAuthTab('login')">Đăng nhập</button>
+                <button type="button" id="tabBtnReg" class="auth-tab" onclick="switchAuthTab('reg')">Tạo tài khoản</button>
             </div>
 
-            <span class="field-label">EMAIL</span>
-            <input id="authEmail" type="email" class="finto-input" placeholder="tenban@example.com">
+            <label for="authEmail" class="field-label">Email</label>
+            <input id="authEmail" type="email" class="finto-input" placeholder="tenban@example.com" autocomplete="email">
 
-            <span class="field-label">MẬT KHẨU</span>
-            <input id="authPass" type="password" class="finto-input" placeholder="Tối thiểu 8 ký tự">
+            <label for="authPass" class="field-label">Mật khẩu</label>
+            <input id="authPass" type="password" class="finto-input" placeholder="Tối thiểu 8 ký tự" autocomplete="current-password">
 
-            <button id="authSubmitBtn" class="btn-white-pill" style="width:100%; margin-top:22px;" onclick="submitAuth()">
-                Đăng nhập ➔
+            <button type="button" id="authSubmitBtn" class="btn-white-pill" style="width:100%; margin-top:22px;" onclick="submitAuth()">
+                Đăng nhập →
             </button>
         </div>
 
         <div id="authLoggedInView" style="display:none;">
-            <div class="section-tag">SUPABASE CLOUD CONNECTED</div>
-            <h3 style="font-size:1.3rem; margin-bottom:10px;">Thông tin tài khoản</h3>
-            <p id="loggedEmailText" style="color:var(--accent-green); font-weight:600; margin-bottom:8px;"></p>
-            <p class="card-caption">Dữ liệu thời khóa biểu và việc cần làm của bạn đã được kết nối an toàn với cơ sở dữ liệu Supabase.</p>
-            <button class="btn-white-pill" style="width:100%; margin-top:14px;" onclick="logoutUser()">🚪 Đăng xuất</button>
-            <button class="btn-dark-pill" style="width:100%; margin-top:10px; color:#F87171; border-color:rgba(248,113,113,0.4);" onclick="deleteAccount()">🗑️ Xóa tài khoản và dữ liệu</button>
+            <div class="section-tag">Đã kết nối đám mây</div>
+            <h3 style="font-size:1.3rem; font-weight:700; margin-bottom:10px;">Thông tin tài khoản</h3>
+            <p id="loggedEmailText" style="color:var(--success); font-weight:700; margin-bottom:8px;"></p>
+            <p class="card-caption">Thời khóa biểu, bài tập và tiến độ học của bạn đã được liên kết với tài khoản này.</p>
+            <button type="button" class="btn-white-pill" style="width:100%; margin-top:14px;" onclick="logoutUser()">Đăng xuất</button>
+            <button type="button" class="btn-dark-pill btn-danger-pill" style="width:100%; margin-top:10px;" onclick="deleteAccount()">Xóa tài khoản và dữ liệu</button>
         </div>
     </div>
 </div>
 
-<div id="toastBox" class="toast-container"></div>
+<div id="toastBox" class="toast-container" aria-live="polite"></div>
 
 <!-- ==================== JAVASCRIPT LOGIC ==================== -->
 <script src="/static/app.js"></script>
