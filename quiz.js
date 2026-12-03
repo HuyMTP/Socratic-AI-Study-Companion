@@ -169,7 +169,7 @@ function currentChoice() { return el('quizDoc').value; }
 
 function updateLevelInfo() {
     const info = el('quizLevelInfo');
-    if (!docOptions().length) { info.textContent = 'Hãy tải tài liệu ở mục Tài liệu học trước khi làm quiz.'; return; }
+    if (!docOptions().length) { info.textContent = 'Chưa có tài liệu. Bấm "+ Tải file" hoặc mở Tài liệu học để nạp bài giảng.'; return; }
     const key = quizKey(currentChoice(), el('quizTopic').value);
     const level = levelOf(key);
     const n = quizzesToday();
@@ -182,12 +182,22 @@ function renderReviewBox() {
     if (!box) return;
     box.innerHTML = '';
     const due = dueReviewItems().length, total = progress.review.length;
-    const row = makeEl('div', undefined, 'display:flex; justify-content:space-between; align-items:center; gap:14px; flex-wrap:wrap;');
+    const row = makeEl('div');
+    row.className = 'review-strip-inner';
     const left = makeEl('div');
-    left.appendChild(makeEl('h3', 'Ôn tập giãn cách', 'font-size:1rem; font-weight:700; margin-bottom:4px;'));
-    left.appendChild(makeEl('div', due ? `${due} câu cần ôn hôm nay (tổng ${total} câu)` : (total ? `Hôm nay chưa có câu đến hạn (${total} câu đang chờ)` : 'Câu làm sai sẽ tự vào đây để ôn lại theo lịch 1, 3, 7, 14 ngày.'), 'font-size:0.88rem; color:var(--text-secondary);'));
+    left.className = 'review-strip-text';
+    const title = makeEl('span', 'Ôn tập giãn cách');
+    title.className = 'review-strip-title';
+    const summaryText = due
+        ? `· ${due} câu cần ôn hôm nay (tổng ${total})`
+        : (total ? `· Chưa có câu đến hạn (${total} đang chờ)` : '· Câu làm sai sẽ tự lưu vào đây để ôn lại.');
+    left.append(title, makeEl('span', summaryText));
     row.appendChild(left);
-    const b = makeEl('button', 'Ôn tập ngay'); b.type = 'button'; b.className = 'btn-white-pill'; b.disabled = !due; b.onclick = startReview;
+    const b = makeEl('button', 'Ôn tập ngay');
+    b.type = 'button';
+    b.className = 'btn-white-pill btn-sm';
+    b.disabled = !due;
+    b.onclick = startReview;
     row.appendChild(b);
     box.appendChild(row);
 }

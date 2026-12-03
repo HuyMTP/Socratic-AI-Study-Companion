@@ -73,6 +73,7 @@ const POMO_RING_CIRC = 2 * Math.PI * 108;
 let pomo = { phase: 'focus', running: false, remain: FOCUS_S, total: FOCUS_S, endAt: 0, timerId: null };
 let focusTasksState = { items: [], pinnedId: null };
 let focusOverlayOpen = false;
+let selectedDocIndex = -1;
 
 let chatBusy = false;
 
@@ -323,6 +324,7 @@ window.addEventListener('DOMContentLoaded', () => {
     applySessionUI();
     updatePomoUI();
     renderFocusTasks();
+    initMaterialsDropZone();
 
     document.getElementById('authPass').addEventListener('keydown', e => {
         if (e.key === 'Enter') submitAuth();
@@ -331,6 +333,16 @@ window.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'Escape') {
             if (focusOverlayOpen) {
                 exitFocusOverlay();
+                return;
+            }
+            const topicModal = document.getElementById('topicModal');
+            if (topicModal && topicModal.classList.contains('open')) {
+                closeTopicModal();
+                return;
+            }
+            const drawer = document.getElementById('materialsDrawer');
+            if (drawer && drawer.classList.contains('open')) {
+                closeMaterialsDrawer();
                 return;
             }
             closeMobileSidebar();
@@ -383,6 +395,15 @@ function setPlanHubTab(tabId) {
 }
 
 function navigateTo(pageId, pushUrl = true) {
+    if (pageId === 'my-materials') {
+        closeMobileSidebar();
+        if (!document.querySelector('.page-view.active')) {
+            navigateTo('dashboard', false);
+        }
+        openMaterialsDrawer();
+        return;
+    }
+
     if (!PAGE_META[pageId]) pageId = 'dashboard';
 
     const isPlanHub = PLAN_HUB_TABS.includes(pageId);
@@ -473,17 +494,37 @@ function collectTable(tbodyId) {
     return rows;
 }
 
+function openTopicModal() {
+    const modal = document.getElementById('topicModal');
+    if (!modal) return;
+    modal.classList.add('open');
+    const inp = document.getElementById('topicInput');
+    if (inp) setTimeout(() => inp.focus(), 40);
+}
+
+function closeTopicModal() {
+    const modal = document.getElementById('topicModal');
+    if (modal) modal.classList.remove('open');
+}
+
 function addTopicToSchedule() {
-    const topic = document.getElementById('topicInput').value.trim();
-    const due = document.getElementById('dueInput').value.trim();
-    const hrs = document.getElementById('hoursInput').value.trim();
+    const topicEl = document.getElementById('topicInput');
+    const subjEl = document.getElementById('topicSubjectInput');
+    const dueEl = document.getElementById('dueInput');
+    const hrsEl = document.getElementById('hoursInput');
+    const topic = topicEl ? topicEl.value.trim() : '';
+    const subject = subjEl ? subjEl.value.trim() : '';
+    const due = dueEl ? dueEl.value.trim() : '';
+    const hrs = hrsEl ? hrsEl.value.trim() : '2.0';
     if (!topic) {
         showToast('⚠️ Bạn hãy nhập tên chủ đề cần ôn nhé.');
         return;
     }
-    addRow('dlBody', 4, [`Ôn tập: ${topic}`, "", due, String(hrs)]);
-    document.getElementById('topicInput').value = '';
+    addRow('dlBody', 4, [`Ôn tập: ${topic}`, subject, due, String(hrs || '2.0')]);
+    if (topicEl) topicEl.value = '';
+    if (subjEl) subjEl.value = '';
     refreshDashboardAndAnalytics();
+    closeTopicModal();
     showToast('✅ Đã thêm vào danh sách Bài tập & Hạn nộp!');
 }
 
@@ -515,8 +556,81 @@ function refreshAnalytics() {
 }
 
 // ============================================================
-// TÀI LIỆU HỌC (MY MATERIALS)
+// TÀI LIỆU HỌC (NGĂN KÉO TRƯỢT DÙNG CHUNG)
 // ============================================================
+function openMaterialsDrawer() {
+    const drawer = document.getElementById('materialsDrawer');
+    const backdrop = document.getElementById('materialsBackdrop');
+    if (drawer) drawer.classList.add('open');
+    if (backdrop) backdrop.classList.add('open');
+}
+
+function closeMaterialsDrawer() {
+    const drawer = document.getElementById('materialsDrawer');
+    const backdrop = document.getElementById('materialsBackdrop');
+    if (drawer) drawer.classList.remove('open');
+    if (backdrop) backdrop.classList.remove('open');
+}
+
+function triggerQuickDocUpload() {
+    const input = document.getElementById('fileInput');
+    if (input) input.click();
+}
+
+function initMaterialsDropZone() {
+    const zone = document.getElementById('materialsDropZone');
+    if (!zone) return;
+    ['dragenter', 'dragover'].forEach(ev => {
+        zone.addEventListener(ev, e => {
+            e.preventDefault();
+            e.stopPropagation();
+            zone.classList.add('is-dragover');
+        });
+    });
+    ['dragleave', 'drop'].forEach(ev => {
+        zone.addEventListener(ev, e => {
+            e.preventDefault();
+            e.stopPropagation();
+            zone.classList.remove('is-dragover');
+        });
+    });
+    zone.addEventListener('drop', e => {
+        const files = e.dataTransfer && e.dataTransfer.files;
+        if (files && files.length) handleFileUpload(files);
+    });
+}
+
+function renderDocPreview() {
+    const wrap = document.getElementById('contextPreviewWrap');
+    const titleEl = document.getElementById('contextPreviewTitle');
+    const boxEl = document.getElementById('contextPreviewBox');
+    if (!wrap || !boxEl) return;
+
+    const doc = (selectedDocIndex >= 0 && selectedDocIndex < state.uploadedDocs.length)
+        ? state.uploadedDocs[selectedDocIndex]
+        : null;
+    if (!doc) {
+        wrap.classList.remove('visible');
+        if (titleEl) titleEl.textContent = '';
+        boxEl.textContent = '';
+        return;
+    }
+    wrap.classList.add('visible');
+    if (titleEl) {
+        titleEl.textContent = doc.name;
+        titleEl.title = doc.name;
+    }
+    boxEl.textContent = doc.content.trim() || 'Tài liệu không có văn bản.';
+}
+
+function updateMaterialsButtonLabels() {
+    const count = state.uploadedDocs.length;
+    const label = count > 0 ? `Tài liệu học (${count})` : 'Tài liệu học';
+    document.querySelectorAll('.materials-btn-label').forEach(el => {
+        el.textContent = label;
+    });
+}
+
 function updateDocsState() {
     state.uploadedFileCount = state.uploadedDocs.length;
     let ctx = state.uploadedDocs.map(d => d.content.trim()).join("\n\n");
@@ -524,22 +638,55 @@ function updateDocsState() {
     if (truncated) ctx = ctx.slice(0, MAX_CONTEXT_CHARS);
     state.contextText = ctx;
 
-    const statusEl = document.getElementById('uploadStatus');
-    statusEl.textContent = state.uploadedDocs.length > 0
-        ? `Đã nạp ${state.uploadedDocs.length} tài liệu (${ctx.length.toLocaleString()} ký tự)` + (truncated ? ', đã cắt bớt phần cuối cho vừa giới hạn' : '')
-        : 'Chưa có tài liệu nào được tải lên';
+    if (state.uploadedDocs.length === 0) {
+        selectedDocIndex = -1;
+    } else if (selectedDocIndex >= state.uploadedDocs.length) {
+        selectedDocIndex = state.uploadedDocs.length - 1;
+    }
 
-    document.getElementById('contextPreviewBox').textContent = ctx || 'Chưa có nội dung trích xuất.';
+    const statusEl = document.getElementById('uploadStatus');
+    if (statusEl) {
+        statusEl.textContent = state.uploadedDocs.length > 0
+            ? `Đã nạp ${state.uploadedDocs.length} tài liệu (${ctx.length.toLocaleString()} ký tự)` + (truncated ? ', đã cắt bớt phần cuối cho vừa giới hạn' : '')
+            : 'Chưa có tài liệu nào được tải lên';
+    }
+
+    updateMaterialsButtonLabels();
     renderUploadedFilesList();
+    renderDocPreview();
     refreshDashboardAndAnalytics();
+
+    const quizSetupEl = document.getElementById('quizSetup');
+    if (typeof renderQuizSetup === 'function' && quizSetupEl && quizSetupEl.style.display !== 'none') {
+        renderQuizSetup();
+    }
+}
+
+function selectUploadedDoc(index) {
+    if (index < 0 || index >= state.uploadedDocs.length) return;
+    selectedDocIndex = selectedDocIndex === index ? -1 : index;
+    renderUploadedFilesList();
+    renderDocPreview();
 }
 
 function renderUploadedFilesList() {
     const listEl = document.getElementById('uploadedFilesList');
+    if (!listEl) return;
     listEl.innerHTML = '';
     state.uploadedDocs.forEach((doc, idx) => {
+        const isSelected = idx === selectedDocIndex;
         const item = document.createElement('div');
-        item.className = 'doc-item';
+        item.className = 'doc-item' + (isSelected ? ' selected' : '');
+        item.setAttribute('role', 'button');
+        item.setAttribute('tabindex', '0');
+        if (isSelected) item.setAttribute('aria-current', 'true');
+        item.onclick = () => selectUploadedDoc(idx);
+        item.onkeydown = e => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                selectUploadedDoc(idx);
+            }
+        };
 
         const left = document.createElement('div');
         left.style.cssText = 'display:flex; align-items:center; gap:9px; overflow:hidden; min-width:0;';
@@ -558,7 +705,10 @@ function renderUploadedFilesList() {
         del.title = 'Xóa tài liệu này';
         del.setAttribute('aria-label', 'Xóa tài liệu ' + doc.name);
         del.textContent = '×';
-        del.onclick = () => removeUploadedDoc(idx);
+        del.onclick = e => {
+            e.stopPropagation();
+            removeUploadedDoc(idx);
+        };
 
         item.append(left, del);
         listEl.appendChild(item);
@@ -568,6 +718,11 @@ function renderUploadedFilesList() {
 function removeUploadedDoc(index) {
     if (index >= 0 && index < state.uploadedDocs.length) {
         const removed = state.uploadedDocs.splice(index, 1);
+        if (selectedDocIndex === index) {
+            selectedDocIndex = state.uploadedDocs.length > 0 ? Math.min(index, state.uploadedDocs.length - 1) : -1;
+        } else if (selectedDocIndex > index) {
+            selectedDocIndex -= 1;
+        }
         updateDocsState();
         showToast(`Đã xóa tài liệu: ${removed[0].name}`);
     }
@@ -581,22 +736,30 @@ async function handleFileUpload(fileList) {
         return true;
     });
     const input = document.getElementById('fileInput');
-    if (files.length === 0) { input.value = ''; return; }
+    if (files.length === 0) { if (input) input.value = ''; return; }
 
     const formData = new FormData();
     files.forEach(f => formData.append('files', f));
     const statusEl = document.getElementById('uploadStatus');
-    statusEl.textContent = 'Đang đọc nội dung tài liệu...';
+    if (statusEl) statusEl.textContent = 'Đang đọc nội dung tài liệu...';
 
     try {
         const res = await fetch('/api/upload', { method: 'POST', body: formData });
         if (!res.ok) throw new Error(`Máy chủ phản hồi mã ${res.status}`);
         const data = await res.json();
 
+        let lastIdx = -1;
         (data.docs || []).forEach(doc => {
             const idx = state.uploadedDocs.findIndex(d => d.name === doc.name);
-            if (idx >= 0) state.uploadedDocs[idx] = doc; else state.uploadedDocs.push(doc);
+            if (idx >= 0) {
+                state.uploadedDocs[idx] = doc;
+                lastIdx = idx;
+            } else {
+                state.uploadedDocs.push(doc);
+                lastIdx = state.uploadedDocs.length - 1;
+            }
         });
+        if (lastIdx >= 0) selectedDocIndex = lastIdx;
         (data.warnings || []).forEach(w => showToast('⚠️ ' + w));
         updateDocsState();
         if ((data.docs || []).length) showToast('✅ Đã tải tài liệu lên thành công!');
@@ -604,7 +767,7 @@ async function handleFileUpload(fileList) {
         updateDocsState();
         showToast('⚠️ Lỗi khi tải tài liệu: ' + err.message);
     } finally {
-        input.value = '';
+        if (input) input.value = '';
     }
 }
 
