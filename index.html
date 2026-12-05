@@ -1935,21 +1935,22 @@
 
         .focus-music-panel {
             position: fixed;
-            right: 32px;
-            top: 50%;
-            width: 340px;
+            right: 24px;
+            bottom: 24px;
+            top: auto;
+            width: 320px;
             max-width: calc(100vw - 48px);
             max-height: 78dvh;
             z-index: 6;
             background: var(--bg-surface);
             color: var(--text-primary);
             border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-xl);
+            border-radius: 12px;
             box-shadow: var(--shadow-lg);
-            padding: 14px;
+            padding: 12px;
             display: flex;
             flex-direction: column;
-            gap: 10px;
+            gap: 8px;
             text-align: left;
             visibility: hidden;
             opacity: 0;
@@ -1961,7 +1962,25 @@
             visibility: visible;
             opacity: 1;
             pointer-events: auto;
-            transform: translateY(-50%);
+            transform: translate3d(0, 0, 0);
+        }
+        .focus-music-panel.is-mini {
+            visibility: visible;
+            opacity: 1;
+            pointer-events: auto;
+            transform: translate3d(0, 0, 0);
+            width: 240px;
+            padding: 0;
+            gap: 0;
+            overflow: hidden;
+        }
+        .focus-music-search-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .focus-music-panel.is-mini .focus-music-search-wrap {
+            display: none;
         }
         .focus-music-header {
             display: flex;
@@ -2086,18 +2105,33 @@
         .focus-music-player-wrap {
             display: flex;
             flex-direction: column;
-            gap: 8px;
-            padding-top: 6px;
+            align-items: center;
+            gap: 0;
+        }
+        .focus-music-panel.open .focus-music-player-wrap {
+            padding-top: 8px;
             border-top: 1px solid var(--border-subtle);
+            gap: 6px;
         }
         .focus-music-player-bar {
+            width: 100%;
+            height: 30px;
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 8px;
+            gap: 6px;
+            padding: 0 6px 0 10px;
+            background: var(--bg-elevated);
+            border-bottom: 1px solid var(--border-subtle);
+            box-sizing: border-box;
+        }
+        .focus-music-panel.open .focus-music-player-bar {
+            border-radius: 8px 8px 0 0;
+            border: 1px solid var(--border-subtle);
         }
         .focus-music-now-title {
-            font-size: 0.8rem;
+            flex: 1;
+            font-size: 0.76rem;
             font-weight: 600;
             color: var(--text-primary);
             overflow: hidden;
@@ -2105,13 +2139,44 @@
             white-space: nowrap;
             min-width: 0;
         }
+        .focus-music-mini-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            flex-shrink: 0;
+        }
+        .focus-music-mini-btn {
+            width: 24px;
+            height: 24px;
+            border-radius: 6px;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.95rem;
+            line-height: 1;
+            transition: background-color 0.15s, color 0.15s;
+        }
+        .focus-music-mini-btn:hover {
+            background: var(--nav-hover-bg);
+            color: var(--text-primary);
+        }
+        .focus-music-mini-btn.is-stop:hover {
+            background: var(--danger-soft);
+            color: var(--danger);
+        }
         .focus-music-iframe {
-            width: 100%;
-            height: 152px;
+            width: 240px;
+            height: 135px;
             border: 0;
-            border-radius: 10px;
             display: block;
             background: #000;
+        }
+        .focus-music-panel.open .focus-music-iframe {
+            border-radius: 0 0 8px 8px;
         }
 
         @media (max-width: 900px) {
@@ -2658,17 +2723,30 @@
                 margin-top: 16px;
             }
             .focus-music-panel {
-                left: 12px;
+                left: auto;
                 right: 12px;
                 top: auto;
                 bottom: calc(12px + env(safe-area-inset-bottom));
-                width: calc(100vw - 24px);
-                max-width: none;
+                max-width: calc(100vw - 24px);
                 max-height: 76dvh;
                 transform: translate3d(0, 120vh, 0);
             }
+            .focus-music-panel.is-mini {
+                width: 210px;
+                left: auto;
+                right: 12px;
+                padding: 0;
+            }
             .focus-music-panel.open {
+                left: 12px;
+                right: 12px;
+                width: calc(100vw - 24px);
+                max-width: none;
                 transform: translate3d(0, 0, 0);
+            }
+            .focus-music-iframe {
+                width: 210px;
+                height: 118px;
             }
             .focus-music-results {
                 max-height: 220px;
@@ -3459,23 +3537,30 @@
     </div>
 
     <section id="focusMusicPanel" class="focus-music-panel" aria-label="Tìm và phát nhạc nền">
-        <div class="focus-music-header">
-            <span class="focus-music-heading">Nhạc nền YouTube</span>
-            <button type="button" class="drawer-close-btn" style="width:32px; height:32px; font-size:1.1rem;" onclick="closeFocusMusicPanel()" title="Thu gọn (giữ nhạc phát)" aria-label="Thu gọn bảng nhạc nền">×</button>
+        <div id="focusMusicSearchWrap" class="focus-music-search-wrap">
+            <div class="focus-music-header">
+                <span class="focus-music-heading">Nhạc nền YouTube</span>
+                <button type="button" class="drawer-close-btn" style="width:30px; height:30px; font-size:1.05rem;" onclick="closeFocusMusicPanel()" title="Thu gọn (giữ nhạc phát)" aria-label="Thu gọn bảng tìm kiếm nhạc nền">×</button>
+            </div>
+
+            <form onsubmit="handleFocusMusicSubmit(event)">
+                <input id="focusMusicInput" type="search" class="finto-input focus-music-input" placeholder="Tìm tên bài hát hoặc dán link YouTube / YT Music..." autocomplete="off" oninput="handleFocusMusicInput()">
+            </form>
+
+            <div id="focusMusicLastWrap" style="display:none;"></div>
+            <div id="focusMusicStatus" class="focus-music-status" style="display:none;"></div>
+            <div id="focusMusicResults" class="focus-music-results"></div>
         </div>
-
-        <form onsubmit="handleFocusMusicSubmit(event)">
-            <input id="focusMusicInput" type="search" class="finto-input focus-music-input" placeholder="Tìm tên bài hát hoặc dán link YouTube / YT Music..." autocomplete="off" oninput="handleFocusMusicInput()">
-        </form>
-
-        <div id="focusMusicLastWrap" style="display:none;"></div>
-        <div id="focusMusicStatus" class="focus-music-status" style="display:none;"></div>
-        <div id="focusMusicResults" class="focus-music-results"></div>
 
         <div id="focusMusicPlayerWrap" class="focus-music-player-wrap" style="display:none;">
             <div class="focus-music-player-bar">
                 <span id="focusMusicNowTitle" class="focus-music-now-title"></span>
-                <button type="button" class="btn-dark-pill btn-sm btn-danger-pill" onclick="stopFocusMusic()">Tắt nhạc</button>
+                <div class="focus-music-mini-actions">
+                    <button type="button" id="focusMusicSearchAgainBtn" class="focus-music-mini-btn" onclick="openFocusMusicSearch()" title="Tìm bài khác" aria-label="Tìm bài khác">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+                    </button>
+                    <button type="button" class="focus-music-mini-btn is-stop" onclick="stopFocusMusic()" title="Tắt nhạc" aria-label="Tắt nhạc">×</button>
+                </div>
             </div>
             <iframe id="focusMusicIframe" class="focus-music-iframe" title="Trình phát nhạc nền YouTube" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
         </div>

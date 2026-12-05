@@ -1732,21 +1732,29 @@ function updateFocusMusicUI() {
     const btn = document.getElementById('focusMusicToggleBtn');
     const labelEl = document.getElementById('focusMusicBtnLabel');
     const panel = document.getElementById('focusMusicPanel');
+    const searchWrap = document.getElementById('focusMusicSearchWrap');
     const playerWrap = document.getElementById('focusMusicPlayerWrap');
     const nowTitle = document.getElementById('focusMusicNowTitle');
     const lastWrap = document.getElementById('focusMusicLastWrap');
 
     const active = focusMusicState.activeTrack;
+    const isOpen = Boolean(focusMusicState.open);
+    const isMini = Boolean(active && !isOpen);
+
     if (btn) {
         btn.classList.toggle('is-playing', Boolean(active));
-        btn.setAttribute('aria-expanded', String(Boolean(focusMusicState.open)));
+        btn.setAttribute('aria-expanded', String(isOpen));
     }
     if (labelEl) {
         labelEl.textContent = active ? active.title : 'Nhạc nền';
         labelEl.title = active ? active.title : 'Nhạc nền';
     }
     if (panel) {
-        panel.classList.toggle('open', Boolean(focusMusicState.open));
+        panel.classList.toggle('open', isOpen);
+        panel.classList.toggle('is-mini', isMini);
+    }
+    if (searchWrap) {
+        searchWrap.style.display = isOpen ? 'flex' : 'none';
     }
     if (playerWrap) {
         playerWrap.style.display = active ? 'flex' : 'none';
@@ -1781,6 +1789,13 @@ function updateFocusMusicUI() {
     }
 }
 
+function openFocusMusicSearch() {
+    focusMusicState.open = true;
+    updateFocusMusicUI();
+    const inp = document.getElementById('focusMusicInput');
+    if (inp) setTimeout(() => inp.focus(), 40);
+}
+
 function toggleFocusMusicPanel() {
     focusMusicState.open = !focusMusicState.open;
     updateFocusMusicUI();
@@ -1801,6 +1816,9 @@ function playFocusMusicTrack(track) {
     const embedUrl = track.embedUrl || buildYouTubeEmbedUrl(track.id, track.listId);
     if (!embedUrl) return;
 
+    clearTimeout(focusMusicState.searchTimer);
+    focusMusicState.searchSeq++;
+
     const normalized = {
         id: track.id || null,
         listId: track.listId || null,
@@ -1812,18 +1830,29 @@ function playFocusMusicTrack(track) {
     };
     focusMusicState.activeTrack = normalized;
     focusMusicState.lastTrack = normalized;
+    focusMusicState.results = [];
+    focusMusicState.open = false;
     storageSet(localStorage, STORE.focusMusic, normalized);
 
+    const inp = document.getElementById('focusMusicInput');
+    if (inp) inp.value = '';
+    renderFocusMusicResults([]);
+    setFocusMusicStatus('');
+
     const iframe = document.getElementById('focusMusicIframe');
-    if (iframe) {
+    if (iframe && iframe.getAttribute('src') !== embedUrl) {
         iframe.src = embedUrl;
     }
-    setFocusMusicStatus('');
     updateFocusMusicUI();
 }
 
 function stopFocusMusic() {
+    clearTimeout(focusMusicState.searchTimer);
+    focusMusicState.searchSeq++;
     focusMusicState.activeTrack = null;
+    focusMusicState.open = false;
+    renderFocusMusicResults([]);
+    setFocusMusicStatus('');
     const iframe = document.getElementById('focusMusicIframe');
     if (iframe) {
         iframe.src = 'about:blank';
@@ -1836,7 +1865,9 @@ function renderFocusMusicResults(items) {
     const box = document.getElementById('focusMusicResults');
     if (!box) return;
     box.innerHTML = '';
-    (items || []).slice(0, 8).forEach(item => {
+    const list = (items || []).slice(0, 8);
+    box.style.display = list.length ? 'flex' : 'none';
+    list.forEach(item => {
         const embedUrl = buildYouTubeEmbedUrl(item.id, null);
         if (!embedUrl) return;
         const row = document.createElement('button');
