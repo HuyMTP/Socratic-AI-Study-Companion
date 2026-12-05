@@ -650,8 +650,11 @@ def sb_sign_in(email, password):
     if r.status_code != 200:
         return False, _auth_error(r), None
     d = r.json()
+    user_obj = d.get("user") if isinstance(d.get("user"), dict) else {}
+    meta = user_obj.get("user_metadata") if isinstance(user_obj.get("user_metadata"), dict) else {}
     session = {"access_token": d["access_token"], "refresh_token": d.get("refresh_token", ""),
-               "user_id": d["user"]["id"], "email": d["user"].get("email", email.strip())}
+               "user_id": user_obj["id"], "email": user_obj.get("email", email.strip()),
+               "user_metadata": meta}
     return True, "Đăng nhập thành công!", session
 
 def sb_refresh(session):
@@ -667,8 +670,12 @@ def sb_refresh(session):
     if r.status_code != 200:
         return None
     d = r.json()
+    user_obj = d.get("user") if isinstance(d.get("user"), dict) else {}
+    prev_meta = session.get("user_metadata") if isinstance(session.get("user_metadata"), dict) else {}
+    meta = user_obj.get("user_metadata") if isinstance(user_obj.get("user_metadata"), dict) else prev_meta
     return {"access_token": d["access_token"], "refresh_token": d.get("refresh_token", token),
-            "user_id": d["user"]["id"], "email": d["user"].get("email", session.get("email", ""))}
+            "user_id": user_obj["id"], "email": user_obj.get("email", session.get("email", "")),
+            "user_metadata": meta}
 
 def _supabase_request(session, method, path, **kwargs):
     """Gọi Supabase kèm token. Nếu token hết hạn (401) thì gia hạn một lần rồi gọi lại.
@@ -707,10 +714,18 @@ def sb_verify_user(session):
     if not uid or uid.lower() in {"guest", "default", "anonymous", "anon"}:
         return None, SESSION_EXPIRED, None, None
     verified = dict(refreshed or session)
+    prev_meta = verified.get("user_metadata") if isinstance(verified.get("user_metadata"), dict) else {}
+    meta = u.get("user_metadata") if isinstance(u.get("user_metadata"), dict) else prev_meta
     verified["user_id"] = uid
     if email:
         verified["email"] = email
-    changed = refreshed is not None or session.get("user_id") != uid or (email and session.get("email") != email)
+    verified["user_metadata"] = meta
+    changed = (
+        refreshed is not None
+        or session.get("user_id") != uid
+        or (email and session.get("email") != email)
+        or session.get("user_metadata") != meta
+    )
     return uid, "", verified, (verified if changed else None)
 
 def sb_load(session):
@@ -760,6 +775,28 @@ def sb_delete_account(session):
         return f"Không kết nối được tới Supabase: {e}", new_session
     out_sess = dict(refreshed, user_id=uid, email=active_sess.get("email", refreshed.get("email", ""))) if refreshed else new_session
     return ("" if r.status_code in (200, 204) else _data_error(r)), out_sess
+
+def sb_update_display_name(session, display_name):
+    """Cập nhật user_metadata.display_name lên Supabase Auth cho user đã xác thực."""
+    name = re.sub(r"\s+", " ", (display_name or "").strip())
+    if len(name) < 2 or len(name) > 24:
+        return None, "Tên hiển thị cần từ 2 đến 24 ký tự.", None
+    uid, err, active_sess, new_session = sb_verify_user(session)
+    if err:
+        return None, err, None
+    try:
+        r, refreshed = _supabase_request(active_sess, "PUT", "/auth/v1/user", json={"data": {"display_name": name}})
+    except requests.RequestException as e:
+        return None, f"Không kết nối được tới Supabase: {e}", new_session
+    if r.status_code != 200:
+        return None, _data_error(r), (refreshed or new_session)
+    out_sess = dict(refreshed or active_sess)
+    out_sess["user_id"] = uid
+    out_sess["email"] = active_sess.get("email", out_sess.get("email", ""))
+    meta = dict(out_sess.get("user_metadata") or {})
+    meta["display_name"] = name
+    out_sess["user_metadata"] = meta
+    return name, "", out_sess
 
 
 # ============================================================
@@ -880,6 +917,10 @@ class AuthPayload(BaseModel):
 class SessionPayload(BaseModel):
     session: Dict[str, Any]
 
+class DisplayNamePayload(BaseModel):
+    session: Dict[str, Any]
+    display_name: str
+
 class SavePayload(BaseModel):
     session: Dict[str, Any]
     timetable: List[List[str]]
@@ -965,6 +1006,19 @@ def api_delete(req: SessionPayload):
         return _expired_reply()
     err, refreshed = sb_delete_account(req.session)
     return {"ok": not err, "expired": err == SESSION_EXPIRED, "error": err, "session": refreshed}
+
+@app.post("/api/auth/display-name")
+def api_update_display_name(req: DisplayNamePayload):
+    if not _valid_session(req.session):
+        return _expired_reply()
+    name, err, updated_sess = sb_update_display_name(req.session, req.display_name)
+    return {
+        "ok": not err,
+        "expired": err == SESSION_EXPIRED,
+        "error": err,
+        "display_name": name,
+        "session": updated_sess,
+    }
 
 @app.post("/api/db/load")
 def api_load(req: SessionPayload):

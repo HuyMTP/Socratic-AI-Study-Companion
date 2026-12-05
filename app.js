@@ -126,6 +126,8 @@ const STORE = {
     focusMusic: 'aistudy.focusMusic',
     focusMusicVolume: 'aistudy.focusMusicVolume',
     userSettings: 'aistudy.userSettings',
+    displayNames: 'aistudy.displayNames',
+    lastSync: 'aistudy.lastSync',
     localOwner: 'aistudy.localOwner'
 };
 
@@ -2310,26 +2312,194 @@ function renderFocusTasks() {
 // ============================================================
 // TÀI KHOẢN SUPABASE
 // ============================================================
+let profileRenameOpen = false;
+let renameBusy = false;
+
+function getAccountStorageKey(session) {
+    if (!session || typeof session !== 'object') return '';
+    return String(session.user_id || session.email || '').trim().toLowerCase();
+}
+
+function getDisplayName(session) {
+    if (!session || typeof session !== 'object') return '';
+    const metaName = session.user_metadata && typeof session.user_metadata.display_name === 'string'
+        ? session.user_metadata.display_name.trim()
+        : '';
+    if (metaName) return metaName;
+    const key = getAccountStorageKey(session);
+    const storedMap = storageGet(localStorage, STORE.displayNames);
+    if (key && storedMap && typeof storedMap[key] === 'string' && storedMap[key].trim()) {
+        return storedMap[key].trim();
+    }
+    const emailPart = String(session.email || '').split('@')[0].trim();
+    return emailPart || 'Tài khoản';
+}
+
+function saveLocalDisplayName(session, name) {
+    const key = getAccountStorageKey(session);
+    if (!key) return;
+    const map = storageGet(localStorage, STORE.displayNames);
+    const next = (map && typeof map === 'object' && !Array.isArray(map)) ? { ...map } : {};
+    next[key] = name;
+    storageSet(localStorage, STORE.displayNames, next);
+}
+
+function formatSyncTimestamp(ts) {
+    const num = Number(ts);
+    if (!num || !Number.isFinite(num)) return '';
+    const d = new Date(num);
+    if (isNaN(d.getTime())) return '';
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())} • ${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+}
+
+function getLastSyncText(session) {
+    const key = getAccountStorageKey(session);
+    if (!key) return 'Chưa đồng bộ lần nào trên thiết bị này';
+    const map = storageGet(localStorage, STORE.lastSync);
+    const ts = map && typeof map === 'object' ? map[key] : null;
+    const formatted = formatSyncTimestamp(ts);
+    return formatted ? ('Đồng bộ lần cuối: ' + formatted) : 'Chưa đồng bộ lần nào trên thiết bị này';
+}
+
+function recordLastSyncTime(session = state.session) {
+    const key = getAccountStorageKey(session);
+    if (!key) return;
+    const map = storageGet(localStorage, STORE.lastSync);
+    const next = (map && typeof map === 'object' && !Array.isArray(map)) ? { ...map } : {};
+    next[key] = Date.now();
+    storageSet(localStorage, STORE.lastSync, next);
+    applySessionUI();
+}
+
 function applySessionUI() {
     const btn = document.getElementById('navbarUserBtn');
     const title = document.getElementById('profileStatusTitle');
     const desc = document.getElementById('profileStatusDesc');
+    const emailTextEl = document.getElementById('profileEmailText');
+    const editBtn = document.getElementById('profileEditNameBtn');
+    const identityRow = document.getElementById('profileIdentityRow');
+    const renameForm = document.getElementById('profileRenameForm');
+    const outActions = document.getElementById('profileLoggedOutActions');
+    const inActions = document.getElementById('profileLoggedInActions');
+
     const left = document.createElement('span');
+    left.className = 'navbar-user-label';
     const right = document.createElement('span');
+    right.style.flexShrink = '0';
+
     if (state.session) {
-        left.textContent = String(state.session.email || '').split('@')[0];
+        const displayName = getDisplayName(state.session);
+        left.textContent = displayName;
         right.textContent = '▾';
-        if (title) title.textContent = 'Đã kết nối: ' + state.session.email;
-        if (desc) desc.textContent = 'Tài khoản của bạn đã sẵn sàng đồng bộ Thời khóa biểu, Bài tập và Tiến độ học.';
+        if (title) title.textContent = displayName;
+        if (emailTextEl) {
+            emailTextEl.textContent = state.session.email || '';
+            emailTextEl.style.display = state.session.email ? 'block' : 'none';
+        }
+        if (desc) desc.textContent = getLastSyncText(state.session);
+        if (editBtn) editBtn.style.display = 'inline-flex';
+        if (identityRow) identityRow.style.display = profileRenameOpen ? 'none' : 'flex';
+        if (renameForm) renameForm.style.display = profileRenameOpen ? 'flex' : 'none';
+        if (outActions) outActions.style.display = 'none';
+        if (inActions) inActions.style.display = 'grid';
     } else {
+        profileRenameOpen = false;
         left.textContent = 'Đăng nhập / Đăng ký';
         right.textContent = '→';
         if (title) title.textContent = 'Chưa đăng nhập';
-        if (desc) desc.textContent = 'Đăng nhập bằng nút ở góc trên bên phải để lưu Thời khóa biểu và Bài tập lên tài khoản của bạn.';
+        if (emailTextEl) {
+            emailTextEl.textContent = '';
+            emailTextEl.style.display = 'none';
+        }
+        if (desc) desc.textContent = 'Đăng nhập để đồng bộ Thời khóa biểu, Bài tập và Tiến độ học giữa các thiết bị.';
+        if (editBtn) editBtn.style.display = 'none';
+        if (identityRow) identityRow.style.display = 'flex';
+        if (renameForm) renameForm.style.display = 'none';
+        if (outActions) outActions.style.display = 'block';
+        if (inActions) inActions.style.display = 'none';
     }
     if (btn) {
+        btn.classList.toggle('is-logged-in', Boolean(state.session));
+        btn.title = state.session ? (getDisplayName(state.session) + ' (' + (state.session.email || '') + ')') : 'Đăng nhập / Đăng ký';
         btn.textContent = '';
         btn.append(left, right);
+    }
+}
+
+function startRenameDisplayName() {
+    if (!state.session) return;
+    profileRenameOpen = true;
+    applySessionUI();
+    const inp = document.getElementById('profileNameInput');
+    if (inp) {
+        inp.value = getDisplayName(state.session);
+        setTimeout(() => { inp.focus(); inp.select(); }, 30);
+    }
+}
+
+function cancelRenameDisplayName() {
+    profileRenameOpen = false;
+    applySessionUI();
+}
+
+async function saveDisplayName(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (!state.session || renameBusy) return;
+    const inp = document.getElementById('profileNameInput');
+    const newName = inp ? inp.value.replace(/\s+/g, ' ').trim() : '';
+    if (newName.length < 2 || newName.length > 24) {
+        showToast('Tên hiển thị cần từ 2 đến 24 ký tự.', 'error');
+        if (inp) inp.focus();
+        return;
+    }
+
+    const saveBtn = document.getElementById('profileSaveNameBtn');
+    const prevLabel = saveBtn ? saveBtn.textContent : '';
+    renameBusy = true;
+    if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = 'Đang lưu...';
+    }
+
+    try {
+        if (window.supabase && window.supabase.auth && typeof window.supabase.auth.updateUser === 'function') {
+            const sbRes = await window.supabase.auth.updateUser({ data: { display_name: newName } });
+            if (sbRes && sbRes.error) {
+                showToast('Không thể cập nhật tên hiển thị: ' + sbRes.error.message, 'error');
+                return;
+            }
+        }
+        const data = await postJSON('/api/auth/display-name', {
+            session: state.session,
+            display_name: newName
+        });
+        if (handleSessionReply(data)) return;
+        if (!data.ok) {
+            showToast(data.error || 'Không thể lưu tên hiển thị.', 'error');
+            return;
+        }
+        if (data.session) {
+            state.session = data.session;
+        } else {
+            state.session = {
+                ...state.session,
+                user_metadata: { ...(state.session.user_metadata || {}), display_name: newName }
+            };
+        }
+        saveLocalDisplayName(state.session, newName);
+        storageSet(sessionStorage, STORE.session, state.session);
+        profileRenameOpen = false;
+        applySessionUI();
+        showToast('Đã cập nhật tên hiển thị!', 'success');
+    } catch (err) {
+        showToast('Lỗi kết nối máy chủ: ' + err.message, 'error');
+    } finally {
+        renameBusy = false;
+        if (saveBtn) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = prevLabel || 'Lưu';
+        }
     }
 }
 
@@ -2343,16 +2513,17 @@ function clearAuthInputs() {
 }
 
 function openAuthModal() {
+    if (state.session) {
+        closeAuthModal();
+        navigateTo('settings');
+        return;
+    }
     clearAuthInputs();
     const outView = document.getElementById('authLoggedOutView');
     const inView = document.getElementById('authLoggedInView');
-    const emailTxt = document.getElementById('loggedEmailText');
     const modal = document.getElementById('authModal');
-    if (outView) outView.style.display = state.session ? 'none' : 'block';
-    if (inView) inView.style.display = state.session ? 'block' : 'none';
-    if (state.session && emailTxt) {
-        emailTxt.textContent = 'Email: ' + state.session.email;
-    }
+    if (outView) outView.style.display = 'block';
+    if (inView) inView.style.display = 'none';
     if (modal) modal.classList.add('open');
 }
 
@@ -2467,6 +2638,7 @@ async function handleAuthCallbackFromUrl() {
             if (data.ok && data.session) {
                 resetWorkspaceForAccountSwitch();
                 setSession(data.session);
+                if (data.load_ok !== false) recordLastSyncTime(data.session);
                 renderTable('ttBody', Array.isArray(data.timetable) ? data.timetable : [], 5);
                 renderTable('dlBody', Array.isArray(data.deadlines) ? data.deadlines : [], 4);
                 saveLocalNow();
@@ -2546,6 +2718,7 @@ async function submitAuth() {
 
     resetWorkspaceForAccountSwitch();
     setSession(data.session);
+    if (data.load_ok !== false) recordLastSyncTime(data.session);
     const nextTimetable = Array.isArray(data.timetable) ? data.timetable : [];
     const nextDeadlines = Array.isArray(data.deadlines) ? data.deadlines : [];
     renderTable('ttBody', nextTimetable, 5);
@@ -2562,6 +2735,7 @@ async function submitAuth() {
 
 function clearPersonalData(message, wipeAll = false) {
     cancelPendingLocalSave();
+    profileRenameOpen = false;
     setSession(null);
     state.messages = [];
     state.uploadedDocs = [];
@@ -2596,15 +2770,11 @@ async function deleteAccount() {
         showToast('Bạn chưa đăng nhập.', 'error');
         return;
     }
-    const typed = window.prompt(
-        'Việc này xóa vĩnh viễn tài khoản và toàn bộ dữ liệu đã lưu trên đám mây, không thể hoàn tác.\n' +
-        'Gõ lại email của bạn để xác nhận:\n' + state.session.email
+    const confirmed = window.confirm(
+        'Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản ' + state.session.email +
+        ' và toàn bộ dữ liệu đã lưu trên đám mây? Hành động này không thể hoàn tác.'
     );
-    if (typed === null) return;
-    if (typed.trim().toLowerCase() !== String(state.session.email).toLowerCase()) {
-        showToast('Email xác nhận không khớp, đã hủy.', 'warning');
-        return;
-    }
+    if (!confirmed) return;
     try {
         const data = await postJSON('/api/auth/delete', { session: state.session });
         if (handleSessionReply(data)) return;
@@ -2630,6 +2800,7 @@ async function saveToSupabase() {
         if (handleSessionReply(data)) return;
         if (data.ok) {
             saveLocalNow();
+            recordLastSyncTime(state.session);
             showToast('Đã lưu dữ liệu an toàn lên tài khoản!', 'success');
         } else {
             showToast('Lỗi khi lưu: ' + data.error, 'error');
@@ -2657,6 +2828,7 @@ async function loadFromSupabase(opts = {}) {
             renderTable('ttBody', nextTimetable, 5);
             renderTable('dlBody', nextDeadlines, 4);
             saveLocalNow();
+            recordLastSyncTime(state.session);
             refreshDashboardAndAnalytics();
             if (!silent) showToast('Đã tải lại dữ liệu thành công!', 'success');
         } else if (!silent) {

@@ -2481,6 +2481,76 @@
             white-space: nowrap;
         }
 
+        /* ==================== ACCOUNT CARD & INLINE RENAME ==================== */
+        #navbarUserBtn {
+            max-width: 220px;
+        }
+        #navbarUserBtn .navbar-user-label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            min-width: 0;
+        }
+        .profile-identity-row {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .profile-identity-meta {
+            min-width: 0;
+            flex: 1;
+        }
+        .profile-display-name {
+            font-size: 1.1rem;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+        .profile-email-text {
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+        .profile-edit-btn {
+            flex-shrink: 0;
+            padding: 5px 11px;
+            min-height: 32px;
+            font-size: 0.78rem;
+        }
+        .profile-rename-form {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .profile-name-input {
+            flex: 1;
+            min-width: 0;
+            min-height: 38px;
+            padding: 7px 12px;
+            font-size: 0.9rem;
+        }
+        .profile-rename-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        .profile-sync-meta {
+            margin-bottom: 0;
+            font-size: 0.84rem;
+            color: var(--text-secondary);
+        }
+        .account-actions-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 10px;
+        }
+        .account-actions-grid button {
+            width: 100%;
+        }
+
         /* ==================== MODAL & TOAST ==================== */
         .modal-backdrop {
             position: fixed;
@@ -2661,7 +2731,8 @@
             .chat-level-select,
             table.finto-table td input,
             .focus-task-input,
-            .focus-music-input {
+            .focus-music-input,
+            .profile-name-input {
                 font-size: 16px;
             }
 
@@ -2680,8 +2751,16 @@
             .topbar { padding: 10px 14px; gap: 8px; }
             .topbar-right { gap: 6px; }
             .topbar-right .btn-white-pill { padding: 8px 12px; font-size: 0.8rem; }
+            .topbar-right #navbarUserBtn { max-width: 135px; overflow: hidden; }
             .mini-pomo-pill { padding: 6px 10px; font-size: 0.78rem; }
             .breadcrumb-category, .breadcrumb-sep { display: none; }
+
+            .profile-rename-form { flex-direction: column; align-items: stretch; }
+            .profile-name-input { width: 100%; }
+            .profile-rename-actions { display: flex; width: 100%; gap: 8px; }
+            .profile-rename-actions button { flex: 1; min-height: 38px; }
+            .account-actions-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+            .account-actions-grid button { min-height: 40px; padding: 8px 10px; font-size: 0.82rem; white-space: normal; line-height: 1.25; }
 
             .page-header { align-items: flex-start; gap: 10px; margin-bottom: 18px; }
             .page-title { font-size: 1.32rem; }
@@ -2835,6 +2914,10 @@
                 max-width: none;
                 align-items: stretch;
             }
+        }
+
+        @media (max-width: 380px) {
+            .account-actions-grid { grid-template-columns: 1fr; }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -3203,17 +3286,34 @@
                     <div class="finto-card settings-card">
                         <div class="settings-block">
                             <span class="settings-sub-label">Tài khoản &amp; Đồng bộ</span>
-                            <h3 id="profileStatusTitle" class="card-title" style="font-size:1.1rem;">Chưa đăng nhập</h3>
-                            <p id="profileStatusDesc" class="card-caption" style="margin-bottom:0;">Đăng nhập để đồng bộ Thời khóa biểu, Bài tập và Tiến độ học giữa các thiết bị.</p>
-                            <p class="card-caption" style="margin-top:4px; margin-bottom:0; font-size:0.82rem; color:var(--text-muted);">
-                                Tài liệu tải lên chỉ lưu trên trình duyệt của bạn.
-                            </p>
+
+                            <div id="profileIdentityRow" class="profile-identity-row">
+                                <div class="profile-identity-meta">
+                                    <h3 id="profileStatusTitle" class="card-title profile-display-name">Chưa đăng nhập</h3>
+                                    <p id="profileEmailText" class="profile-email-text" style="display:none;"></p>
+                                </div>
+                                <button type="button" id="profileEditNameBtn" class="btn-dark-pill btn-sm profile-edit-btn" style="display:none;" onclick="startRenameDisplayName()">Đổi tên</button>
+                            </div>
+
+                            <form id="profileRenameForm" class="profile-rename-form" style="display:none;" onsubmit="saveDisplayName(event)">
+                                <input id="profileNameInput" type="text" class="finto-input profile-name-input" minlength="2" maxlength="24" placeholder="Tên hiển thị (2–24 ký tự)" autocomplete="off">
+                                <div class="profile-rename-actions">
+                                    <button type="submit" id="profileSaveNameBtn" class="btn-white-pill btn-sm">Lưu</button>
+                                    <button type="button" class="btn-dark-pill btn-sm" onclick="cancelRenameDisplayName()">Hủy</button>
+                                </div>
+                            </form>
+
+                            <p id="profileStatusDesc" class="card-caption profile-sync-meta">Đăng nhập để đồng bộ Thời khóa biểu, Bài tập và Tiến độ học giữa các thiết bị.</p>
                         </div>
 
-                        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-                            <button type="button" class="btn-white-pill" onclick="openAuthModal()">Mở bảng tài khoản</button>
-                            <button type="button" class="btn-dark-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
+                        <div id="profileLoggedOutActions">
+                            <button type="button" id="profileLoginBtn" class="btn-white-pill" style="width:100%;" onclick="openAuthModal()">Đăng nhập / Đăng ký</button>
+                        </div>
+
+                        <div id="profileLoggedInActions" class="account-actions-grid" style="display:none;">
+                            <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
                             <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại dữ liệu</button>
+                            <button type="button" class="btn-dark-pill" onclick="logoutUser()">Đăng xuất</button>
                             <button type="button" class="btn-dark-pill btn-danger-pill" onclick="deleteAccount()">Xóa tài khoản</button>
                         </div>
                     </div>
