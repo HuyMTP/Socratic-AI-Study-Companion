@@ -1,4 +1,4 @@
-import os, re, math, io, json, random, requests
+import os, re, math, io, json, html, random, requests
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
 from typing import List, Dict, Any
@@ -1073,6 +1073,96 @@ def api_schedule(req: SchedulePayload):
     dl_df = to_df(req.deadlines, DEADLINE_HEADERS, MAX_TASKS)
     sched_df, warnings = build_schedule(tt_df, dl_df, hours, preferred)
     return {"schedule": sched_df.to_dict(orient="records"), "warnings": warnings}
+
+# ============================================================
+# 7b. TÌM KIẾM NHẠC NỀN YOUTUBE (ĐỘC LẬP, CÓ CACHE RAM)
+# ============================================================
+_MUSIC_CACHE: Dict[str, List[Dict[str, str]]] = {}
+_MUSIC_CACHE_MAX = 100
+
+@app.get("/api/music/search")
+def api_music_search(q: str = ""):
+    query = re.sub(r"\s+", " ", (q or "").strip())[:120]
+    if not query:
+        return {"ok": False, "items": [], "error": "Vui lòng nhập từ khóa tìm kiếm."}
+
+    cache_key = query.lower()
+    if cache_key in _MUSIC_CACHE:
+        cached_items = _MUSIC_CACHE.pop(cache_key)
+        _MUSIC_CACHE[cache_key] = cached_items
+        return {"ok": True, "items": cached_items, "cached": True}
+
+    api_key = (os.getenv("YOUTUBE_API_KEY") or os.getenv("GEMINI_API_KEY") or "").strip()
+    if not api_key:
+        return {
+            "ok": False,
+            "items": [],
+            "error": "Chưa cấu hình khóa YouTube API (YOUTUBE_API_KEY hoặc GEMINI_API_KEY). Bạn vẫn có thể dán trực tiếp link YouTube / YT Music để phát.",
+        }
+
+    try:
+        r = requests.get(
+            "https://www.googleapis.com/youtube/v3/search",
+            params={
+                "part": "snippet",
+                "type": "video",
+                "videoEmbeddable": "true",
+                "maxResults": 8,
+                "q": query,
+                "key": api_key,
+            },
+            timeout=15,
+        )
+    except requests.RequestException as e:
+        return {"ok": False, "items": [], "error": f"Không kết nối được tới YouTube API: {e}"}
+
+    if r.status_code != 200:
+        err_msg = ""
+        reasons = ""
+        try:
+            err_obj = r.json().get("error") or {}
+            err_msg = str(err_obj.get("message") or "")
+            reasons = " ".join(str(x.get("reason") or "") for x in (err_obj.get("errors") or []))
+        except Exception:
+            err_msg = r.text[:200]
+        low = f"{err_msg} {reasons}".lower()
+        if "quotaexceeded" in low or "quota" in low:
+            return {"ok": False, "items": [], "error": "Hết hạn mức tìm kiếm YouTube hôm nay. Hãy dán trực tiếp link YouTube / YT Music để phát nhé."}
+        if "accessnotconfigured" in low or "has not been used" in low:
+            return {"ok": False, "items": [], "error": "Khóa API chưa bật YouTube Data API v3. Bạn vẫn có thể dán link YouTube / YT Music trực tiếp."}
+        if "keyinvalid" in low or "api key not valid" in low:
+            return {"ok": False, "items": [], "error": "Khóa YouTube API không hợp lệ. Bạn vẫn có thể dán link YouTube / YT Music trực tiếp."}
+        return {"ok": False, "items": [], "error": f"Không tìm được nhạc (mã {r.status_code}). Hãy thử dán link trực tiếp."}
+
+    try:
+        raw_items = r.json().get("items") or []
+    except Exception:
+        raw_items = []
+
+    items: List[Dict[str, str]] = []
+    for raw in raw_items[:8]:
+        vid = str(((raw.get("id") or {}).get("videoId")) or "").strip()
+        if not vid:
+            continue
+        snippet = raw.get("snippet") or {}
+        thumbs = snippet.get("thumbnails") or {}
+        thumb = str(((thumbs.get("medium") or thumbs.get("default") or {}).get("url")) or "").strip()
+        items.append({
+            "id": vid,
+            "title": html.unescape(str(snippet.get("title") or "").strip()) or "Không rõ tiêu đề",
+            "artist": html.unescape(str(snippet.get("channelTitle") or "").strip()) or "YouTube",
+            "thumbnail": thumb,
+            "source": "youtube",
+        })
+
+    if items:
+        if cache_key in _MUSIC_CACHE:
+            _MUSIC_CACHE.pop(cache_key)
+        _MUSIC_CACHE[cache_key] = items
+        while len(_MUSIC_CACHE) > _MUSIC_CACHE_MAX:
+            _MUSIC_CACHE.pop(next(iter(_MUSIC_CACHE)))
+
+    return {"ok": True, "items": items}
 
 # ============================================================
 # 8. PHỤC VỤ GIAO DIỆN (nhiều trang, truy cập trực tiếp từng đường dẫn)

@@ -84,6 +84,14 @@ const POMO_RING_CIRC = 2 * Math.PI * 108;
 let pomo = { phase: 'focus', running: false, remain: 1500, total: 1500, endAt: 0, timerId: null };
 let focusTasksState = { items: [], pinnedId: null };
 let focusOverlayOpen = false;
+let focusMusicState = {
+    open: false,
+    activeTrack: null,
+    lastTrack: null,
+    results: [],
+    searchTimer: null,
+    searchSeq: 0
+};
 let selectedDocIndex = -1;
 
 let chatBusy = false;
@@ -111,6 +119,7 @@ const STORE = {
     schedulerPrefs: 'aistudy.schedulerPrefs',
     theme: 'aistudy.theme',
     focusTasks: 'aistudy.focusTasks',
+    focusMusic: 'aistudy.focusMusic',
     userSettings: 'aistudy.userSettings',
     localOwner: 'aistudy.localOwner'
 };
@@ -211,6 +220,24 @@ function restoreLocalState() {
             ? savedFocusTasks.pinnedId
             : null;
         focusTasksState = { items, pinnedId: pinnedValid };
+    }
+
+    const savedMusic = storageGet(localStorage, STORE.focusMusic);
+    if (savedMusic && typeof savedMusic === 'object' && (savedMusic.id || savedMusic.listId)) {
+        const vid = savedMusic.id ? String(savedMusic.id).trim() : null;
+        const lid = savedMusic.listId ? String(savedMusic.listId).trim() : null;
+        const embedUrl = buildYouTubeEmbedUrl(vid, lid);
+        if (embedUrl) {
+            focusMusicState.lastTrack = {
+                id: vid,
+                listId: lid,
+                title: String(savedMusic.title || 'Nhạc nền YouTube').slice(0, 120),
+                artist: String(savedMusic.artist || 'YouTube').slice(0, 80),
+                thumbnail: typeof savedMusic.thumbnail === 'string' ? savedMusic.thumbnail : '',
+                source: 'youtube',
+                embedUrl
+            };
+        }
     }
 }
 
@@ -577,6 +604,10 @@ window.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
             if (focusOverlayOpen) {
+                if (focusMusicState.open) {
+                    closeFocusMusicPanel();
+                    return;
+                }
                 exitFocusOverlay();
                 return;
             }
@@ -1562,6 +1593,7 @@ function openFocusOverlay() {
     document.body.classList.add('focus-overlay-open');
     updatePomoUI();
     renderFocusTasks();
+    updateFocusMusicUI();
 }
 
 function exitFocusOverlay() {
@@ -1570,11 +1602,335 @@ function exitFocusOverlay() {
         clearInterval(pomo.timerId);
         pomo.running = false;
     }
+    stopFocusMusic();
+    closeFocusMusicPanel();
     focusOverlayOpen = false;
     const overlay = document.getElementById('focusOverlay');
     if (overlay) overlay.classList.remove('open');
     document.body.classList.remove('focus-overlay-open');
     updatePomoUI();
+}
+
+// ============================================================
+// NHẠC NỀN GÓC TẬP TRUNG (YOUTUBE / YOUTUBE MUSIC)
+// ============================================================
+function buildYouTubeEmbedUrl(videoId, listId) {
+    const cleanVid = videoId && /^[a-zA-Z0-9_-]{6,20}$/.test(videoId) ? videoId : null;
+    const cleanList = listId && /^[a-zA-Z0-9_-]{4,80}$/.test(listId) ? listId : null;
+    if (cleanVid) {
+        let url = `https://www.youtube-nocookie.com/embed/${cleanVid}?autoplay=1&rel=0`;
+        if (cleanList) url += `&list=${encodeURIComponent(cleanList)}`;
+        return url;
+    }
+    if (cleanList) {
+        return `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(cleanList)}&autoplay=1`;
+    }
+    return '';
+}
+
+function parseYouTubeUrl(text) {
+    const raw = String(text || '').trim();
+    if (!raw || /\s/.test(raw)) return null;
+    let candidate = raw;
+    if (!/^https?:\/\//i.test(candidate)) {
+        if (/^(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i.test(candidate)) {
+            candidate = 'https://' + candidate;
+        } else {
+            return null;
+        }
+    }
+    let u;
+    try {
+        u = new URL(candidate);
+    } catch (e) {
+        return null;
+    }
+    const host = u.hostname.replace(/^www\./i, '').toLowerCase();
+    const isYt = host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtube-nocookie.com';
+    if (!isYt) return null;
+
+    let videoId = null;
+    if (host === 'youtu.be') {
+        const seg = u.pathname.split('/').filter(Boolean)[0] || '';
+        if (/^[a-zA-Z0-9_-]{6,20}$/.test(seg)) videoId = seg;
+    } else {
+        const vParam = u.searchParams.get('v');
+        if (vParam && /^[a-zA-Z0-9_-]{6,20}$/.test(vParam)) {
+            videoId = vParam;
+        } else {
+            const parts = u.pathname.split('/').filter(Boolean);
+            if (parts.length >= 2 && ['shorts', 'live', 'embed'].includes(parts[0]) && /^[a-zA-Z0-9_-]{6,20}$/.test(parts[1])) {
+                videoId = parts[1];
+            }
+        }
+    }
+
+    const listParam = u.searchParams.get('list');
+    const listId = listParam && /^[a-zA-Z0-9_-]{4,80}$/.test(listParam) ? listParam : null;
+    const embedUrl = buildYouTubeEmbedUrl(videoId, listId);
+    if (!embedUrl) return null;
+
+    const isYtMusic = host === 'music.youtube.com';
+    const label = videoId
+        ? (isYtMusic ? 'Nhạc YouTube Music' : 'Video YouTube') + (listId ? ' (Playlist)' : '')
+        : 'Danh sách phát YouTube';
+
+    return {
+        id: videoId,
+        listId,
+        title: label,
+        artist: isYtMusic ? 'YouTube Music' : 'YouTube',
+        thumbnail: '',
+        source: 'youtube',
+        embedUrl
+    };
+}
+
+function setFocusMusicStatus(text, isError = false) {
+    const el = document.getElementById('focusMusicStatus');
+    if (!el) return;
+    if (!text) {
+        el.textContent = '';
+        el.style.display = 'none';
+        el.classList.remove('is-error');
+        return;
+    }
+    el.textContent = text;
+    el.classList.toggle('is-error', Boolean(isError));
+    el.style.display = 'block';
+}
+
+function updateFocusMusicUI() {
+    const btn = document.getElementById('focusMusicToggleBtn');
+    const labelEl = document.getElementById('focusMusicBtnLabel');
+    const panel = document.getElementById('focusMusicPanel');
+    const playerWrap = document.getElementById('focusMusicPlayerWrap');
+    const nowTitle = document.getElementById('focusMusicNowTitle');
+    const lastWrap = document.getElementById('focusMusicLastWrap');
+
+    const active = focusMusicState.activeTrack;
+    if (btn) {
+        btn.classList.toggle('is-playing', Boolean(active));
+        btn.setAttribute('aria-expanded', String(Boolean(focusMusicState.open)));
+    }
+    if (labelEl) {
+        labelEl.textContent = active ? active.title : 'Nhạc nền';
+        labelEl.title = active ? active.title : 'Nhạc nền';
+    }
+    if (panel) {
+        panel.classList.toggle('open', Boolean(focusMusicState.open));
+    }
+    if (playerWrap) {
+        playerWrap.style.display = active ? 'flex' : 'none';
+    }
+    if (nowTitle) {
+        nowTitle.textContent = active ? active.title : '';
+        nowTitle.title = active ? active.title : '';
+    }
+    if (lastWrap) {
+        lastWrap.innerHTML = '';
+        const last = focusMusicState.lastTrack;
+        if (!active && last && last.embedUrl) {
+            const replayBtn = document.createElement('button');
+            replayBtn.type = 'button';
+            replayBtn.className = 'focus-music-last';
+            replayBtn.onclick = () => playFocusMusicTrack(last);
+
+            const txt = document.createElement('span');
+            txt.style.cssText = 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+            txt.textContent = 'Phát gần nhất: ' + last.title;
+
+            const tag = document.createElement('span');
+            tag.className = 'focus-music-badge';
+            tag.textContent = 'Phát lại';
+
+            replayBtn.append(txt, tag);
+            lastWrap.appendChild(replayBtn);
+            lastWrap.style.display = 'block';
+        } else {
+            lastWrap.style.display = 'none';
+        }
+    }
+}
+
+function toggleFocusMusicPanel() {
+    focusMusicState.open = !focusMusicState.open;
+    updateFocusMusicUI();
+    if (focusMusicState.open && window.innerWidth > 768) {
+        const inp = document.getElementById('focusMusicInput');
+        if (inp) setTimeout(() => inp.focus(), 40);
+    }
+}
+
+function closeFocusMusicPanel() {
+    if (!focusMusicState.open) return;
+    focusMusicState.open = false;
+    updateFocusMusicUI();
+}
+
+function playFocusMusicTrack(track) {
+    if (!track) return;
+    const embedUrl = track.embedUrl || buildYouTubeEmbedUrl(track.id, track.listId);
+    if (!embedUrl) return;
+
+    const normalized = {
+        id: track.id || null,
+        listId: track.listId || null,
+        title: String(track.title || 'Nhạc nền YouTube').slice(0, 120),
+        artist: String(track.artist || 'YouTube').slice(0, 80),
+        thumbnail: typeof track.thumbnail === 'string' ? track.thumbnail : '',
+        source: 'youtube',
+        embedUrl
+    };
+    focusMusicState.activeTrack = normalized;
+    focusMusicState.lastTrack = normalized;
+    storageSet(localStorage, STORE.focusMusic, normalized);
+
+    const iframe = document.getElementById('focusMusicIframe');
+    if (iframe) {
+        iframe.src = embedUrl;
+    }
+    setFocusMusicStatus('');
+    updateFocusMusicUI();
+}
+
+function stopFocusMusic() {
+    focusMusicState.activeTrack = null;
+    const iframe = document.getElementById('focusMusicIframe');
+    if (iframe) {
+        iframe.src = 'about:blank';
+        iframe.removeAttribute('src');
+    }
+    updateFocusMusicUI();
+}
+
+function renderFocusMusicResults(items) {
+    const box = document.getElementById('focusMusicResults');
+    if (!box) return;
+    box.innerHTML = '';
+    (items || []).slice(0, 8).forEach(item => {
+        const embedUrl = buildYouTubeEmbedUrl(item.id, null);
+        if (!embedUrl) return;
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'focus-music-item';
+        row.onclick = () => playFocusMusicTrack({
+            id: item.id,
+            listId: null,
+            title: item.title,
+            artist: item.artist,
+            thumbnail: item.thumbnail || '',
+            source: 'youtube',
+            embedUrl
+        });
+
+        if (item.thumbnail) {
+            const img = document.createElement('img');
+            img.className = 'focus-music-thumb';
+            img.src = item.thumbnail;
+            img.alt = '';
+            img.loading = 'lazy';
+            row.appendChild(img);
+        }
+
+        const meta = document.createElement('div');
+        meta.className = 'focus-music-meta';
+
+        const title = document.createElement('div');
+        title.className = 'focus-music-title';
+        title.textContent = item.title || 'Không rõ tiêu đề';
+        title.title = title.textContent;
+
+        const sub = document.createElement('div');
+        sub.className = 'focus-music-sub';
+
+        const artist = document.createElement('span');
+        artist.className = 'focus-music-artist';
+        artist.textContent = item.artist || 'YouTube';
+
+        const badge = document.createElement('span');
+        badge.className = 'focus-music-badge';
+        badge.textContent = 'YouTube';
+
+        sub.append(artist, badge);
+        meta.append(title, sub);
+        row.appendChild(meta);
+        box.appendChild(row);
+    });
+}
+
+async function searchFocusMusic(query) {
+    const q = String(query || '').trim();
+    if (!q) {
+        setFocusMusicStatus('');
+        renderFocusMusicResults([]);
+        return;
+    }
+    const seq = ++focusMusicState.searchSeq;
+    setFocusMusicStatus('Đang tìm nhạc trên YouTube...');
+    try {
+        const res = await fetch('/api/music/search?q=' + encodeURIComponent(q));
+        if (seq !== focusMusicState.searchSeq) return;
+        if (!res.ok) throw new Error(`Máy chủ phản hồi mã ${res.status}`);
+        const data = await res.json();
+        if (seq !== focusMusicState.searchSeq) return;
+        if (!data.ok) {
+            renderFocusMusicResults([]);
+            setFocusMusicStatus(data.error || 'Không tìm thấy kết quả phù hợp.', true);
+            return;
+        }
+        const items = Array.isArray(data.items) ? data.items : [];
+        focusMusicState.results = items;
+        renderFocusMusicResults(items);
+        setFocusMusicStatus(items.length ? '' : 'Không tìm thấy bài phù hợp. Thử từ khóa khác hoặc dán link trực tiếp.');
+    } catch (err) {
+        if (seq !== focusMusicState.searchSeq) return;
+        renderFocusMusicResults([]);
+        setFocusMusicStatus('Lỗi tìm kiếm: ' + err.message, true);
+    }
+}
+
+function handleFocusMusicInput() {
+    clearTimeout(focusMusicState.searchTimer);
+    const inp = document.getElementById('focusMusicInput');
+    const raw = inp ? inp.value.trim() : '';
+    if (!raw) {
+        focusMusicState.searchSeq++;
+        setFocusMusicStatus('');
+        renderFocusMusicResults([]);
+        return;
+    }
+    const direct = parseYouTubeUrl(raw);
+    if (direct) {
+        focusMusicState.searchSeq++;
+        renderFocusMusicResults([]);
+        playFocusMusicTrack(direct);
+        if (inp) inp.value = '';
+        return;
+    }
+    if (raw.length < 2) {
+        setFocusMusicStatus('');
+        renderFocusMusicResults([]);
+        return;
+    }
+    focusMusicState.searchTimer = setTimeout(() => searchFocusMusic(raw), 400);
+}
+
+function handleFocusMusicSubmit(e) {
+    e.preventDefault();
+    clearTimeout(focusMusicState.searchTimer);
+    const inp = document.getElementById('focusMusicInput');
+    const raw = inp ? inp.value.trim() : '';
+    if (!raw) return;
+    const direct = parseYouTubeUrl(raw);
+    if (direct) {
+        focusMusicState.searchSeq++;
+        renderFocusMusicResults([]);
+        playFocusMusicTrack(direct);
+        if (inp) inp.value = '';
+        return;
+    }
+    searchFocusMusic(raw);
 }
 
 function startFocusSession() {

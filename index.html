@@ -1889,6 +1889,231 @@
             text-decoration: underline;
         }
 
+        /* ==================== NHẠC NỀN GÓC TẬP TRUNG (YOUTUBE / YT MUSIC) ==================== */
+        .focus-music-pill {
+            margin-top: 16px;
+            padding: 8px 16px;
+            min-height: 38px;
+            border-radius: 999px;
+            border: 1px solid var(--focus-overlay-border);
+            background-color: var(--focus-overlay-surface);
+            color: var(--focus-overlay-fg);
+            font-family: var(--font-heading);
+            font-size: 0.84rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            max-width: min(300px, 84vw);
+            transition: background-color 0.16s, border-color 0.16s, color 0.16s;
+        }
+        .focus-music-pill:hover {
+            background-color: var(--focus-overlay-surface-hover);
+            border-color: var(--focus-overlay-border-hover);
+        }
+        .focus-music-pill.is-playing {
+            border-color: var(--focus-overlay-primary-bg);
+        }
+        .focus-music-dot {
+            display: none;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: var(--focus-overlay-primary-bg);
+            flex-shrink: 0;
+        }
+        .focus-music-pill.is-playing .focus-music-dot {
+            display: inline-block;
+        }
+        .focus-music-btn-label {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .focus-music-panel {
+            position: fixed;
+            right: 32px;
+            top: 50%;
+            width: 340px;
+            max-width: calc(100vw - 48px);
+            max-height: 78dvh;
+            z-index: 6;
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-lg);
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            text-align: left;
+            visibility: hidden;
+            opacity: 0;
+            pointer-events: none;
+            transform: translate3d(0, 120vh, 0);
+            transition: opacity 0.2s ease, transform 0.22s ease, visibility 0.2s ease;
+        }
+        .focus-music-panel.open {
+            visibility: visible;
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateY(-50%);
+        }
+        .focus-music-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .focus-music-heading {
+            font-family: var(--font-heading);
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+        .focus-music-input {
+            min-height: 40px;
+            padding: 8px 12px;
+            font-size: 0.88rem;
+        }
+        .focus-music-last {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            width: 100%;
+            text-align: left;
+            padding: 8px 10px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+            cursor: pointer;
+            font-size: 0.82rem;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .focus-music-last:hover {
+            border-color: var(--primary);
+            background: var(--primary-soft);
+        }
+        .focus-music-status {
+            font-size: 0.82rem;
+            color: var(--text-secondary);
+            line-height: 1.4;
+            padding: 2px 2px;
+        }
+        .focus-music-status.is-error {
+            color: var(--danger);
+        }
+        .focus-music-results {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            overflow-y: auto;
+            max-height: 250px;
+            overscroll-behavior: contain;
+        }
+        .focus-music-results:empty {
+            display: none;
+        }
+        .focus-music-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            text-align: left;
+            padding: 7px 8px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+            cursor: pointer;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .focus-music-item:hover {
+            border-color: var(--primary);
+            background: var(--primary-soft);
+        }
+        .focus-music-thumb {
+            width: 56px;
+            height: 42px;
+            border-radius: 6px;
+            object-fit: cover;
+            flex-shrink: 0;
+            background: var(--bg-surface);
+        }
+        .focus-music-meta {
+            flex: 1;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .focus-music-title {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .focus-music-sub {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            font-size: 0.74rem;
+            color: var(--text-muted);
+        }
+        .focus-music-artist {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .focus-music-badge {
+            flex-shrink: 0;
+            font-size: 0.66rem;
+            font-weight: 700;
+            padding: 1px 6px;
+            border-radius: var(--radius-pill);
+            background: var(--primary-soft);
+            color: var(--primary);
+        }
+        .focus-music-player-wrap {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding-top: 6px;
+            border-top: 1px solid var(--border-subtle);
+        }
+        .focus-music-player-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .focus-music-now-title {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            min-width: 0;
+        }
+        .focus-music-iframe {
+            width: 100%;
+            height: 152px;
+            border: 0;
+            border-radius: 10px;
+            display: block;
+            background: #000;
+        }
+
         @media (max-width: 900px) {
             .focus-overlay {
                 flex-direction: column;
@@ -2299,7 +2524,8 @@
             .finto-select,
             .chat-level-select,
             table.finto-table td input,
-            .focus-task-input {
+            .focus-task-input,
+            .focus-music-input {
                 font-size: 16px;
             }
 
@@ -2414,22 +2640,39 @@
             .plan-actions-group { width: 100%; }
 
             .focus-overlay {
-                padding: calc(64px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom));
-                gap: 24px;
+                padding: calc(56px + env(safe-area-inset-top)) 16px calc(28px + env(safe-area-inset-bottom));
+                gap: 18px;
             }
             .focus-overlay-close {
                 top: calc(16px + env(safe-area-inset-top));
                 right: 16px;
             }
             .focus-ring-wrap.is-overlay {
-                width: 220px;
-                height: 220px;
+                width: 206px;
+                height: 206px;
             }
             .focus-overlay .pomo-digits {
-                font-size: 2.9rem;
+                font-size: 2.75rem;
             }
             .focus-overlay-controls {
-                margin-top: 20px;
+                margin-top: 16px;
+            }
+            .focus-music-panel {
+                left: 12px;
+                right: 12px;
+                top: auto;
+                bottom: calc(12px + env(safe-area-inset-bottom));
+                width: calc(100vw - 24px);
+                max-width: none;
+                max-height: 76dvh;
+                transform: translate3d(0, 120vh, 0);
+            }
+            .focus-music-panel.open {
+                transform: translate3d(0, 0, 0);
+            }
+            .focus-music-results {
+                max-height: 220px;
+                -webkit-overflow-scrolling: touch;
             }
 
             .toast-container {
@@ -3206,8 +3449,37 @@
             </button>
         </div>
 
+        <button type="button" id="focusMusicToggleBtn" class="focus-music-pill" aria-expanded="false" aria-controls="focusMusicPanel" onclick="toggleFocusMusicPanel()">
+            <span class="focus-music-dot" aria-hidden="true"></span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12v0M7 8v8M11 4v16M15 7v10M19 10v4"/></svg>
+            <span id="focusMusicBtnLabel" class="focus-music-btn-label">Nhạc nền</span>
+        </button>
+
         <div id="focusPinnedGoal" class="focus-pinned-goal"></div>
     </div>
+
+    <section id="focusMusicPanel" class="focus-music-panel" aria-label="Tìm và phát nhạc nền">
+        <div class="focus-music-header">
+            <span class="focus-music-heading">Nhạc nền YouTube</span>
+            <button type="button" class="drawer-close-btn" style="width:32px; height:32px; font-size:1.1rem;" onclick="closeFocusMusicPanel()" title="Thu gọn (giữ nhạc phát)" aria-label="Thu gọn bảng nhạc nền">×</button>
+        </div>
+
+        <form onsubmit="handleFocusMusicSubmit(event)">
+            <input id="focusMusicInput" type="search" class="finto-input focus-music-input" placeholder="Tìm tên bài hát hoặc dán link YouTube / YT Music..." autocomplete="off" oninput="handleFocusMusicInput()">
+        </form>
+
+        <div id="focusMusicLastWrap" style="display:none;"></div>
+        <div id="focusMusicStatus" class="focus-music-status" style="display:none;"></div>
+        <div id="focusMusicResults" class="focus-music-results"></div>
+
+        <div id="focusMusicPlayerWrap" class="focus-music-player-wrap" style="display:none;">
+            <div class="focus-music-player-bar">
+                <span id="focusMusicNowTitle" class="focus-music-now-title"></span>
+                <button type="button" class="btn-dark-pill btn-sm btn-danger-pill" onclick="stopFocusMusic()">Tắt nhạc</button>
+            </div>
+            <iframe id="focusMusicIframe" class="focus-music-iframe" title="Trình phát nhạc nền YouTube" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+        </div>
+    </section>
 
     <aside class="focus-tasks-panel" aria-label="Danh sách nhiệm vụ tập trung">
         <div class="focus-tasks-title">NHIỆM VỤ</div>
