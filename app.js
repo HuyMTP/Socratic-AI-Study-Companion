@@ -90,7 +90,11 @@ let focusMusicState = {
     lastTrack: null,
     results: [],
     searchTimer: null,
-    searchSeq: 0
+    searchSeq: 0,
+    volume: 50,
+    prevVolume: 50,
+    muted: false,
+    volumeTimers: []
 };
 let selectedDocIndex = -1;
 
@@ -120,6 +124,7 @@ const STORE = {
     theme: 'aistudy.theme',
     focusTasks: 'aistudy.focusTasks',
     focusMusic: 'aistudy.focusMusic',
+    focusMusicVolume: 'aistudy.focusMusicVolume',
     userSettings: 'aistudy.userSettings',
     localOwner: 'aistudy.localOwner'
 };
@@ -238,6 +243,14 @@ function restoreLocalState() {
                 embedUrl
             };
         }
+    }
+
+    const savedVol = storageGet(localStorage, STORE.focusMusicVolume);
+    if (savedVol !== null && savedVol !== undefined && !isNaN(Number(savedVol))) {
+        const clamped = Math.max(0, Math.min(100, Math.round(Number(savedVol))));
+        focusMusicState.volume = clamped;
+        focusMusicState.prevVolume = clamped > 0 ? clamped : 50;
+        focusMusicState.muted = clamped === 0;
     }
 }
 
@@ -615,6 +628,8 @@ window.addEventListener('DOMContentLoaded', () => {
     safeInitStep(() => initMaterialsDropZone());
     safeInitStep(() => initTodayAlertObserver());
     safeInitStep(() => applyDeadlineAlertHighlights());
+    safeInitStep(() => initFocusMusicIframeEvents());
+    safeInitStep(() => updateFocusMusicVolumeUI());
 
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
@@ -1645,13 +1660,17 @@ function exitFocusOverlay() {
 function buildYouTubeEmbedUrl(videoId, listId) {
     const cleanVid = videoId && /^[a-zA-Z0-9_-]{6,20}$/.test(videoId) ? videoId : null;
     const cleanList = listId && /^[a-zA-Z0-9_-]{4,80}$/.test(listId) ? listId : null;
+    const origin = (typeof window !== 'undefined' && window.location && /^https?:\/\//i.test(window.location.origin))
+        ? window.location.origin
+        : '';
+    const originParam = origin ? `&origin=${encodeURIComponent(origin)}` : '';
     if (cleanVid) {
-        let url = `https://www.youtube-nocookie.com/embed/${cleanVid}?autoplay=1&rel=0`;
+        let url = `https://www.youtube.com/embed/${cleanVid}?autoplay=1&enablejsapi=1&rel=0${originParam}`;
         if (cleanList) url += `&list=${encodeURIComponent(cleanList)}`;
         return url;
     }
     if (cleanList) {
-        return `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(cleanList)}&autoplay=1`;
+        return `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(cleanList)}&autoplay=1&enablejsapi=1${originParam}`;
     }
     return '';
 }
@@ -1766,7 +1785,7 @@ function updateFocusMusicUI() {
     if (lastWrap) {
         lastWrap.innerHTML = '';
         const last = focusMusicState.lastTrack;
-        if (!active && last && last.embedUrl) {
+        if (!active && last && (last.id || last.listId || last.embedUrl)) {
             const replayBtn = document.createElement('button');
             replayBtn.type = 'button';
             replayBtn.className = 'focus-music-last';
@@ -1787,6 +1806,109 @@ function updateFocusMusicUI() {
             lastWrap.style.display = 'none';
         }
     }
+    updateFocusMusicVolumeUI();
+}
+
+function clearFocusMusicVolumeTimers() {
+    (focusMusicState.volumeTimers || []).forEach(id => clearTimeout(id));
+    focusMusicState.volumeTimers = [];
+}
+
+function postYouTubeCommand(func, args = []) {
+    const iframe = document.getElementById('focusMusicIframe');
+    if (!iframe || !iframe.contentWindow) return;
+    const src = iframe.getAttribute('src') || '';
+    if (!src || src === 'about:blank') return;
+    try {
+        iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), 'https://www.youtube.com');
+    } catch (e) { /* bỏ qua nếu iframe chưa sẵn sàng */ }
+}
+
+function applyFocusMusicVolumeToPlayer() {
+    if (focusMusicState.muted || focusMusicState.volume <= 0) {
+        postYouTubeCommand('mute', []);
+    } else {
+        postYouTubeCommand('unMute', []);
+        postYouTubeCommand('setVolume', [focusMusicState.volume]);
+    }
+}
+
+function scheduleFocusMusicVolumeApply() {
+    clearFocusMusicVolumeTimers();
+    const iframe = document.getElementById('focusMusicIframe');
+    if (!iframe || !iframe.contentWindow) return;
+    const src = iframe.getAttribute('src') || '';
+    if (!src || src === 'about:blank') return;
+    try {
+        iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening' }), 'https://www.youtube.com');
+    } catch (e) { /* bỏ qua */ }
+    applyFocusMusicVolumeToPlayer();
+    focusMusicState.volumeTimers = [
+        setTimeout(applyFocusMusicVolumeToPlayer, 450),
+        setTimeout(applyFocusMusicVolumeToPlayer, 1200)
+    ];
+}
+
+function initFocusMusicIframeEvents() {
+    const iframe = document.getElementById('focusMusicIframe');
+    if (!iframe || iframe._ytVolLoadBound) return;
+    iframe._ytVolLoadBound = true;
+    iframe.addEventListener('load', () => {
+        const src = iframe.getAttribute('src') || '';
+        if (!src || src === 'about:blank' || !focusMusicState.activeTrack) return;
+        scheduleFocusMusicVolumeApply();
+    });
+}
+
+function updateFocusMusicVolumeUI() {
+    const slider = document.getElementById('focusMusicVolSlider');
+    const pctEl = document.getElementById('focusMusicVolPct');
+    const muteBtn = document.getElementById('focusMusicMuteBtn');
+    const isMuted = Boolean(focusMusicState.muted) || focusMusicState.volume <= 0;
+    const effectiveVol = isMuted ? 0 : focusMusicState.volume;
+
+    if (slider) {
+        slider.value = String(effectiveVol);
+        slider.style.setProperty('--vol-pct', effectiveVol + '%');
+    }
+    if (pctEl) {
+        pctEl.textContent = effectiveVol + '%';
+    }
+    if (muteBtn) {
+        muteBtn.title = isMuted ? 'Bật tiếng' : 'Tắt tiếng';
+        muteBtn.setAttribute('aria-label', isMuted ? 'Bật tiếng nhạc nền' : 'Tắt tiếng nhạc nền');
+        muteBtn.innerHTML = isMuted
+            ? '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>'
+            : '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>';
+    }
+}
+
+function setFocusMusicVolume(val) {
+    const num = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+    focusMusicState.volume = num;
+    if (num > 0) {
+        focusMusicState.prevVolume = num;
+        focusMusicState.muted = false;
+    } else {
+        focusMusicState.muted = true;
+    }
+    storageSet(localStorage, STORE.focusMusicVolume, num);
+    updateFocusMusicVolumeUI();
+    applyFocusMusicVolumeToPlayer();
+}
+
+function toggleFocusMusicMute() {
+    if (focusMusicState.muted || focusMusicState.volume <= 0) {
+        const restored = focusMusicState.prevVolume > 0 ? focusMusicState.prevVolume : 50;
+        focusMusicState.volume = restored;
+        focusMusicState.muted = false;
+        storageSet(localStorage, STORE.focusMusicVolume, restored);
+    } else {
+        focusMusicState.prevVolume = focusMusicState.volume > 0 ? focusMusicState.volume : 50;
+        focusMusicState.muted = true;
+    }
+    updateFocusMusicVolumeUI();
+    applyFocusMusicVolumeToPlayer();
 }
 
 function openFocusMusicSearch() {
@@ -1813,10 +1935,11 @@ function closeFocusMusicPanel() {
 
 function playFocusMusicTrack(track) {
     if (!track) return;
-    const embedUrl = track.embedUrl || buildYouTubeEmbedUrl(track.id, track.listId);
+    const embedUrl = buildYouTubeEmbedUrl(track.id, track.listId) || track.embedUrl;
     if (!embedUrl) return;
 
     clearTimeout(focusMusicState.searchTimer);
+    clearFocusMusicVolumeTimers();
     focusMusicState.searchSeq++;
 
     const normalized = {
@@ -1848,6 +1971,7 @@ function playFocusMusicTrack(track) {
 
 function stopFocusMusic() {
     clearTimeout(focusMusicState.searchTimer);
+    clearFocusMusicVolumeTimers();
     focusMusicState.searchSeq++;
     focusMusicState.activeTrack = null;
     focusMusicState.open = false;

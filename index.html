@@ -1969,7 +1969,7 @@
             opacity: 1;
             pointer-events: auto;
             transform: translate3d(0, 0, 0);
-            width: 240px;
+            width: 260px;
             padding: 0;
             gap: 0;
             overflow: hidden;
@@ -2111,7 +2111,7 @@
         .focus-music-panel.open .focus-music-player-wrap {
             padding-top: 8px;
             border-top: 1px solid var(--border-subtle);
-            gap: 6px;
+            gap: 0;
         }
         .focus-music-player-bar {
             width: 100%;
@@ -2126,6 +2126,7 @@
             box-sizing: border-box;
         }
         .focus-music-panel.open .focus-music-player-bar {
+            width: 260px;
             border-radius: 8px 8px 0 0;
             border: 1px solid var(--border-subtle);
         }
@@ -2169,14 +2170,84 @@
             color: var(--danger);
         }
         .focus-music-iframe {
-            width: 240px;
-            height: 135px;
+            width: 260px;
+            height: 146px;
             border: 0;
             display: block;
             background: #000;
         }
         .focus-music-panel.open .focus-music-iframe {
+            border-radius: 0;
+        }
+        .focus-music-volume-bar {
+            width: 100%;
+            height: 32px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 0 10px 0 8px;
+            background: var(--bg-elevated);
+            border-top: 1px solid var(--border-subtle);
+            box-sizing: border-box;
+        }
+        .focus-music-panel.open .focus-music-volume-bar {
+            width: 260px;
+            border: 1px solid var(--border-subtle);
             border-radius: 0 0 8px 8px;
+        }
+        .focus-music-vol-slider {
+            -webkit-appearance: none;
+            appearance: none;
+            flex: 1;
+            min-width: 0;
+            height: 22px;
+            background: transparent;
+            cursor: pointer;
+            margin: 0;
+            touch-action: pan-y;
+        }
+        .focus-music-vol-slider::-webkit-slider-runnable-track {
+            height: 4px;
+            border-radius: 999px;
+            background: linear-gradient(to right, var(--primary) var(--vol-pct, 50%), var(--track-bg) var(--vol-pct, 50%));
+        }
+        .focus-music-vol-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            background: var(--primary);
+            border: 2px solid var(--bg-surface);
+            box-shadow: var(--shadow-sm);
+            margin-top: -4.5px;
+        }
+        .focus-music-vol-slider::-moz-range-track {
+            height: 4px;
+            border-radius: 999px;
+            background: var(--track-bg);
+        }
+        .focus-music-vol-slider::-moz-range-progress {
+            height: 4px;
+            border-radius: 999px;
+            background: var(--primary);
+        }
+        .focus-music-vol-slider::-moz-range-thumb {
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            background: var(--primary);
+            border: 2px solid var(--bg-surface);
+            box-shadow: var(--shadow-sm);
+        }
+        .focus-music-vol-pct {
+            min-width: 32px;
+            text-align: right;
+            font-size: 0.72rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            font-variant-numeric: tabular-nums;
+            flex-shrink: 0;
         }
 
         @media (max-width: 900px) {
@@ -2732,7 +2803,7 @@
                 transform: translate3d(0, 120vh, 0);
             }
             .focus-music-panel.is-mini {
-                width: 210px;
+                width: 220px;
                 left: auto;
                 right: 12px;
                 padding: 0;
@@ -2745,8 +2816,12 @@
                 transform: translate3d(0, 0, 0);
             }
             .focus-music-iframe {
-                width: 210px;
-                height: 118px;
+                width: 220px;
+                height: 124px;
+            }
+            .focus-music-panel.open .focus-music-player-bar,
+            .focus-music-panel.open .focus-music-volume-bar {
+                width: 220px;
             }
             .focus-music-results {
                 max-height: 220px;
@@ -3563,6 +3638,13 @@
                 </div>
             </div>
             <iframe id="focusMusicIframe" class="focus-music-iframe" title="Trình phát nhạc nền YouTube" allow="autoplay; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+            <div class="focus-music-volume-bar">
+                <button type="button" id="focusMusicMuteBtn" class="focus-music-mini-btn" onclick="toggleFocusMusicMute()" title="Tắt tiếng" aria-label="Tắt hoặc bật tiếng">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+                </button>
+                <input type="range" id="focusMusicVolSlider" class="focus-music-vol-slider" min="0" max="100" value="50" aria-label="Âm lượng nhạc nền" oninput="setFocusMusicVolume(this.value)">
+                <span id="focusMusicVolPct" class="focus-music-vol-pct">50%</span>
+            </div>
         </div>
     </section>
 
