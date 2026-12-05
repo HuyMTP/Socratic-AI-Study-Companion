@@ -151,27 +151,29 @@ function currentStreak(today = ymd()) {
 // ============================================================
 let syncTimer = null, syncWarned = false;
 
-function cloudReady() { return !!(state.session && state.session.access_token); }
+function cloudReady() { return !!(state.session && state.session.access_token && state.session.user_id); }
 function hasProgressContent(p) { return !!(p.history.length || p.review.length || p.xp); }
+
+function cancelSyncTimer() {
+    clearTimeout(syncTimer);
+    syncTimer = null;
+}
 
 function warnSync(msg) {
     if (syncWarned) return;
     syncWarned = true;
-    showToast('⚠️ Chưa đồng bộ được tiến độ lên đám mây: ' + msg);
+    showToast('Chưa đồng bộ được tiến độ lên đám mây: ' + msg, 'warning');
 }
 
 function scheduleSyncUp() {
     if (!cloudReady()) return;
-    clearTimeout(syncTimer);
+    cancelSyncTimer();
     syncTimer = setTimeout(syncUp, SYNC_DELAY_MS);
 }
 
 async function syncUp() {
     if (!cloudReady()) return;
-    if (progress.owner !== state.session.user_id) {
-        progress.owner = state.session.user_id;
-        storageSet(localStorage, PROGRESS_KEY, progress);
-    }
+    if (progress.owner !== state.session.user_id) return;
     try {
         const data = await postJSON('/api/progress/save', { session: state.session, progress: progress });
         if (handleSessionReply(data)) return;
@@ -182,21 +184,29 @@ async function syncUp() {
 }
 
 async function syncDown() {
+    cancelSyncTimer();
     if (!cloudReady()) return;
     const uid = state.session.user_id;
+    const sameOwnerLocal = progress.owner === uid;
+    if (!sameOwnerLocal) {
+        resetProgress(true);
+    }
     try {
         const data = await postJSON('/api/progress/load', { session: state.session });
         if (handleSessionReply(data)) return;
         if (!data.ok) { warnSync(data.error); return; }
-        if (progress.owner && progress.owner !== uid) resetProgress(true);   // bản của tài khoản khác trên máy này
         const cloud = data.progress ? normalizeProgress(data.progress) : null;
-        if (cloud && cloud.updatedAt > progress.updatedAt) {
+        if (cloud && (!sameOwnerLocal || cloud.updatedAt >= progress.updatedAt)) {
             progress = cloud;
             progress.owner = uid;
             storageSet(localStorage, PROGRESS_KEY, progress);
         } else {
             progress.owner = uid;
-            if (hasProgressContent(progress)) await syncUp();
+            if (sameOwnerLocal && hasProgressContent(progress)) {
+                await syncUp();
+            } else {
+                storageSet(localStorage, PROGRESS_KEY, progress);
+            }
         }
         emit('progressChanged');
     } catch (err) {
@@ -206,8 +216,12 @@ async function syncDown() {
 
 // ---------- Đăng ký sự kiện ----------
 onEvent('loggedIn', syncDown);
-onEvent('dataCleared', wipeAll => {
-    if (wipeAll) resetProgress(true);       // xóa tài khoản: xóa luôn tiến độ; đăng xuất thì giữ tiến độ trên máy này
+onEvent('sessionExpired', cancelSyncTimer);
+onEvent('dataCleared', () => {
+    cancelSyncTimer();
+    syncWarned = false;
+    resetProgress(true);
+    emit('progressChanged');
 });
 onEvent('focusDone', () => {
     const gained = awardXp(XP.focus);

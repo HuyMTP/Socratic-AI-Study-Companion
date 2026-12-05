@@ -416,6 +416,11 @@ onEvent('scheduleGenerated', () => {
     renderToday();
 });
 onEvent('focusDone', renderToday);
+onEvent('loggedIn', () => {
+    quiz = newQuizState();
+    if (el('quizSetup')) renderQuizSetup();
+    renderToday();
+});
 onEvent('dataCleared', () => {
     storageRemove(localStorage, SCHEDULE_KEY);   // tiến độ được progress.js xử lý (xóa tài khoản thì xóa, đăng xuất thì giữ)
     quiz = newQuizState();

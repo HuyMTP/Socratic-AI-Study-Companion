@@ -90,6 +90,24 @@
             --font-heading: 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
             --font-body: 'Noto Sans', 'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, sans-serif;
 
+            --focus-overlay-bg: rgba(250, 248, 244, 0.86);
+            --focus-overlay-fg: #1F2937;
+            --focus-overlay-muted: #57534E;
+            --focus-overlay-subtle: #645E58;
+            --focus-overlay-track: #DFD8CB;
+            --focus-overlay-progress: var(--primary);
+            --focus-overlay-phase: var(--primary);
+            --focus-overlay-break: var(--accent-warm);
+            --focus-overlay-break-text: var(--accent-warm-text);
+            --focus-overlay-surface: rgba(31, 41, 55, 0.05);
+            --focus-overlay-surface-hover: rgba(31, 41, 55, 0.11);
+            --focus-overlay-border: rgba(31, 41, 55, 0.16);
+            --focus-overlay-border-hover: rgba(31, 41, 55, 0.34);
+            --focus-overlay-check-border: rgba(31, 41, 55, 0.42);
+            --focus-overlay-primary-bg: var(--primary);
+            --focus-overlay-primary-hover: var(--primary-hover);
+            --focus-overlay-primary-fg: var(--primary-fg);
+
             --sidebar-width: 256px;
             --sidebar-collapsed-width: 72px;
         }
@@ -148,6 +166,24 @@
             --week-study-bg: rgba(129, 140, 248, 0.22);
             --week-study-border: #818CF8;
             --week-study-text: #E0E7FF;
+
+            --focus-overlay-bg: rgba(11, 14, 17, 0.86);
+            --focus-overlay-fg: #F5F3EF;
+            --focus-overlay-muted: rgba(245, 243, 239, 0.58);
+            --focus-overlay-subtle: rgba(245, 243, 239, 0.44);
+            --focus-overlay-track: rgba(255, 255, 255, 0.12);
+            --focus-overlay-progress: #2DD4BF;
+            --focus-overlay-phase: #5EEAD4;
+            --focus-overlay-break: #FBBF24;
+            --focus-overlay-break-text: #FBBF24;
+            --focus-overlay-surface: rgba(255, 255, 255, 0.07);
+            --focus-overlay-surface-hover: rgba(255, 255, 255, 0.14);
+            --focus-overlay-border: rgba(255, 255, 255, 0.18);
+            --focus-overlay-border-hover: rgba(255, 255, 255, 0.34);
+            --focus-overlay-check-border: rgba(245, 243, 239, 0.48);
+            --focus-overlay-primary-bg: #2DD4BF;
+            --focus-overlay-primary-hover: #5EEAD4;
+            --focus-overlay-primary-fg: #0D1F1D;
 
             --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.28);
             --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -1554,12 +1590,13 @@
             display: none;
             align-items: center;
             justify-content: center;
-            background: rgba(11, 14, 17, 0.86);
+            background-color: var(--focus-overlay-bg);
             backdrop-filter: blur(24px);
             -webkit-backdrop-filter: blur(24px);
-            color: #F5F3EF;
+            color: var(--focus-overlay-fg);
             padding: 32px;
             overflow-y: auto;
+            transition: background-color 0.2s ease, color 0.2s ease;
         }
         .focus-overlay.open {
             display: flex;
@@ -1570,23 +1607,23 @@
             to { opacity: 1; }
         }
         .focus-overlay .focus-ring-track {
-            stroke: rgba(255, 255, 255, 0.12);
+            stroke: var(--focus-overlay-track);
         }
         .focus-overlay .focus-ring-progress {
-            stroke: #2DD4BF;
+            stroke: var(--focus-overlay-progress);
         }
         .focus-overlay .focus-ring-progress.is-break {
-            stroke: #FBBF24;
+            stroke: var(--focus-overlay-break);
         }
         .focus-overlay .pomo-digits {
             font-size: 3.9rem;
-            color: #F5F3EF;
+            color: var(--focus-overlay-fg);
         }
         .focus-overlay .pomo-phase-label {
-            color: #5EEAD4;
+            color: var(--focus-overlay-phase);
         }
         .focus-overlay .pomo-phase-label.is-break {
-            color: #FBBF24;
+            color: var(--focus-overlay-break-text);
         }
         .focus-overlay-close {
             position: fixed;
@@ -1595,9 +1632,9 @@
             width: 42px;
             height: 42px;
             border-radius: 50%;
-            border: 1px solid rgba(255, 255, 255, 0.16);
-            background: rgba(255, 255, 255, 0.06);
-            color: #F5F3EF;
+            border: 1px solid var(--focus-overlay-border);
+            background-color: var(--focus-overlay-surface);
+            color: var(--focus-overlay-fg);
             font-size: 1.35rem;
             line-height: 1;
             cursor: pointer;
@@ -1608,8 +1645,8 @@
             transition: background-color 0.15s, border-color 0.15s;
         }
         .focus-overlay-close:hover {
-            background: rgba(255, 255, 255, 0.14);
-            border-color: rgba(255, 255, 255, 0.34);
+            background-color: var(--focus-overlay-surface-hover);
+            border-color: var(--focus-overlay-border-hover);
         }
         .focus-overlay-center {
             display: flex;
@@ -1629,9 +1666,9 @@
             width: 48px;
             height: 48px;
             border-radius: 50%;
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            background: rgba(255, 255, 255, 0.07);
-            color: #F5F3EF;
+            border: 1px solid var(--focus-overlay-border);
+            background-color: var(--focus-overlay-surface);
+            color: var(--focus-overlay-fg);
             cursor: pointer;
             display: inline-flex;
             align-items: center;
@@ -1639,21 +1676,21 @@
             transition: background-color 0.16s, border-color 0.16s, transform 0.12s;
         }
         .focus-circle-btn:hover {
-            background: rgba(255, 255, 255, 0.14);
-            border-color: rgba(255, 255, 255, 0.32);
+            background-color: var(--focus-overlay-surface-hover);
+            border-color: var(--focus-overlay-border-hover);
         }
         .focus-circle-btn.is-primary {
             width: 58px;
             height: 58px;
         }
         .focus-circle-btn.is-primary.is-running {
-            background: #2DD4BF;
-            border-color: #2DD4BF;
-            color: #0D1F1D;
+            background-color: var(--focus-overlay-primary-bg);
+            border-color: var(--focus-overlay-primary-bg);
+            color: var(--focus-overlay-primary-fg);
         }
         .focus-circle-btn.is-primary.is-running:hover {
-            background: #5EEAD4;
-            border-color: #5EEAD4;
+            background-color: var(--focus-overlay-primary-hover);
+            border-color: var(--focus-overlay-primary-hover);
         }
         .focus-pinned-goal {
             margin-top: 24px;
@@ -1662,8 +1699,8 @@
             gap: 10px;
             padding: 8px 16px;
             border-radius: var(--radius-pill);
-            background: rgba(255, 255, 255, 0.07);
-            border: 1px solid rgba(255, 255, 255, 0.14);
+            background-color: var(--focus-overlay-surface);
+            border: 1px solid var(--focus-overlay-border);
             max-width: min(440px, 86vw);
         }
         .focus-pinned-goal.has-pin {
@@ -1672,7 +1709,7 @@
         .focus-pinned-goal-text {
             font-size: 0.9rem;
             font-weight: 500;
-            color: #F5F3EF;
+            color: var(--focus-overlay-fg);
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
@@ -1698,11 +1735,11 @@
             font-weight: 700;
             letter-spacing: 0.12em;
             text-transform: uppercase;
-            color: rgba(245, 243, 239, 0.55);
+            color: var(--focus-overlay-muted);
         }
         .focus-tasks-empty {
             font-size: 0.86rem;
-            color: rgba(245, 243, 239, 0.5);
+            color: var(--focus-overlay-subtle);
             padding: 2px 0;
         }
         .focus-tasks-list {
@@ -1722,15 +1759,15 @@
             transition: background-color 0.15s;
         }
         .focus-task-item:hover {
-            background: rgba(255, 255, 255, 0.05);
+            background-color: var(--focus-overlay-surface);
         }
         .focus-task-check {
             width: 18px;
             height: 18px;
             border-radius: 50%;
-            border: 1.5px solid rgba(245, 243, 239, 0.48);
-            background: transparent;
-            color: #0D1F1D;
+            border: 1.5px solid var(--focus-overlay-check-border);
+            background-color: transparent;
+            color: var(--focus-overlay-primary-fg);
             cursor: pointer;
             display: inline-flex;
             align-items: center;
@@ -1739,23 +1776,23 @@
             transition: all 0.15s;
         }
         .focus-task-check:hover {
-            border-color: #2DD4BF;
+            border-color: var(--focus-overlay-primary-bg);
         }
         .focus-task-check.done {
-            background: #2DD4BF;
-            border-color: #2DD4BF;
+            background-color: var(--focus-overlay-primary-bg);
+            border-color: var(--focus-overlay-primary-bg);
         }
         .focus-task-text {
             flex: 1;
             min-width: 0;
             font-size: 0.88rem;
-            color: rgba(245, 243, 239, 0.92);
+            color: var(--focus-overlay-fg);
             line-height: 1.4;
             word-break: break-word;
         }
         .focus-task-text.done {
             text-decoration: line-through;
-            color: rgba(245, 243, 239, 0.42);
+            color: var(--focus-overlay-subtle);
         }
         .focus-task-actions {
             display: flex;
@@ -1777,8 +1814,8 @@
             height: 26px;
             border-radius: 6px;
             border: none;
-            background: transparent;
-            color: rgba(245, 243, 239, 0.65);
+            background-color: transparent;
+            color: var(--focus-overlay-muted);
             cursor: pointer;
             display: inline-flex;
             align-items: center;
@@ -1788,36 +1825,36 @@
             transition: background-color 0.15s, color 0.15s;
         }
         .focus-task-icon-btn:hover {
-            background: rgba(255, 255, 255, 0.1);
-            color: #F5F3EF;
+            background-color: var(--focus-overlay-surface-hover);
+            color: var(--focus-overlay-fg);
         }
         .focus-task-item.is-pinned .focus-task-pin {
-            color: #2DD4BF;
+            color: var(--focus-overlay-primary-bg);
         }
         .focus-task-input {
             width: 100%;
-            background: transparent;
+            background-color: transparent;
             border: none;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.22);
-            color: #F5F3EF;
+            border-bottom: 1px solid var(--focus-overlay-border);
+            color: var(--focus-overlay-fg);
             padding: 8px 2px;
             font-size: 0.88rem;
             font-family: inherit;
             outline: none;
-            caret-color: #2DD4BF;
+            caret-color: var(--focus-overlay-primary-bg);
         }
         .focus-task-input::placeholder {
-            color: rgba(245, 243, 239, 0.44);
+            color: var(--focus-overlay-subtle);
         }
         .focus-task-input:focus {
-            border-bottom-color: #2DD4BF;
+            border-bottom-color: var(--focus-overlay-primary-bg);
         }
         .focus-tasks-done-bar {
             display: none;
             align-items: center;
             justify-content: space-between;
             font-size: 0.78rem;
-            color: rgba(245, 243, 239, 0.58);
+            color: var(--focus-overlay-muted);
             padding-top: 2px;
         }
         .focus-tasks-done-bar.visible {
@@ -1826,14 +1863,14 @@
         .focus-clear-done-btn {
             background: none;
             border: none;
-            color: rgba(245, 243, 239, 0.78);
+            color: var(--focus-overlay-fg);
             font-size: 0.78rem;
             font-weight: 600;
             cursor: pointer;
             padding: 2px 4px;
         }
         .focus-clear-done-btn:hover {
-            color: #2DD4BF;
+            color: var(--focus-overlay-primary-bg);
             text-decoration: underline;
         }
 
@@ -2035,12 +2072,30 @@
             flex-shrink: 0;
             background: var(--text-muted);
         }
-        .toast.toast-success { border-color: var(--primary); }
+        .toast.toast-success { border-color: var(--primary); border-left: 4px solid var(--primary); }
         .toast.toast-success .toast-dot { background: var(--primary); }
-        .toast.toast-warning { border-color: var(--warning); }
+        .toast.toast-warning { border-color: var(--warning); border-left: 4px solid var(--warning); }
         .toast.toast-warning .toast-dot { background: var(--warning); }
-        .toast.toast-error { border-color: var(--danger); }
+        .toast.toast-error { border-color: var(--danger); border-left: 4px solid var(--danger); }
         .toast.toast-error .toast-dot { background: var(--danger); }
+
+        .verified-modal-box {
+            max-width: 420px;
+            text-align: center;
+            padding: 34px 28px 28px;
+        }
+        .verified-badge {
+            width: 60px;
+            height: 60px;
+            margin: 0 auto 18px;
+            border-radius: 50%;
+            background: var(--success-soft);
+            border: 1.5px solid var(--success);
+            color: var(--success);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
 
         .toast-close {
             width: 28px;
@@ -2717,15 +2772,17 @@
                 <button type="button" id="tabBtnReg" class="auth-tab" onclick="switchAuthTab('reg')">Tạo tài khoản</button>
             </div>
 
-            <label for="authEmail" class="field-label">Email</label>
-            <input id="authEmail" type="email" class="finto-input" placeholder="tenban@example.com" autocomplete="email">
+            <form id="authForm" autocomplete="off" onsubmit="event.preventDefault(); submitAuth();">
+                <label for="authEmail" class="field-label">Email</label>
+                <input id="authEmail" type="email" class="finto-input" placeholder="tenban@example.com" autocomplete="off">
 
-            <label for="authPass" class="field-label">Mật khẩu</label>
-            <input id="authPass" type="password" class="finto-input" placeholder="Tối thiểu 8 ký tự" autocomplete="current-password">
+                <label for="authPass" class="field-label">Mật khẩu</label>
+                <input id="authPass" type="password" class="finto-input" placeholder="Tối thiểu 8 ký tự" autocomplete="off">
 
-            <button type="button" id="authSubmitBtn" class="btn-white-pill" style="width:100%; margin-top:22px;" onclick="submitAuth()">
-                Đăng nhập →
-            </button>
+                <button type="submit" id="authSubmitBtn" class="btn-white-pill" style="width:100%; margin-top:22px;">
+                    Đăng nhập →
+                </button>
+            </form>
         </div>
 
         <div id="authLoggedInView" style="display:none;">
@@ -2735,6 +2792,24 @@
             <button type="button" class="btn-white-pill" style="width:100%; margin-top:14px;" onclick="logoutUser()">Đăng xuất</button>
             <button type="button" class="btn-dark-pill btn-danger-pill" style="width:100%; margin-top:10px;" onclick="deleteAccount()">Xóa tài khoản và dữ liệu</button>
         </div>
+    </div>
+</div>
+
+<!-- ==================== MODAL XÁC NHẬN KÍCH HOẠT EMAIL ==================== -->
+<div id="emailVerifiedModal" class="modal-backdrop" onclick="if(event.target===this) closeEmailVerifiedModal()">
+    <div class="modal-box verified-modal-box" role="dialog" aria-modal="true" aria-labelledby="emailVerifiedTitle">
+        <div class="verified-badge" aria-hidden="true">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"/>
+            </svg>
+        </div>
+        <h2 id="emailVerifiedTitle" style="font-size:1.38rem; font-weight:800; margin-bottom:10px;">Kích hoạt email thành công!</h2>
+        <p class="card-caption" style="font-size:0.94rem; line-height:1.55; margin-bottom:22px;">
+            Tài khoản của bạn đã được xác thực và sẵn sàng đồng bộ dữ liệu học tập.
+        </p>
+        <button type="button" id="emailVerifiedStartBtn" class="btn-white-pill" style="width:100%;" onclick="closeEmailVerifiedModal()">
+            Bắt đầu sử dụng
+        </button>
     </div>
 </div>
 

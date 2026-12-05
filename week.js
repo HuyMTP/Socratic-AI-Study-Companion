@@ -131,3 +131,5 @@ function renderWeek() {
 }
 
 onEvent('pageShown', pageId => { if (pageId === 'week') renderWeek(); });
+onEvent('dataChanged', renderWeek);
+onEvent('dataCleared', renderWeek);

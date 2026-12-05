@@ -99,7 +99,8 @@ const STORE = {
     session: 'aistudy.session',
     schedulerPrefs: 'aistudy.schedulerPrefs',
     theme: 'aistudy.theme',
-    focusTasks: 'aistudy.focusTasks'
+    focusTasks: 'aistudy.focusTasks',
+    localOwner: 'aistudy.localOwner'
 };
 
 function storageGet(store, key) {
@@ -113,6 +114,10 @@ function storageRemove(store, key) {
 }
 
 let saveTimer = null, quotaWarned = false;
+function cancelPendingLocalSave() {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+}
 function saveLocalSoon() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveLocalNow, 400);
@@ -120,6 +125,7 @@ function saveLocalSoon() {
 function saveLocalNow() {
     storageSet(localStorage, STORE.tables, { timetable: collectTable('ttBody'), deadlines: collectTable('dlBody') });
     storageSet(localStorage, STORE.chat, state.messages.slice(-40));
+    storageSet(localStorage, STORE.localOwner, state.session && state.session.user_id ? state.session.user_id : null);
     if (!storageSet(localStorage, STORE.docs, state.uploadedDocs) && !quotaWarned) {
         quotaWarned = true;
         showToast('⚠️ Tài liệu quá lớn để nhớ trong trình duyệt, sau khi tải lại trang bạn cần nạp lại tài liệu.');
@@ -274,7 +280,7 @@ function showToast(msg, type) {
 
     el.append(body, closeBtn);
     box.appendChild(el);
-    timerId = setTimeout(dismiss, 3500);
+    timerId = setTimeout(dismiss, 4500);
 }
 
 async function postJSON(url, payload) {
@@ -325,13 +331,15 @@ window.addEventListener('DOMContentLoaded', () => {
     renderFocusTasks();
     initMaterialsDropZone();
 
-    document.getElementById('authPass').addEventListener('keydown', e => {
-        if (e.key === 'Enter') submitAuth();
-    });
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
             if (focusOverlayOpen) {
                 exitFocusOverlay();
+                return;
+            }
+            const verifiedModal = document.getElementById('emailVerifiedModal');
+            if (verifiedModal && verifiedModal.classList.contains('open')) {
+                closeEmailVerifiedModal();
                 return;
             }
             const topicModal = document.getElementById('topicModal');
@@ -351,6 +359,15 @@ window.addEventListener('DOMContentLoaded', () => {
 
     const slug = window.location.pathname.replace(/^\/+/, '') || 'dashboard';
     navigateTo(PAGE_META[slug] ? slug : 'dashboard', false);
+
+    if (state.session && state.session.user_id) {
+        const localOwner = storageGet(localStorage, STORE.localOwner);
+        if (localOwner !== state.session.user_id) {
+            resetWorkspaceForAccountSwitch();
+            loadFromSupabase({ silent: true });
+        }
+    }
+    handleAuthCallbackFromUrl();
 });
 
 window.addEventListener('popstate', () => {
@@ -1501,7 +1518,17 @@ function applySessionUI() {
     btn.append(left, right);
 }
 
+let authBusy = false;
+
+function clearAuthInputs() {
+    const emailEl = document.getElementById('authEmail');
+    const passEl = document.getElementById('authPass');
+    if (emailEl) emailEl.value = '';
+    if (passEl) passEl.value = '';
+}
+
 function openAuthModal() {
+    clearAuthInputs();
     document.getElementById('authLoggedOutView').style.display = state.session ? 'none' : 'block';
     document.getElementById('authLoggedInView').style.display = state.session ? 'block' : 'none';
     if (state.session) {
@@ -1511,6 +1538,7 @@ function openAuthModal() {
 }
 
 function closeAuthModal() {
+    clearAuthInputs();
     document.getElementById('authModal').classList.remove('open');
 }
 
@@ -1519,6 +1547,7 @@ function switchAuthTab(mode) {
     document.getElementById('tabBtnLogin').classList.toggle('active', mode === 'login');
     document.getElementById('tabBtnReg').classList.toggle('active', mode === 'reg');
     document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Đăng nhập →' : 'Tạo tài khoản →';
+    clearAuthInputs();
 }
 
 function setSession(session) {
@@ -1528,11 +1557,112 @@ function setSession(session) {
     applySessionUI();
 }
 
+function resetWorkspaceForAccountSwitch() {
+    cancelPendingLocalSave();
+    state.messages = [];
+    state.uploadedDocs = [];
+    selectedDocIndex = -1;
+    state.scheduleResult = [];
+    focusTasksState = { items: [], pinnedId: null };
+    storageRemove(localStorage, STORE.tables);
+    storageRemove(localStorage, STORE.chat);
+    storageRemove(localStorage, STORE.docs);
+    storageRemove(localStorage, STORE.focusTasks);
+    storageRemove(localStorage, STORE.localOwner);
+    storageRemove(localStorage, 'aistudy.schedule');
+    storageRemove(localStorage, 'aistudy.progress');
+    renderTable('ttBody', [], 5);
+    renderTable('dlBody', [], 4);
+    renderChatFromState();
+    resetScheduleView();
+    updateDocsState();
+    renderFocusTasks();
+    cancelPendingLocalSave();
+}
+
+function openEmailVerifiedModal() {
+    const modal = document.getElementById('emailVerifiedModal');
+    if (!modal) return;
+    modal.classList.add('open');
+    const btn = document.getElementById('emailVerifiedStartBtn');
+    if (btn) setTimeout(() => btn.focus(), 40);
+}
+
+function closeEmailVerifiedModal() {
+    const modal = document.getElementById('emailVerifiedModal');
+    if (modal) modal.classList.remove('open');
+}
+
+function translateCallbackError(errCode, errDesc) {
+    const raw = `${errCode || ''} ${errDesc || ''}`.toLowerCase();
+    if (raw.includes('expired') || raw.includes('otp_expired') || raw.includes('access_denied')) {
+        return 'Liên kết xác nhận email đã hết hạn hoặc đã được sử dụng. Vui lòng đăng ký lại hoặc yêu cầu gửi lại email.';
+    }
+    if (errDesc) return 'Không thể xác thực email: ' + errDesc;
+    return 'Liên kết xác nhận email không hợp lệ.';
+}
+
+async function handleAuthCallbackFromUrl() {
+    const rawHash = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
+    const hashParams = new URLSearchParams(rawHash);
+    const searchParams = new URLSearchParams(window.location.search || '');
+
+    const accessToken = hashParams.get('access_token') || searchParams.get('access_token') || '';
+    const refreshToken = hashParams.get('refresh_token') || searchParams.get('refresh_token') || '';
+    const type = (hashParams.get('type') || searchParams.get('type') || '').toLowerCase();
+    const code = searchParams.get('code') || '';
+    const tokenHash = searchParams.get('token_hash') || hashParams.get('token_hash') || '';
+    const errCode = hashParams.get('error') || searchParams.get('error') || '';
+    const errDesc = hashParams.get('error_description') || searchParams.get('error_description') || '';
+
+    const hasAuthParams = Boolean(accessToken || code || tokenHash || errCode || type === 'signup' || type === 'email');
+    if (!hasAuthParams) return;
+
+    const cleanPath = window.location.pathname || '/';
+    window.history.replaceState(null, '', cleanPath);
+
+    if (errCode) {
+        showToast(translateCallbackError(errCode, errDesc), 'error');
+        return;
+    }
+
+    const isEmailConfirm = Boolean(
+        (accessToken && (type === 'signup' || type === 'email' || !type)) ||
+        code ||
+        (tokenHash && (type === 'signup' || type === 'email')) ||
+        type === 'signup'
+    );
+    if (!isEmailConfirm) return;
+
+    openEmailVerifiedModal();
+
+    if (accessToken) {
+        try {
+            const data = await postJSON('/api/auth/session', {
+                session: { access_token: accessToken, refresh_token: refreshToken }
+            });
+            if (data.ok && data.session) {
+                resetWorkspaceForAccountSwitch();
+                setSession(data.session);
+                renderTable('ttBody', Array.isArray(data.timetable) ? data.timetable : [], 5);
+                renderTable('dlBody', Array.isArray(data.deadlines) ? data.deadlines : [], 4);
+                saveLocalNow();
+                refreshDashboardAndAnalytics();
+                emit('loggedIn');
+            }
+        } catch (err) {
+            /* Giữ modal xác nhận hiển thị để người dùng bấm Bắt đầu sử dụng */
+        }
+    }
+}
+
 function handleSessionReply(data) {
     if (data.session) setSession(data.session);
     if (data.expired) {
+        cancelPendingLocalSave();
         setSession(null);
-        showToast('⚠️ Phiên đăng nhập đã hết hạn, hãy đăng nhập lại.');
+        emit('sessionExpired');
+        showToast('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.', 'error');
         openAuthModal();
         return true;
     }
@@ -1540,48 +1670,96 @@ function handleSessionReply(data) {
 }
 
 async function submitAuth() {
+    if (authBusy) return;
     const email = document.getElementById('authEmail').value.trim();
     const password = document.getElementById('authPass').value;
     if (!email || !password) {
-        showToast('⚠️ Vui lòng nhập đầy đủ Email và Mật khẩu.');
+        showToast('Vui lòng nhập đầy đủ Email và Mật khẩu.', 'error');
         return;
     }
-    const endpoint = state.authMode === 'login' ? '/api/auth/login' : '/api/auth/signup';
+    const isLogin = state.authMode === 'login';
+    const endpoint = isLogin ? '/api/auth/login' : '/api/auth/signup';
+    const payload = isLogin
+        ? { email, password }
+        : { email, password, email_redirect_to: window.location.origin };
+
+    const submitBtn = document.getElementById('authSubmitBtn');
+    const prevLabel = submitBtn ? submitBtn.textContent : '';
+    authBusy = true;
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = isLogin ? 'Đang đăng nhập...' : 'Đang tạo tài khoản...';
+    }
+
     let data;
     try {
-        data = await postJSON(endpoint, { email, password });
+        data = await postJSON(endpoint, payload);
     } catch (err) {
-        showToast('⚠️ Lỗi kết nối máy chủ: ' + err.message);
+        showToast('Lỗi kết nối máy chủ: ' + err.message, 'error');
+        return;
+    } finally {
+        authBusy = false;
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = prevLabel || (state.authMode === 'login' ? 'Đăng nhập →' : 'Tạo tài khoản →');
+        }
+    }
+
+    if (!data.ok) {
+        showToast(data.message || 'Xác thực không thành công.', 'error');
         return;
     }
-    showToast((data.ok ? '✅ ' : '⚠️ ') + data.message);
 
-    if (data.ok && state.authMode === 'login') {
-        setSession(data.session);
-        emit('loggedIn');
-        document.getElementById('authPass').value = '';
-        if (data.timetable && data.timetable.length) renderTable('ttBody', data.timetable, 5);
-        if (data.deadlines && data.deadlines.length) renderTable('dlBody', data.deadlines, 4);
-        refreshDashboardAndAnalytics();
+    if (!isLogin) {
+        showToast(
+            data.message || 'Đăng ký thành công! Vui lòng kiểm tra hộp thư email và bấm vào liên kết xác nhận để kích hoạt tài khoản.',
+            'success'
+        );
         closeAuthModal();
+        return;
+    }
+
+    resetWorkspaceForAccountSwitch();
+    setSession(data.session);
+    const nextTimetable = Array.isArray(data.timetable) ? data.timetable : [];
+    const nextDeadlines = Array.isArray(data.deadlines) ? data.deadlines : [];
+    renderTable('ttBody', nextTimetable, 5);
+    renderTable('dlBody', nextDeadlines, 4);
+    saveLocalNow();
+    refreshDashboardAndAnalytics();
+    emit('loggedIn');
+    closeAuthModal();
+    showToast('Đăng nhập thành công!', 'success');
+    if (data.load_ok === false) {
+        showToast('Chưa tải được dữ liệu cũ từ đám mây, hãy bấm Tải dữ liệu để thử lại.', 'warning');
     }
 }
 
 function clearPersonalData(message, wipeAll = false) {
+    cancelPendingLocalSave();
     setSession(null);
     state.messages = [];
     state.uploadedDocs = [];
+    selectedDocIndex = -1;
+    state.scheduleResult = [];
+    focusTasksState = { items: [], pinnedId: null };
     storageRemove(localStorage, STORE.tables);
     storageRemove(localStorage, STORE.chat);
     storageRemove(localStorage, STORE.docs);
+    storageRemove(localStorage, STORE.focusTasks);
+    storageRemove(localStorage, STORE.localOwner);
+    storageRemove(localStorage, 'aistudy.schedule');
+    storageRemove(localStorage, 'aistudy.progress');
     renderTable('ttBody', DEFAULT_TIMETABLE, 5);
     renderTable('dlBody', DEFAULT_DEADLINES, 4);
     renderChatFromState();
     resetScheduleView();
     updateDocsState();
+    renderFocusTasks();
     closeAuthModal();
     emit('dataCleared', wipeAll);
-    showToast(message);
+    refreshDashboardAndAnalytics();
+    showToast(message, 'success');
 }
 
 function logoutUser() {
@@ -1590,7 +1768,7 @@ function logoutUser() {
 
 async function deleteAccount() {
     if (!state.session) {
-        showToast('⚠️ Bạn chưa đăng nhập.');
+        showToast('Bạn chưa đăng nhập.', 'error');
         return;
     }
     const typed = window.prompt(
@@ -1599,22 +1777,22 @@ async function deleteAccount() {
     );
     if (typed === null) return;
     if (typed.trim().toLowerCase() !== String(state.session.email).toLowerCase()) {
-        showToast('⚠️ Email xác nhận không khớp, đã hủy.');
+        showToast('Email xác nhận không khớp, đã hủy.', 'warning');
         return;
     }
     try {
         const data = await postJSON('/api/auth/delete', { session: state.session });
         if (handleSessionReply(data)) return;
-        if (data.ok) clearPersonalData('✅ Đã xóa tài khoản và toàn bộ dữ liệu của bạn.', true);
-        else showToast('⚠️ Không xóa được: ' + data.error);
+        if (data.ok) clearPersonalData('Đã xóa tài khoản và toàn bộ dữ liệu của bạn.', true);
+        else showToast('Không xóa được: ' + data.error, 'error');
     } catch (err) {
-        showToast('⚠️ Lỗi kết nối máy chủ: ' + err.message);
+        showToast('Lỗi kết nối máy chủ: ' + err.message, 'error');
     }
 }
 
 async function saveToSupabase() {
     if (!state.session) {
-        showToast('⚠️ Vui lòng đăng nhập tài khoản trước khi lưu.');
+        showToast('Vui lòng đăng nhập tài khoản trước khi lưu.', 'warning');
         openAuthModal();
         return;
     }
@@ -1625,31 +1803,41 @@ async function saveToSupabase() {
             deadlines: collectTable('dlBody')
         });
         if (handleSessionReply(data)) return;
-        if (data.ok) showToast('✅ Đã lưu dữ liệu an toàn lên tài khoản!');
-        else showToast('⚠️ Lỗi khi lưu: ' + data.error);
+        if (data.ok) {
+            saveLocalNow();
+            showToast('Đã lưu dữ liệu an toàn lên tài khoản!', 'success');
+        } else {
+            showToast('Lỗi khi lưu: ' + data.error, 'error');
+        }
     } catch (err) {
-        showToast('⚠️ Lỗi kết nối máy chủ: ' + err.message);
+        showToast('Lỗi kết nối máy chủ: ' + err.message, 'error');
     }
 }
 
-async function loadFromSupabase() {
+async function loadFromSupabase(opts = {}) {
+    const silent = Boolean(opts && opts.silent);
     if (!state.session) {
-        showToast('⚠️ Vui lòng đăng nhập tài khoản trước.');
-        openAuthModal();
+        if (!silent) {
+            showToast('Vui lòng đăng nhập tài khoản trước.', 'warning');
+            openAuthModal();
+        }
         return;
     }
     try {
         const data = await postJSON('/api/db/load', { session: state.session });
         if (handleSessionReply(data)) return;
         if (data.ok) {
-            if (data.timetable && data.timetable.length) renderTable('ttBody', data.timetable, 5);
-            if (data.deadlines && data.deadlines.length) renderTable('dlBody', data.deadlines, 4);
+            const nextTimetable = Array.isArray(data.timetable) ? data.timetable : [];
+            const nextDeadlines = Array.isArray(data.deadlines) ? data.deadlines : [];
+            renderTable('ttBody', nextTimetable, 5);
+            renderTable('dlBody', nextDeadlines, 4);
+            saveLocalNow();
             refreshDashboardAndAnalytics();
-            showToast('✅ Đã tải lại dữ liệu thành công!');
-        } else {
-            showToast('⚠️ Lỗi khi tải: ' + data.error);
+            if (!silent) showToast('Đã tải lại dữ liệu thành công!', 'success');
+        } else if (!silent) {
+            showToast('Lỗi khi tải: ' + data.error, 'error');
         }
     } catch (err) {
-        showToast('⚠️ Lỗi kết nối máy chủ: ' + err.message);
+        if (!silent) showToast('Lỗi kết nối máy chủ: ' + err.message, 'error');
     }
 }

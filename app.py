@@ -522,18 +522,28 @@ def _msg_from(resp):
         return resp.text[:200]
 
 def _auth_error(resp):
+    code = ""
+    try:
+        d = resp.json()
+        code = str(d.get("error_code") or d.get("code") or "").lower()
+    except Exception:
+        d = None
     msg = _msg_from(resp)
-    low = msg.lower()
-    if resp.status_code == 429 or "rate limit" in low:
-        return "Gửi quá nhiều yêu cầu, hãy thử lại sau ít phút."
-    if "invalid login" in low:
+    low = f"{msg} {code}".lower()
+    if resp.status_code == 429 or "rate limit" in low or "over_email_send_rate_limit" in low:
+        return "Gửi quá nhiều yêu cầu, vui lòng thử lại sau ít phút."
+    if "invalid login" in low or "invalid_credentials" in low:
         return "Email hoặc mật khẩu không đúng."
-    if "not confirmed" in low:
-        return "Bạn cần bấm liên kết xác nhận trong email trước khi đăng nhập."
-    if "already" in low and "registered" in low:
-        return "Email này đã được đăng ký."
-    if "password" in low and ("short" in low or "least" in low or "weak" in low):
-        return "Mật khẩu chưa đạt yêu cầu (quá ngắn hoặc quá yếu)."
+    if "not confirmed" in low or "email_not_confirmed" in low:
+        return "Tài khoản chưa xác nhận email. Vui lòng kiểm tra hộp thư và bấm vào liên kết kích hoạt."
+    if ("already" in low and ("registered" in low or "exists" in low)) or "user_already_exists" in low:
+        return "Email này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập."
+    if "weak_password" in low or ("password" in low and ("short" in low or "least" in low or "weak" in low or "length" in low)):
+        return "Mật khẩu cần tối thiểu 8 ký tự và đủ độ mạnh."
+    if "invalid_email" in low or "unable to validate email" in low or ("email" in low and "invalid" in low):
+        return "Địa chỉ email không hợp lệ."
+    if "signup" in low and "disabled" in low:
+        return "Hệ thống hiện tạm tắt chức năng đăng ký mới."
     return f"Lỗi {resp.status_code}: {msg}"
 
 def _data_error(resp):
@@ -556,20 +566,27 @@ def _check_credentials(email, password):
         return f"Mật khẩu cần ít nhất {MIN_PASSWORD} ký tự."
     return ""
 
-def sb_sign_up(email, password):
+def sb_sign_up(email, password, redirect_to=""):
     err = _check_credentials(email, password)
     if err:
         return False, err
+    clean_redirect = (redirect_to or "").strip()
+    safe_redirect = (clean_redirect.startswith("http://") or clean_redirect.startswith("https://")) and len(clean_redirect) <= 300
+    params = {"redirect_to": clean_redirect} if safe_redirect else None
     try:
-        r = requests.post(f"{_url()}/auth/v1/signup", headers=_headers(),
+        r = requests.post(f"{_url()}/auth/v1/signup", headers=_headers(), params=params,
                           json={"email": email.strip(), "password": password}, timeout=30)
     except requests.RequestException as e:
         return False, f"Không kết nối được tới Supabase: {e}"
     if r.status_code not in (200, 201):
         return False, _auth_error(r)
-    if r.json().get("access_token"):
-        return True, "Đăng ký thành công! Hãy chuyển sang Đăng nhập."
-    return True, "Đăng ký thành công! Hãy kiểm tra email để xác nhận, rồi chuyển sang Đăng nhập."
+    try:
+        d = r.json()
+    except Exception:
+        d = {}
+    if isinstance(d.get("identities"), list) and len(d["identities"]) == 0 and not d.get("access_token"):
+        return False, "Email này đã được đăng ký. Vui lòng chuyển sang tab Đăng nhập."
+    return True, "Đăng ký thành công! Vui lòng kiểm tra hộp thư email và bấm vào liên kết xác nhận để kích hoạt tài khoản."
 
 def sb_sign_in(email, password):
     err = _check_credentials(email, password)
@@ -618,16 +635,47 @@ def _supabase_request(session, method, path, **kwargs):
         session = refreshed
     return resp, refreshed
 
+def sb_verify_user(session):
+    """Xác thực access_token qua Supabase /auth/v1/user để lấy user_id chính xác, không tin user_id do client gửi.
+    Trả về (uid, error, verified_session, session_to_sync)."""
+    if not _configured():
+        return None, "Chưa cấu hình Supabase (SUPABASE_URL và SUPABASE_KEY).", None, None
+    try:
+        r, refreshed = _supabase_request(session, "GET", "/auth/v1/user")
+    except requests.RequestException as e:
+        return None, f"Không kết nối được tới Supabase: {e}", None, None
+    if r.status_code == 401:
+        return None, SESSION_EXPIRED, None, None
+    if r.status_code != 200:
+        return None, _data_error(r), None, refreshed
+    try:
+        u = r.json()
+    except Exception:
+        return None, SESSION_EXPIRED, None, None
+    uid = str(u.get("id") or "").strip()
+    email = str(u.get("email") or "").strip()
+    if not uid or uid.lower() in {"guest", "default", "anonymous", "anon"}:
+        return None, SESSION_EXPIRED, None, None
+    verified = dict(refreshed or session)
+    verified["user_id"] = uid
+    if email:
+        verified["email"] = email
+    changed = refreshed is not None or session.get("user_id") != uid or (email and session.get("email") != email)
+    return uid, "", verified, (verified if changed else None)
+
 def sb_load(session):
-    """Trả về (hàng_tkb, hàng_việc, lỗi, phiên_mới_nếu_vừa_gia_hạn)."""
-    new_session = None
+    """Trả về (hàng_tkb, hàng_việc, lỗi, phiên_mới_nếu_vừa_cập_nhật)."""
+    uid, err, active_sess, new_session = sb_verify_user(session)
+    if err:
+        return None, None, err, None
+    session = active_sess
     try:
         results = []
         for table, keys in (("timetable_entries", TT_KEYS), ("tasks", TASK_KEYS)):
             r, refreshed = _supabase_request(session, "GET", f"/rest/v1/{table}",
-                                             params={"select": ",".join(keys), "order": "sort_order.asc"})
+                                             params={"select": ",".join(keys), "user_id": f"eq.{uid}", "order": "sort_order.asc"})
             if refreshed:
-                session = new_session = refreshed
+                session = new_session = dict(refreshed, user_id=uid, email=session.get("email", refreshed.get("email", "")))
             if r.status_code != 200:
                 return None, None, _data_error(r), new_session
             results.append([[_s(row.get(k)) for k in keys] for row in r.json()])
@@ -636,24 +684,32 @@ def sb_load(session):
         return None, None, f"Không kết nối được tới Supabase: {e}", new_session
 
 def sb_save(session, tt_rows, task_rows):
-    """Lưu toàn bộ trong một giao dịch. Trả về (lỗi, phiên_mới). Lỗi rỗng nghĩa là thành công."""
+    """Lưu toàn bộ trong một giao dịch theo user_id đã xác thực. Trả về (lỗi, phiên_mới)."""
     if len(tt_rows) > MAX_TT_ROWS or len(task_rows) > MAX_TASKS:
         return f"Vượt giới hạn: tối đa {MAX_TT_ROWS} dòng thời khóa biểu và {MAX_TASKS} việc cần làm.", None
+    uid, err, active_sess, new_session = sb_verify_user(session)
+    if err:
+        return err, None
     payload = {"p_tt": [dict(zip(TT_KEYS, row)) for row in tt_rows],
                "p_tasks": [dict(zip(TASK_KEYS, row)) for row in task_rows]}
     try:
-        r, refreshed = _supabase_request(session, "POST", "/rest/v1/rpc/save_my_data", json=payload)
+        r, refreshed = _supabase_request(active_sess, "POST", "/rest/v1/rpc/save_my_data", json=payload)
     except requests.RequestException as e:
-        return f"Không kết nối được tới Supabase: {e}", None
-    return ("" if r.status_code in (200, 204) else _data_error(r)), refreshed
+        return f"Không kết nối được tới Supabase: {e}", new_session
+    out_sess = dict(refreshed, user_id=uid, email=active_sess.get("email", refreshed.get("email", ""))) if refreshed else new_session
+    return ("" if r.status_code in (200, 204) else _data_error(r)), out_sess
 
 def sb_delete_account(session):
-    """Xóa tài khoản và toàn bộ dữ liệu. Trả về (lỗi, phiên_mới)."""
+    """Xóa tài khoản và toàn bộ dữ liệu của user_id đã xác thực. Trả về (lỗi, phiên_mới)."""
+    uid, err, active_sess, new_session = sb_verify_user(session)
+    if err:
+        return err, None
     try:
-        r, refreshed = _supabase_request(session, "POST", "/rest/v1/rpc/delete_my_account", json={})
+        r, refreshed = _supabase_request(active_sess, "POST", "/rest/v1/rpc/delete_my_account", json={})
     except requests.RequestException as e:
-        return f"Không kết nối được tới Supabase: {e}", None
-    return ("" if r.status_code in (200, 204) else _data_error(r)), refreshed
+        return f"Không kết nối được tới Supabase: {e}", new_session
+    out_sess = dict(refreshed, user_id=uid, email=active_sess.get("email", refreshed.get("email", ""))) if refreshed else new_session
+    return ("" if r.status_code in (200, 204) else _data_error(r)), out_sess
 
 
 # ============================================================
@@ -713,27 +769,48 @@ def sanitize_progress(data):
     return out
 
 def sb_load_progress(session):
-    """Trả về (tiến độ hoặc None, lỗi, phiên_mới)."""
+    """Trả về (tiến độ hoặc None, lỗi, phiên_mới) được cô lập nghiêm ngặt theo user_id."""
+    uid, err, active_sess, new_session = sb_verify_user(session)
+    if err:
+        return None, err, None
     try:
-        r, refreshed = _supabase_request(session, "GET", "/rest/v1/learning_progress", params={"select": "data"})
+        r, refreshed = _supabase_request(
+            active_sess,
+            "GET",
+            "/rest/v1/learning_progress",
+            params={"select": "user_id,data", "user_id": f"eq.{uid}", "limit": "1"},
+        )
     except requests.RequestException as e:
-        return None, f"Không kết nối được tới Supabase: {e}", None
+        return None, f"Không kết nối được tới Supabase: {e}", new_session
+    out_sess = dict(refreshed, user_id=uid, email=active_sess.get("email", refreshed.get("email", ""))) if refreshed else new_session
     if r.status_code != 200:
-        return None, _data_error(r), refreshed
+        return None, _data_error(r), out_sess
     rows = r.json()
     if not rows:
-        return None, "", refreshed
+        return None, "", out_sess
+    row = rows[0] if isinstance(rows[0], dict) else {}
+    row_uid = row.get("user_id")
+    if row_uid and str(row_uid) != uid:
+        return None, "", out_sess
     try:
-        return sanitize_progress(rows[0]["data"]), "", refreshed
+        sanitized = sanitize_progress(row["data"])
+        sanitized["owner"] = uid
+        return sanitized, "", out_sess
     except (ValueError, KeyError, TypeError):
-        return None, "", refreshed        # dữ liệu cũ hỏng: coi như chưa có, bản mới sẽ ghi đè
+        return None, "", out_sess        # dữ liệu cũ hỏng: coi như chưa có, bản mới sẽ ghi đè
 
 def sb_save_progress(session, data):
+    uid, err, active_sess, new_session = sb_verify_user(session)
+    if err:
+        return err, None
+    scoped_data = dict(data)
+    scoped_data["owner"] = uid
     try:
-        r, refreshed = _supabase_request(session, "POST", "/rest/v1/rpc/save_my_progress", json={"p_data": data})
+        r, refreshed = _supabase_request(active_sess, "POST", "/rest/v1/rpc/save_my_progress", json={"p_data": scoped_data})
     except requests.RequestException as e:
-        return f"Không kết nối được tới Supabase: {e}", None
-    return ("" if r.status_code in (200, 204) else _data_error(r)), refreshed
+        return f"Không kết nối được tới Supabase: {e}", new_session
+    out_sess = dict(refreshed, user_id=uid, email=active_sess.get("email", refreshed.get("email", ""))) if refreshed else new_session
+    return ("" if r.status_code in (200, 204) else _data_error(r)), out_sess
 
 # ============================================================
 # 7. CÁC ENDPOINT API
@@ -748,6 +825,7 @@ class FileAdapter(io.BytesIO):
 class AuthPayload(BaseModel):
     email: str
     password: str
+    email_redirect_to: str = ""
 
 class SessionPayload(BaseModel):
     session: Dict[str, Any]
@@ -794,15 +872,42 @@ def _expired_reply():
 def api_login(req: AuthPayload):
     ok, msg, sess = sb_sign_in(req.email, req.password)
     tt = tasks = None
+    load_ok = True
     if ok and sess:
-        tt, tasks, _, refreshed = sb_load(sess)
+        tt, tasks, load_err, refreshed = sb_load(sess)
         sess = refreshed or sess
-    return {"ok": ok, "message": msg, "session": sess, "timetable": tt, "deadlines": tasks}
+        load_ok = not load_err
+    return {
+        "ok": ok,
+        "message": msg,
+        "session": sess,
+        "load_ok": load_ok,
+        "timetable": tt if load_ok else None,
+        "deadlines": tasks if load_ok else None,
+    }
 
 @app.post("/api/auth/signup")
 def api_signup(req: AuthPayload):
-    ok, msg = sb_sign_up(req.email, req.password)
+    ok, msg = sb_sign_up(req.email, req.password, req.email_redirect_to)
     return {"ok": ok, "message": msg}
+
+@app.post("/api/auth/session")
+def api_verify_session(req: SessionPayload):
+    if not _valid_session(req.session):
+        return _expired_reply()
+    _, err, verified, _ = sb_verify_user(req.session)
+    if err or not verified:
+        return {"ok": False, "expired": err == SESSION_EXPIRED, "error": err or SESSION_EXPIRED}
+    tt, tasks, load_err, refreshed = sb_load(verified)
+    final_sess = refreshed or verified
+    load_ok = not load_err
+    return {
+        "ok": True,
+        "session": final_sess,
+        "load_ok": load_ok,
+        "timetable": tt if load_ok else None,
+        "deadlines": tasks if load_ok else None,
+    }
 
 @app.post("/api/auth/delete")
 def api_delete(req: SessionPayload):
