@@ -1925,25 +1925,6 @@
         .quiz-option.correct { border-color: var(--success); background: var(--success-soft); color: var(--success-text); }
         .quiz-option.wrong { border-color: var(--danger); background: var(--danger-soft); color: var(--danger-text); }
         .quiz-option.dim { opacity: 0.55; }
-        .predict-btn {
-            width: 46px;
-            height: 46px;
-            border-radius: var(--radius-md);
-            border: 1.5px solid var(--border-subtle);
-            background: var(--bg-elevated);
-            color: var(--text-primary);
-            font-size: 1rem;
-            font-weight: 700;
-            cursor: pointer;
-            font-family: var(--font-heading);
-            transition: all 0.15s;
-        }
-        .predict-btn:hover { border-color: var(--primary); }
-        .predict-btn.selected {
-            background: var(--primary);
-            color: var(--primary-fg);
-            border-color: var(--primary);
-        }
         .level-seg {
             width: 24px;
             height: 8px;
@@ -2638,8 +2619,6 @@
                         <label for="quizTopic" class="field-label">Chủ đề muốn tập trung (không bắt buộc)</label>
                         <input id="quizTopic" class="finto-input" placeholder="Ví dụ: co giãn của cầu" maxlength="120">
                         <p id="quizLevelInfo" class="card-caption" style="margin-top:12px;"></p>
-                        <span class="field-label">Bạn đoán mình sẽ đúng mấy câu trên 5?</span>
-                        <div id="quizPredict" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
                         <button type="button" id="quizStartBtn" class="btn-white-pill" style="width:100%; margin-top:20px;" onclick="startQuiz()">Bắt đầu làm Quiz</button>
                     </div>
 

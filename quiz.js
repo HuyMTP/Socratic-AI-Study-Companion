@@ -188,6 +188,51 @@ function renderToday() {
 // ============================================================
 // QUIZ
 // ============================================================
+function resolveAnswerIndex(q) {
+    if (!q || typeof q !== 'object') return -1;
+    const options = Array.isArray(q.options) ? q.options.map(o => String(o ?? '').trim()) : [];
+    const norm = s => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const stripPrefix = s => norm(s).replace(/^[a-d]\s*[\.\)\:\-]\s*/i, '');
+    const candidates = [q.answer_index, q.answer, q.correct_answer];
+
+    for (const raw of candidates) {
+        if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') continue;
+
+        if (typeof raw === 'number' && Number.isFinite(raw)) {
+            const n = Math.trunc(raw);
+            if (n >= 0 && n <= 3) return n;
+            continue;
+        }
+
+        const s = String(raw).trim();
+        if (!s) continue;
+
+        if (/^[0-3]$/.test(s)) return parseInt(s, 10);
+        if (/^[A-D]$/i.test(s)) return 'ABCD'.indexOf(s.toUpperCase());
+
+        const target = norm(s);
+        const exactIdx = options.findIndex(opt => norm(opt) === target);
+        if (exactIdx >= 0 && exactIdx <= 3) return exactIdx;
+
+        const prefixMatch = s.match(/^([A-D])\s*[\.\)\:\-]\s*(.*)$/i);
+        if (prefixMatch) {
+            const rest = norm(prefixMatch[2]);
+            if (rest) {
+                const restIdx = options.findIndex(opt => norm(opt) === rest || stripPrefix(opt) === rest);
+                if (restIdx >= 0 && restIdx <= 3) return restIdx;
+            }
+            return 'ABCD'.indexOf(prefixMatch[1].toUpperCase());
+        }
+
+        const strippedTarget = stripPrefix(s);
+        if (strippedTarget) {
+            const strippedIdx = options.findIndex(opt => stripPrefix(opt) === strippedTarget);
+            if (strippedIdx >= 0 && strippedIdx <= 3) return strippedIdx;
+        }
+    }
+    return -1;
+}
+
 function docOptions() {
     return state.uploadedDocs.map(d => d.name);
 }
@@ -243,13 +288,6 @@ function renderQuizSetup() {
     sel.onchange = updateLevelInfo;
     el('quizTopic').oninput = updateLevelInfo;
 
-    const pr = el('quizPredict');
-    pr.innerHTML = '';
-    for (let i = 0; i <= QUIZ_N; i++) {
-        const b = makeEl('button', String(i)); b.type = 'button'; b.className = 'predict-btn' + (quiz.predicted === i ? ' selected' : '');
-        b.onclick = () => { quiz.predicted = i; renderQuizSetup(); };
-        pr.appendChild(b);
-    }
     el('quizStartBtn').disabled = !docs.length;
     updateLevelInfo();
 }
@@ -258,7 +296,6 @@ async function startQuiz() {
     if (quiz.busy) return;
     const docs = state.uploadedDocs;
     if (!docs.length) { showToast('Hãy tải tài liệu ở mục Tài liệu học trước.', 'warning'); return; }
-    if (quiz.predicted === null) { showToast('Hãy chọn trước bạn đoán mình đúng mấy câu.', 'warning'); return; }
 
     const choice = currentChoice();
     const topic = el('quizTopic').value.trim();
@@ -272,7 +309,11 @@ async function startQuiz() {
     try {
         const data = await postJSON('/api/quiz/generate', { context_text: context, topic: topic, level: quiz.level, n: QUIZ_N });
         if (!data.ok) throw new Error(data.error);
-        quiz.questions = data.questions; quiz.index = 0; quiz.correct = 0; quiz.answered = false;
+        quiz.questions = (data.questions || []).map(q => ({
+            ...q,
+            answer_index: resolveAnswerIndex(q)
+        }));
+        quiz.index = 0; quiz.correct = 0; quiz.answered = false;
         show('quizLoading', false); show('quizRun', true);
         renderQuestion();
     } catch (err) {
@@ -289,7 +330,23 @@ function startReview() {
     if (!items.length) { showToast('Hôm nay chưa có câu nào cần ôn.'); return; }
     quiz = newQuizState();
     quiz.mode = 'review';
-    quiz.questions = items.map(it => ({ question: it.q, options: it.options, answer_index: it.answer_index, explanation: it.explanation, source: it.source, _item: it }));
+    let repaired = false;
+    quiz.questions = items.map(it => {
+        const fixedIdx = resolveAnswerIndex(it);
+        if (fixedIdx >= 0 && it.answer_index !== fixedIdx) {
+            it.answer_index = fixedIdx;
+            repaired = true;
+        }
+        return {
+            question: it.q,
+            options: it.options,
+            answer_index: fixedIdx,
+            explanation: it.explanation,
+            source: it.source,
+            _item: it
+        };
+    });
+    if (repaired) touchProgress();
     show('quizSetup', false); show('quizLoading', false); show('quizResult', false); show('quizRun', true);
     renderQuestion();
 }
@@ -317,7 +374,10 @@ function chooseOption(i) {
     if (quiz.answered) return;
     quiz.answered = true;
     const q = quiz.questions[quiz.index];
-    const ok = i === q.answer_index;
+    const ansIdx = resolveAnswerIndex(q);
+    q.answer_index = ansIdx;
+    const selectedIdx = Number(i);
+    const ok = ansIdx >= 0 && selectedIdx === ansIdx;
     if (ok) quiz.correct++;
     if (quiz.mode === 'review') {
         const r = applyReviewAnswer(q._item, ok);
@@ -331,13 +391,14 @@ function chooseOption(i) {
     }
     Array.from(el('quizOptions').children).forEach((b, idx) => {
         b.disabled = true;
-        if (idx === q.answer_index) b.classList.add('correct');
-        else if (idx === i) b.classList.add('wrong');
+        if (idx === ansIdx) b.classList.add('correct');
+        else if (idx === selectedIdx) b.classList.add('wrong');
         else b.classList.add('dim');
     });
     const fb = el('quizFeedback');
     fb.innerHTML = '';
-    fb.appendChild(makeEl('div', ok ? '✅ Chính xác!' : '❌ Chưa đúng. Đáp án đúng là ' + 'ABCD'[q.answer_index] + '.', 'font-weight:700; margin-bottom:6px;'));
+    const answerLetter = ansIdx >= 0 ? 'ABCD'[ansIdx] : '?';
+    fb.appendChild(makeEl('div', ok ? '✅ Chính xác!' : '❌ Chưa đúng. Đáp án đúng là ' + answerLetter + '.', 'font-weight:700; margin-bottom:6px;'));
     if (q.explanation) fb.appendChild(makeEl('div', q.explanation, 'font-size:0.88rem; line-height:1.55;'));
     if (q.source) fb.appendChild(makeEl('div', 'Nguồn: ' + q.source, 'font-size:0.78rem; color:var(--text-secondary); margin-top:6px;'));
     if (q._after) fb.appendChild(makeEl('div', q._after, 'font-size:0.8rem; color:var(--text-secondary); margin-top:6px;'));
@@ -354,11 +415,11 @@ function nextQuestion() {
     else finishQuiz();
 }
 
-function calibrationMessage(predicted, actual) {
-    const diff = predicted - actual;
-    if (diff === 0) return `Bạn đoán đúng ${predicted} câu và thực tế cũng ${actual} câu: bạn đánh giá bản thân rất sát.`;
-    if (diff > 0) return `Bạn đoán ${predicted} nhưng thực tế ${actual}: bạn tự tin hơn kết quả ${diff} câu. Phần ${diff} câu đó đáng để xem lại, vì cảm giác "hiểu rồi" chưa chắc là hiểu thật.`;
-    return `Bạn đoán ${predicted} nhưng thực tế ${actual}: bạn đang đánh giá thấp bản thân ${-diff} câu.`;
+function calibrationMessage(actual, total) {
+    if (total > 0 && actual === total) {
+        return `Xuất sắc! Bạn trả lời đúng toàn bộ ${actual}/${total} câu hỏi trong lượt này.`;
+    }
+    return `Bạn trả lời đúng ${actual}/${total} câu. Các câu chưa chính xác đã được tự động lưu vào mục Ôn tập giãn cách.`;
 }
 
 async function finishReview() {
@@ -382,15 +443,15 @@ async function finishQuiz() {
         showToast('⚠️ Không cập nhật được cấp độ: ' + err.message);
     }
     const capped = quizzesToday() >= DAILY_QUIZ_SOFT_LIMIT;      // quá số quiz mỗi ngày thì không cộng XP nữa
-    const gained = capped ? 0 : awardXp(quizXp(quiz.correct, total, quiz.predicted));
+    const gained = capped ? 0 : awardXp(quizXp(quiz.correct, total, null));
     progress.levels[quiz.key] = newLevel;
-    progress.history.push({ t: Date.now(), key: quiz.key, level: quiz.level, correct: quiz.correct, total: total, predicted: quiz.predicted });
+    progress.history.push({ t: Date.now(), key: quiz.key, level: quiz.level, correct: quiz.correct, total: total, predicted: null });
     recordActivity();
     touchProgress();
 
     show('quizRun', false); show('quizResult', true);
     el('quizScoreText').textContent = `${quiz.correct}/${total} câu đúng`;
-    el('quizCalibration').textContent = calibrationMessage(quiz.predicted, quiz.correct);
+    el('quizCalibration').textContent = calibrationMessage(quiz.correct, total);
     const msg = change === 'up' ? `🎉 Cấp độ tăng lên ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`
         : change === 'down' ? `Cấp độ giảm xuống ${newLevel}/5 (${LEVEL_NAMES[newLevel]}) để câu hỏi vừa sức hơn.`
         : `Cấp độ giữ nguyên ở ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`;

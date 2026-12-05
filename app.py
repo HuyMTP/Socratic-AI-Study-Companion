@@ -450,6 +450,54 @@ def build_quiz_prompt(context, topic, level, n):
         "--- TÀI LIỆU ---\n" + context
     )
 
+def _resolve_answer_index(q, options=None):
+    """Chuẩn hóa answer_index / answer / correct_answer về int 0..3; trả về None nếu không hợp lệ."""
+    if not isinstance(q, dict):
+        return None
+    raw_opts = options if options is not None else q.get("options")
+    opts = [str(o).strip() for o in raw_opts] if isinstance(raw_opts, list) else []
+    norm = lambda s: re.sub(r"\s+", " ", str(s or "").strip().lower())
+    strip_prefix = lambda s: re.sub(r"^[a-d]\s*[\.\)\:\-]\s*", "", norm(s), flags=re.IGNORECASE)
+
+    for raw in (q.get("answer_index"), q.get("answer"), q.get("correct_answer")):
+        if raw is None or raw == "" or isinstance(raw, bool):
+            continue
+        if isinstance(raw, (int, float)):
+            if math.isfinite(raw):
+                idx = int(raw)
+                if 0 <= idx <= 3:
+                    return idx
+            continue
+
+        s = str(raw).strip()
+        if not s:
+            continue
+        if re.fullmatch(r"[0-3]", s):
+            return int(s)
+        if re.fullmatch(r"[A-Da-d]", s):
+            return "ABCD".index(s.upper())
+
+        target = norm(s)
+        for i, opt in enumerate(opts[:4]):
+            if norm(opt) == target:
+                return i
+
+        m = re.match(r"^([A-Da-d])\s*[\.\)\:\-]\s*(.*)$", s)
+        if m:
+            rest = norm(m.group(2))
+            if rest:
+                for i, opt in enumerate(opts[:4]):
+                    if norm(opt) == rest or strip_prefix(opt) == rest:
+                        return i
+            return "ABCD".index(m.group(1).upper())
+
+        stripped_target = strip_prefix(s)
+        if stripped_target:
+            for i, opt in enumerate(opts[:4]):
+                if strip_prefix(opt) == stripped_target:
+                    return i
+    return None
+
 def parse_quiz(text, n):
     """Đọc JSON từ AI, kiểm tra từng câu, xáo trộn thứ tự lựa chọn (tránh đáp án đúng luôn ở một vị trí)."""
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
@@ -465,20 +513,22 @@ def parse_quiz(text, n):
         raise ValueError("thiếu danh sách câu hỏi")
     good = []
     for q in items:
+        if not isinstance(q, dict):
+            continue
         try:
             question = str(q["question"]).strip()
             options = [str(o).strip() for o in q["options"]]
-            idx = int(q["answer_index"])
             explanation = str(q.get("explanation", "")).strip()
             source = str(q.get("source", "")).strip()
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
-        if not question or len(options) != 4 or any(not o for o in options) or len(set(options)) != 4 or not 0 <= idx <= 3:
+        idx = _resolve_answer_index(q, options)
+        if not question or len(options) != 4 or any(not o for o in options) or len(set(options)) != 4 or idx is None or not 0 <= idx <= 3:
             continue
         order = list(range(4))
         random.shuffle(order)
         good.append({"question": question, "options": [options[i] for i in order],
-                     "answer_index": order.index(idx), "explanation": explanation, "source": source})
+                     "answer_index": int(order.index(idx)), "explanation": explanation, "source": source})
     if len(good) < 3:
         raise ValueError("không đủ câu hỏi hợp lệ")
     return good[:n]
@@ -962,9 +1012,9 @@ def api_chat(req: ChatPayload):
     if req.mode not in MODE_HINT or req.level not in LEVEL_HINT:
         return {"reply": "⚠️ Chế độ hoặc mức độ không hợp lệ."}
     if len(req.context_text) > MAX_DOC_CHARS:
-        return {"reply": "⚠️ Tài liệu quá dài, hãy xóa bớt tài liệu ở My Materials."}
+        return {"reply": "⚠️ Tài liệu quá dài, hãy xóa bớt tài liệu ở Tài liệu học."}
     if req.mode in (MODES[1], MODES[2]) and not req.context_text.strip():
-        return {"reply": "⚠️ Chế độ này cần tài liệu bài giảng. Hãy vào trang **My Materials** ở thanh menu trái để tải file lên trước nhé!"}
+        return {"reply": "⚠️ Chế độ này cần tài liệu bài giảng. Hãy mở mục **Tài liệu học** để tải file lên trước nhé!"}
     history = normalize_history(req.messages[-MAX_MESSAGES_IN:])
     if not history or history[-1]["role"] != "user":
         return {"reply": "⚠️ Không có câu hỏi hợp lệ để gửi."}
@@ -991,14 +1041,22 @@ def api_progress_load(req: SessionPayload):
 @app.post("/api/quiz/generate")
 def api_quiz_generate(req: QuizPayload):
     if not req.context_text.strip():
-        return {"ok": False, "error": "⚠️ Quiz cần tài liệu bài giảng. Hãy tải file ở My Materials trước."}
+        return {"ok": False, "error": "⚠️ Quiz cần tài liệu bài giảng. Hãy tải file ở Tài liệu học trước."}
     if len(req.context_text) > MAX_DOC_CHARS:
         return {"ok": False, "error": "⚠️ Tài liệu quá dài."}
     n = min(max(req.n, 3), 10)
     questions, err = generate_quiz(req.context_text, req.topic.strip()[:120], req.level, n)
     if err:
         return {"ok": False, "error": err}
-    return {"ok": True, "questions": questions}
+    normalized = []
+    for q in questions:
+        item = dict(q)
+        idx = _resolve_answer_index(item, item.get("options"))
+        if idx is None or not 0 <= idx <= 3:
+            continue
+        item["answer_index"] = int(idx)
+        normalized.append(item)
+    return {"ok": True, "questions": normalized}
 
 @app.post("/api/quiz/result")
 def api_quiz_result(req: QuizResultPayload):
