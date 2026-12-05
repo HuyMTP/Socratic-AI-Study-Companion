@@ -63,7 +63,7 @@ function daysUntil(dueText) {
 }
 
 function todaySection(title) {
-    const wrap = makeEl('div', undefined, 'margin-bottom:18px;');
+    const wrap = makeEl('div', undefined, 'margin-bottom:0;');
     wrap.appendChild(makeEl('div', title, "font-family:var(--font-heading); font-size:0.76rem; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color:var(--primary); margin-bottom:8px;"));
     return wrap;
 }
@@ -76,86 +76,113 @@ function renderToday() {
     if (!box) return;
     box.innerHTML = '';
 
-    const head = makeEl('div', undefined, 'display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; gap:10px; flex-wrap:wrap;');
+    const head = makeEl('div', undefined, 'display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:10px; flex-wrap:wrap;');
     const t = makeEl('div');
     t.appendChild(makeEl('h3', `Việc cần làm hôm nay (${todayLabel()})`, 'font-size:1.12rem; font-weight:700;'));
     head.appendChild(t);
-    const actions = makeEl('div', undefined, 'display:flex; gap:10px; flex-wrap:wrap;');
-    const quizBtn = makeEl('button', 'Làm quiz 5 câu'); quizBtn.type = 'button'; quizBtn.className = 'btn-white-pill'; quizBtn.onclick = () => navigateTo('quiz');
-    const focusBtn = makeEl('button', 'Phiên tập trung'); focusBtn.type = 'button'; focusBtn.className = 'btn-dark-pill'; focusBtn.onclick = () => navigateTo('focus-mode');
+    const actions = makeEl('div', undefined, 'display:flex; gap:8px; flex-wrap:wrap;');
+    const quizBtn = makeEl('button', 'Làm quiz 5 câu'); quizBtn.type = 'button'; quizBtn.className = 'btn-white-pill btn-sm'; quizBtn.onclick = () => navigateTo('quiz');
+    const focusBtn = makeEl('button', 'Phiên tập trung'); focusBtn.type = 'button'; focusBtn.className = 'btn-dark-pill btn-sm'; focusBtn.onclick = () => navigateTo('focus-mode');
     actions.append(quizBtn, focusBtn);
     head.appendChild(actions);
     box.appendChild(head);
 
     const info = rankInfo(), streak = currentStreak();
-    const stat = makeEl('div', undefined, 'display:flex; gap:18px; flex-wrap:wrap; align-items:center; margin-bottom:18px; font-size:0.88rem;');
+    const stat = makeEl('div');
+    stat.className = 'today-progress-bar';
     stat.appendChild(makeEl('span', `⭐ ${progress.xp} XP · Bậc ${info.rank}`, 'font-weight:700;'));
-    const track = makeEl('div', undefined, 'width:120px; height:7px; border-radius:999px; background:var(--track-bg); overflow:hidden;');
+    const track = makeEl('div', undefined, 'width:110px; height:6px; border-radius:999px; background:var(--track-bg); overflow:hidden;');
     track.appendChild(makeEl('div', undefined, `height:100%; width:${Math.round(info.into / info.need * 100)}%; background:var(--primary); border-radius:999px;`));
     stat.appendChild(track);
     stat.appendChild(makeEl('span', streak > 0 ? `🔥 ${streak} ngày liên tiếp` : 'Học hôm nay để bắt đầu chuỗi ngày', 'color:var(--text-secondary);'));
     if (progress.mastered > 0) stat.appendChild(makeEl('span', `🎓 Đã thuộc ${progress.mastered} câu`, 'color:var(--text-secondary);'));
     box.appendChild(stat);
 
-    const grid = makeEl('div', undefined, 'display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:22px;');
+    const grid = makeEl('div');
+    grid.className = 'today-grid-2col';
 
-    // 1. Buổi tự học hôm nay (từ lịch đã xếp)
+    // Cột trái: Buổi tự học hôm nay
     const s1 = todaySection('Buổi tự học');
     const label = todayLabel();
     const sessions = (state.scheduleResult || []).filter(r => String(r['Ngày']).endsWith(label));
-    if (sessions.length) sessions.forEach(r => s1.appendChild(todayLine(`${r['Khung giờ']}  ·  ${r['Nội dung']}`)));
-    else {
+    if (sessions.length) {
+        sessions.forEach(r => s1.appendChild(todayLine(`${r['Khung giờ']}  ·  ${r['Nội dung']}`)));
+    } else {
         s1.appendChild(todayLine('Chưa có buổi tự học nào cho hôm nay.', true));
-        const b = makeEl('button', 'Tạo lịch tự học', 'margin-top:10px;'); b.type = 'button'; b.className = 'btn-dark-pill'; b.onclick = () => navigateTo('ai-scheduler');
+        const b = makeEl('button', 'Tạo lịch tự học', 'margin-top:10px;');
+        b.type = 'button';
+        b.className = 'btn-dark-pill btn-sm';
+        b.onclick = () => navigateTo('ai-scheduler');
         s1.appendChild(b);
     }
     grid.appendChild(s1);
 
-    // 2. Sắp đến hạn
+    // Cột phải: Sắp đến hạn (+ dòng nhắc ôn tập giãn cách chỉ hiện khi có câu cần ôn)
     const s2 = todaySection('Sắp đến hạn');
     const soon = collectTable('dlBody')
         .map(r => ({ name: r[0], subject: r[1], days: daysUntil(r[2]) }))
         .filter(r => r.days !== null && r.days >= 0)
         .sort((a, b) => a.days - b.days).slice(0, 3);
-    if (soon.length) soon.forEach(r => s2.appendChild(todayLine(`${r.name}${r.subject ? ' (' + r.subject + ')' : ''}  ·  ${r.days === 0 ? 'hôm nay' : 'còn ' + r.days + ' ngày'}`)));
-    else s2.appendChild(todayLine('Không có bài tập nào sắp đến hạn.', true));
+    if (soon.length) {
+        soon.forEach(r => s2.appendChild(todayLine(`${r.name}${r.subject ? ' (' + r.subject + ')' : ''}  ·  ${r.days === 0 ? 'hôm nay' : 'còn ' + r.days + ' ngày'}`)));
+    } else {
+        s2.appendChild(todayLine('Không có bài tập nào sắp đến hạn.', true));
+    }
+
+    const dueN = dueReviewItems().length;
+    if (dueN > 0) {
+        const rev = makeEl('div');
+        rev.className = 'today-review-inline';
+        rev.appendChild(makeEl('span', `Ôn tập giãn cách · ${dueN} câu cần ôn hôm nay`, 'font-weight:600;'));
+        const rb = makeEl('button', 'Ôn ngay');
+        rb.type = 'button';
+        rb.className = 'btn-white-pill btn-sm';
+        rb.onclick = () => { navigateTo('quiz'); startReview(); };
+        rev.appendChild(rb);
+        s2.appendChild(rev);
+    }
     grid.appendChild(s2);
 
-    // 3. Ôn tập giãn cách
-    const s4 = todaySection('Ôn tập giãn cách');
-    const dueN = dueReviewItems().length;
-    s4.appendChild(todayLine(dueN ? `${dueN} câu cần ôn hôm nay` : 'Hôm nay chưa có câu nào cần ôn.', !dueN));
-    const fc = reviewForecast(7).filter(f => f.count > 0).slice(0, 4);
-    if (fc.length) s4.appendChild(makeEl('div', 'Sắp tới: ' + fc.map(f => `${f.date.slice(8, 10)}/${f.date.slice(5, 7)} (${f.count})`).join(', '), 'font-size:0.82rem; color:var(--text-secondary); padding-top:6px;'));
-    if (dueN) {
-        const rb = makeEl('button', 'Ôn tập ngay', 'margin-top:10px;'); rb.type = 'button'; rb.className = 'btn-white-pill'; rb.onclick = () => { navigateTo('quiz'); startReview(); };
-        s4.appendChild(rb);
-    }
-    grid.appendChild(s4);
-
-    // 4. Tiến độ kiến thức
-    const s3 = todaySection('Cấp độ kiến thức');
-    const recent = [];
-    for (let i = progress.history.length - 1; i >= 0 && recent.length < 3; i--) {
-        if (!recent.includes(progress.history[i].key)) recent.push(progress.history[i].key);
-    }
-    if (recent.length) {
-        recent.forEach(k => {
-            const row = makeEl('div', undefined, 'padding:6px 0; border-bottom:1px solid var(--border-subtle);');
-            row.appendChild(makeEl('div', k, 'font-size:0.84rem; margin-bottom:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'));
-            const line = makeEl('div', undefined, 'display:flex; justify-content:space-between; align-items:center;');
-            line.appendChild(levelBar(levelOf(k)));
-            line.appendChild(makeEl('span', `Cấp ${levelOf(k)}/5`, 'font-size:0.78rem; color:var(--text-secondary);'));
-            row.appendChild(line);
-            s3.appendChild(row);
-        });
-    } else s3.appendChild(todayLine('Làm quiz đầu tiên để xem cấp độ của bạn.', true));
-    const n = quizzesToday();
-    s3.appendChild(makeEl('div', n >= DAILY_QUIZ_SOFT_LIMIT ? `Hôm nay bạn đã làm ${n} quiz: đủ rồi, mai ôn tiếp nhé.` : `Hôm nay: ${n} quiz đã làm.`,
-        'font-size:0.8rem; color:var(--text-secondary); margin-top:10px;'));
-    grid.appendChild(s3);
-
     box.appendChild(grid);
+
+    // Cập nhật 2 thẻ tóm tắt động: Quiz hôm nay & Cấp độ kiến thức
+    const n = quizzesToday();
+    const quizCountEl = el('dashQuizTodayCount');
+    if (quizCountEl) quizCountEl.textContent = String(n);
+    const quizCapEl = el('dashQuizTodayCaption');
+    if (quizCapEl) {
+        quizCapEl.textContent = n >= DAILY_QUIZ_SOFT_LIMIT
+            ? 'Đã đạt mục tiêu hôm nay'
+            : `Mục tiêu ${DAILY_QUIZ_SOFT_LIMIT} quiz mỗi ngày`;
+    }
+
+    const knowEl = el('dashKnowledgeBody');
+    if (knowEl) {
+        knowEl.innerHTML = '';
+        const recent = [];
+        for (let i = progress.history.length - 1; i >= 0 && recent.length < 2; i--) {
+            if (!recent.includes(progress.history[i].key)) recent.push(progress.history[i].key);
+        }
+        if (recent.length) {
+            recent.forEach(k => {
+                const row = makeEl('div');
+                row.className = 'knowledge-row';
+                const name = makeEl('div', k);
+                name.className = 'knowledge-row-name';
+                name.title = k;
+                row.appendChild(name);
+                const line = makeEl('div');
+                line.className = 'knowledge-row-meta';
+                line.appendChild(levelBar(levelOf(k)));
+                line.appendChild(makeEl('span', `Cấp ${levelOf(k)}/5`, 'font-size:0.78rem; color:var(--text-secondary); font-weight:600;'));
+                row.appendChild(line);
+                knowEl.appendChild(row);
+            });
+        } else {
+            knowEl.appendChild(makeEl('div', 'Chưa có xếp hạng', 'font-family:var(--font-heading); font-size:1.1rem; font-weight:700; color:var(--text-primary); margin-bottom:4px;'));
+            knowEl.appendChild(makeEl('div', 'Làm quiz đầu tiên để xem cấp độ', 'font-size:0.84rem; color:var(--text-secondary);'));
+        }
+    }
 }
 
 // ============================================================

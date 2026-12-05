@@ -208,8 +208,7 @@ function getSavedTheme() {
 
 function applyTheme(theme) {
     const isDark = theme === 'dark';
-    if (isDark) document.documentElement.setAttribute('data-theme', 'dark');
-    else document.documentElement.removeAttribute('data-theme');
+    document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
 
     const btnLight = document.getElementById('themeBtnLight');
     const btnDark = document.getElementById('themeBtnDark');
@@ -532,9 +531,8 @@ function refreshDashboardAndAnalytics() {
     const tt = collectTable('ttBody');
     const dl = collectTable('dlBody');
 
-    document.getElementById('dashDocCount').textContent = state.uploadedFileCount;
-    document.getElementById('dashClassCount').textContent = tt.length;
-    document.getElementById('dashTaskCount').textContent = dl.length;
+    const docCountEl = document.getElementById('dashDocCount');
+    if (docCountEl) docCountEl.textContent = state.uploadedFileCount;
 
     document.getElementById('anaClassCount').textContent = tt.length + ' môn';
     let totalHrs = 0;
@@ -1189,8 +1187,6 @@ function updatePomoUI() {
     const overlayDigits = document.getElementById('focusOverlayDigits');
     if (overlayDigits) overlayDigits.textContent = timeStr;
 
-    const dashPomo = document.getElementById('dashPomoState');
-    if (dashPomo) dashPomo.textContent = timeStr;
     const miniText = document.getElementById('miniPomoText');
     if (miniText) miniText.textContent = timeStr;
     const miniBadge = document.getElementById('miniPomoBadge');

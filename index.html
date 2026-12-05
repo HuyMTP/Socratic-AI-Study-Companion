@@ -7,10 +7,11 @@
     <script>
         (function () {
             try {
-                if (localStorage.getItem('aistudy.theme') === 'dark') {
-                    document.documentElement.setAttribute('data-theme', 'dark');
-                }
-            } catch (e) { /* bỏ qua nếu trình duyệt chặn storage */ }
+                var saved = localStorage.getItem('aistudy.theme') === 'dark' ? 'dark' : 'light';
+                document.documentElement.setAttribute('data-theme', saved);
+            } catch (e) {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
         })();
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -21,7 +22,9 @@
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <style>
         /* ==================== DESIGN SYSTEM: WARM PAPER EDTECH ==================== */
-        :root {
+        :root,
+        :root[data-theme="light"] {
+            color-scheme: light;
             --bg-base: #FBF9F5;
             --bg-sidebar: #F3EFE6;
             --bg-surface: #FFFFFF;
@@ -29,6 +32,7 @@
             --bg-topbar: rgba(251, 249, 245, 0.90);
             --border-subtle: #E5DFD3;
             --border-hover: #CFC6B4;
+            --nav-hover-bg: rgba(31, 41, 55, 0.06);
 
             --text-primary: #1F2937;
             --text-secondary: #57534E;
@@ -91,6 +95,7 @@
         }
 
         :root[data-theme="dark"] {
+            color-scheme: dark;
             --bg-base: #16181A;
             --bg-sidebar: #111315;
             --bg-surface: #1E2124;
@@ -98,6 +103,7 @@
             --bg-topbar: rgba(22, 24, 26, 0.90);
             --border-subtle: #31363B;
             --border-hover: #474E55;
+            --nav-hover-bg: rgba(255, 255, 255, 0.07);
 
             --text-primary: #F5F3EF;
             --text-secondary: #C4BEB4;
@@ -211,7 +217,7 @@
         /* ==================== SIDEBAR ĐIỀU HƯỚNG ==================== */
         .sidebar {
             width: var(--sidebar-width);
-            background: var(--bg-sidebar);
+            background-color: var(--bg-sidebar);
             border-right: 1px solid var(--border-subtle);
             display: flex;
             flex-direction: column;
@@ -224,10 +230,12 @@
             scrollbar-width: none;
             -ms-overflow-style: none;
             padding: 18px 14px;
-            transition: width 0.24s cubic-bezier(0.4, 0, 0.2, 1), padding 0.24s ease, transform 0.24s ease, background-color 0.2s ease;
+            transition: width 0.24s cubic-bezier(0.4, 0, 0.2, 1), padding 0.24s ease, transform 0.24s ease, background-color 0.2s ease, border-color 0.2s ease;
             z-index: 60;
             flex-shrink: 0;
         }
+        :root[data-theme="light"] .sidebar { background-color: var(--bg-sidebar); }
+        :root[data-theme="dark"] .sidebar { background-color: var(--bg-sidebar); }
         .sidebar::-webkit-scrollbar { display: none; }
 
         .sidebar.collapsed {
@@ -255,7 +263,7 @@
             color: var(--text-primary);
             white-space: nowrap;
             cursor: pointer;
-            background: transparent;
+            background-color: transparent;
             border: none;
             padding: 2px;
         }
@@ -264,7 +272,7 @@
             width: 34px;
             height: 34px;
             border-radius: 10px;
-            background: var(--primary);
+            background-color: var(--primary);
             color: var(--primary-fg);
             display: inline-flex;
             align-items: center;
@@ -279,11 +287,17 @@
             height: 36px;
             border-radius: 10px;
             border: 1px solid var(--border-subtle);
-            background: var(--bg-surface);
+            background-color: var(--bg-surface);
             color: var(--text-secondary);
             align-items: center;
             justify-content: center;
             cursor: pointer;
+            transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+        }
+        .sidebar-close-btn:hover {
+            color: var(--text-primary);
+            border-color: var(--border-hover);
+            background-color: var(--bg-elevated);
         }
 
         .nav-section {
@@ -308,7 +322,7 @@
 
         .nav-item {
             width: 100%;
-            background: transparent;
+            background-color: transparent;
             border: 1px solid transparent;
             color: var(--text-secondary);
             display: flex;
@@ -335,13 +349,17 @@
         }
         .nav-item:hover {
             color: var(--text-primary);
-            background: rgba(120, 113, 108, 0.10);
+            background-color: var(--nav-hover-bg);
         }
         .nav-item.active {
             color: var(--primary);
-            background: var(--primary-soft);
+            background-color: var(--primary-soft);
             border-color: var(--primary-soft-border);
             font-weight: 700;
+        }
+        .nav-item.active:hover {
+            color: var(--primary);
+            background-color: var(--primary-soft);
         }
 
         .sidebar-footer {
@@ -354,7 +372,7 @@
             gap: 8px;
         }
         .collapse-btn {
-            background: var(--bg-surface);
+            background-color: var(--bg-surface);
             border: 1px solid var(--border-subtle);
             color: var(--text-secondary);
             border-radius: 10px;
@@ -368,15 +386,16 @@
             font-weight: 600;
             cursor: pointer;
             flex-shrink: 0;
-            transition: all 0.18s;
+            transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
         }
         .collapse-btn:hover {
             color: var(--text-primary);
             border-color: var(--border-hover);
+            background-color: var(--bg-elevated);
         }
 
         .sidebar.collapsed .brand-text,
-        .sidebar.collapsed .nav-section-title span,
+        .sidebar.collapsed .nav-section-title,
         .sidebar.collapsed .nav-item span,
         .sidebar.collapsed .collapse-btn span {
             display: none;
@@ -389,12 +408,17 @@
             transform: rotate(180deg);
         }
         .sidebar.collapsed .sidebar-header,
-        .sidebar.collapsed .nav-section-title,
-        .sidebar.collapsed .nav-item,
         .sidebar.collapsed .sidebar-footer {
             justify-content: center;
             padding-left: 0;
             padding-right: 0;
+        }
+        .sidebar.collapsed .nav-item {
+            width: 44px;
+            height: 44px;
+            padding: 0;
+            margin: 0 auto 4px;
+            justify-content: center;
         }
 
         /* ==================== TOPBAR & WORKSPACE ==================== */
@@ -709,6 +733,81 @@
             display: grid;
             grid-template-columns: 1fr 1fr;
             gap: 20px;
+        }
+
+        /* ==================== DASHBOARD "HÔM NAY" GỌN NHẸ ==================== */
+        .today-progress-bar {
+            display: flex;
+            gap: 16px;
+            flex-wrap: wrap;
+            align-items: center;
+            padding-bottom: 14px;
+            margin-bottom: 16px;
+            border-bottom: 1px solid var(--border-subtle);
+            font-size: 0.88rem;
+        }
+        .today-grid-2col {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 28px;
+            align-items: start;
+        }
+        .today-review-inline {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 12px;
+            padding: 9px 12px;
+            border-radius: var(--radius-md);
+            background-color: var(--primary-soft);
+            border: 1px solid var(--primary-soft-border);
+            font-size: 0.84rem;
+            color: var(--text-primary);
+        }
+        .today-summary-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+        }
+        .today-summary-card {
+            background-color: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            padding: 16px 20px;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            transition: border-color 0.18s ease, transform 0.16s ease, background-color 0.18s ease;
+        }
+        .today-summary-card:hover {
+            border-color: var(--primary-soft-border);
+            transform: translateY(-1px);
+        }
+        .knowledge-row {
+            padding: 5px 0;
+            border-bottom: 1px solid var(--border-subtle);
+        }
+        .knowledge-row:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+        .knowledge-row-name {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            margin-bottom: 4px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .knowledge-row-meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
         }
 
         /* ==================== FORMS & INPUTS ==================== */
@@ -1976,6 +2075,7 @@
                 top: 0;
                 bottom: 0;
                 width: min(290px, 84vw);
+                background-color: var(--bg-sidebar);
                 transform: translateX(-100%);
                 box-shadow: var(--shadow-lg);
             }
@@ -1985,21 +2085,23 @@
             .sidebar.collapsed .nav-section-title span,
             .sidebar.collapsed .nav-item span,
             .sidebar.collapsed .collapse-btn span { display: inline; }
+            .sidebar.collapsed .nav-section-title { display: flex; justify-content: flex-start; padding-left: 10px; padding-right: 10px; }
             .sidebar.collapsed .sidebar-header { justify-content: space-between; }
-            .sidebar.collapsed .nav-item,
-            .sidebar.collapsed .nav-section-title { justify-content: flex-start; padding-left: 12px; padding-right: 12px; }
+            .sidebar.collapsed .nav-item { width: 100%; height: auto; padding: 10px 12px; margin: 0 0 3px; justify-content: flex-start; }
             .sidebar-close-btn { display: inline-flex; }
             .collapse-btn { display: none; }
             .mobile-menu-btn { display: inline-flex; }
 
             .stats-grid { grid-template-columns: repeat(2, 1fr); }
+            .today-summary-grid { grid-template-columns: repeat(2, 1fr); }
             .grid-2col { grid-template-columns: 1fr; }
             .page-container { padding: 20px 20px 56px; }
             .topbar { padding: 12px 20px; }
         }
 
         @media (max-width: 600px) {
-            .stats-grid, .choice-grid-3 { grid-template-columns: 1fr; }
+            .stats-grid, .today-summary-grid, .today-grid-2col, .choice-grid-3 { grid-template-columns: 1fr; }
+            .today-grid-2col { gap: 18px; }
             .page-container { padding: 18px 16px 56px; }
             .topbar { padding: 12px 16px; }
             .finto-card { padding: 18px; }
@@ -2171,48 +2273,22 @@
                     </div>
                 </div>
 
-                <div id="todayCard" class="finto-card" style="margin-bottom:20px;"></div>
+                <div id="todayCard" class="finto-card" style="margin-bottom:16px;"></div>
 
-                <div class="stats-grid">
-                    <div class="stat-card" role="button" tabindex="0" onclick="navigateTo('my-materials')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('my-materials');}">
-                        <div class="stat-label">Tài liệu học</div>
+                <div class="today-summary-grid">
+                    <div class="today-summary-card" role="button" tabindex="0" onclick="openMaterialsDrawer()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMaterialsDrawer();}">
+                        <div class="stat-label">Tài liệu đã nạp</div>
                         <div id="dashDocCount" class="stat-value">0</div>
-                        <div class="card-caption" style="margin:0;">Tài liệu đã nạp</div>
+                        <div class="card-caption" style="margin:0;">Bấm để mở Tài liệu học</div>
                     </div>
-                    <div class="stat-card" role="button" tabindex="0" onclick="navigateTo('study-calendar')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('study-calendar');}">
-                        <div class="stat-label">Thời khóa biểu</div>
-                        <div id="dashClassCount" class="stat-value">2</div>
-                        <div class="card-caption" style="margin:0;">Môn cố định</div>
+                    <div class="today-summary-card" role="button" tabindex="0" onclick="navigateTo('quiz')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('quiz');}">
+                        <div class="stat-label">Quiz đã làm hôm nay</div>
+                        <div id="dashQuizTodayCount" class="stat-value">0</div>
+                        <div id="dashQuizTodayCaption" class="card-caption" style="margin:0;">Mục tiêu 3 quiz mỗi ngày</div>
                     </div>
-                    <div class="stat-card" role="button" tabindex="0" onclick="navigateTo('tasks-deadlines')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('tasks-deadlines');}">
-                        <div class="stat-label">Bài tập &amp; Hạn nộp</div>
-                        <div id="dashTaskCount" class="stat-value">1</div>
-                        <div class="card-caption" style="margin:0;">Đầu việc cần làm</div>
-                    </div>
-                    <div class="stat-card" role="button" tabindex="0" onclick="navigateTo('focus-mode')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('focus-mode');}">
-                        <div class="stat-label">Góc tập trung</div>
-                        <div id="dashPomoState" class="stat-value">25:00</div>
-                        <div class="card-caption" style="margin:0;">Đồng hồ Pomodoro</div>
-                    </div>
-                </div>
-
-                <div class="grid-2col">
-                    <div class="finto-card">
-                        <h3 class="card-title" style="margin-bottom:6px;">Học cùng Gia sư AI</h3>
-                        <p class="card-caption">Nạp bài giảng để hỏi đáp từng bước hoặc tạo câu hỏi ôn tập.</p>
-                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
-                            <button type="button" class="btn-white-pill" onclick="navigateTo('socratic-ai')">Hỏi gia sư AI</button>
-                            <button type="button" class="btn-dark-pill" onclick="navigateTo('my-materials')">Tài liệu học</button>
-                        </div>
-                    </div>
-
-                    <div class="finto-card">
-                        <h3 class="card-title" style="margin-bottom:6px;">Sắp xếp lịch tự học</h3>
-                        <p class="card-caption">Cập nhật giờ học và hạn nộp để tự động xếp lịch vào Lịch tuần.</p>
-                        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:14px;">
-                            <button type="button" class="btn-white-pill" onclick="navigateTo('ai-scheduler')">Tạo lịch tự học</button>
-                            <button type="button" class="btn-dark-pill" onclick="navigateTo('week')">Xem Lịch tuần</button>
-                        </div>
+                    <div class="today-summary-card" role="button" tabindex="0" onclick="navigateTo('quiz')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('quiz');}">
+                        <div class="stat-label">Cấp độ kiến thức</div>
+                        <div id="dashKnowledgeBody" style="margin-top:8px;"></div>
                     </div>
                 </div>
             </section>
