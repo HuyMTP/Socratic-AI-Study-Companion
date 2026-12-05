@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Socratic AI Study Companion — Trợ lý học tập</title>
     <script>
         (function () {
@@ -226,6 +226,10 @@
 
         h1, h2, h3, h4, button, .nav-item, .brand-logo, .stat-value, .pomo-digits {
             font-family: var(--font-heading);
+        }
+
+        button {
+            touch-action: manipulation;
         }
 
         :focus-visible {
@@ -542,6 +546,7 @@
             font-weight: 700;
             font-variant-numeric: tabular-nums;
             cursor: pointer;
+            white-space: nowrap;
         }
 
         /* ==================== NÚT BẤM ==================== */
@@ -559,6 +564,7 @@
             align-items: center;
             justify-content: center;
             gap: 8px;
+            white-space: nowrap;
             box-shadow: var(--shadow-sm);
             transition: background-color 0.16s ease, transform 0.14s ease, opacity 0.16s ease;
         }
@@ -585,6 +591,7 @@
             align-items: center;
             justify-content: center;
             gap: 7px;
+            white-space: nowrap;
             box-shadow: var(--shadow-sm);
             transition: background-color 0.16s ease, border-color 0.16s ease;
         }
@@ -737,6 +744,9 @@
             grid-template-columns: repeat(4, 1fr);
             gap: 14px;
             margin-bottom: 20px;
+        }
+        .stats-grid-3 {
+            grid-template-columns: repeat(3, 1fr);
         }
         .stat-card {
             background: var(--bg-surface);
@@ -952,7 +962,7 @@
         .drawer-body {
             flex: 1;
             overflow-y: auto;
-            padding: 20px 22px 28px;
+            padding: 20px 22px calc(28px + env(safe-area-inset-bottom));
             display: flex;
             flex-direction: column;
             gap: 16px;
@@ -1263,6 +1273,8 @@
             border-radius: 18px;
             font-size: 0.94rem;
             line-height: 1.62;
+            overflow-wrap: anywhere;
+            word-break: break-word;
         }
         .msg-user {
             align-self: flex-end;
@@ -1420,6 +1432,7 @@
         /* ==================== TABLES ==================== */
         .table-wrap {
             overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
             border: 1px solid var(--border-subtle);
             border-radius: var(--radius-md);
             background: var(--bg-surface);
@@ -1586,6 +1599,8 @@
         .focus-overlay {
             position: fixed;
             inset: 0;
+            height: 100dvh;
+            min-height: 100dvh;
             z-index: 9999;
             display: none;
             align-items: center;
@@ -1979,6 +1994,8 @@
         .modal-box {
             width: 100%;
             max-width: 430px;
+            max-height: calc(100dvh - 32px);
+            overflow-y: auto;
             background: var(--bg-surface);
             border: 1px solid var(--border-subtle);
             border-radius: var(--radius-xl);
@@ -2128,54 +2145,156 @@
             .collapse-btn { display: none; }
             .mobile-menu-btn { display: inline-flex; }
 
-            .stats-grid { grid-template-columns: repeat(2, 1fr); }
+            .stats-grid, .stats-grid-3 { grid-template-columns: repeat(2, 1fr); }
             .today-summary-grid { grid-template-columns: repeat(2, 1fr); }
             .grid-2col { grid-template-columns: 1fr; }
             .page-container { padding: 20px 20px 56px; }
             .topbar { padding: 12px 20px; }
         }
 
-        @media (max-width: 600px) {
-            .stats-grid, .today-summary-grid, .today-grid-2col, .choice-grid-3 { grid-template-columns: 1fr; }
+        @media (max-width: 768px) {
+            .finto-input,
+            .finto-select,
+            .chat-level-select,
+            table.finto-table td input,
+            .focus-task-input {
+                font-size: 16px;
+            }
+
+            .stats-grid,
+            .stats-grid-3,
+            .today-summary-grid,
+            .today-grid-2col,
+            .choice-grid-3 {
+                grid-template-columns: 1fr;
+            }
             .today-grid-2col { gap: 18px; }
-            .page-container { padding: 18px 16px 56px; }
-            .topbar { padding: 12px 16px; }
-            .finto-card { padding: 18px; }
+            .today-progress-bar { gap: 8px 12px; }
+
+            .page-container { padding: 16px 14px calc(56px + env(safe-area-inset-bottom)); }
+            .topbar { padding: 10px 14px; gap: 8px; }
+            .topbar-right { gap: 6px; }
+            .topbar-right .btn-white-pill { padding: 8px 12px; font-size: 0.8rem; }
+            .mini-pomo-pill { padding: 6px 10px; font-size: 0.78rem; }
+            .breadcrumb-category, .breadcrumb-sep { display: none; }
+
+            .page-header { align-items: flex-start; gap: 10px; margin-bottom: 18px; }
             .page-title { font-size: 1.32rem; }
-            .chat-card { height: calc(100dvh - 190px); min-height: 440px; }
-            .msg-bubble { max-width: 92%; }
-            .chat-controls-bar { align-items: stretch; }
-            .chat-mode-pills { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
-            .mode-pill { justify-content: center; text-align: center; }
-            .chat-level-select { width: 100%; }
-            .quiz-doc-row { flex-direction: column; }
+            .finto-card { padding: 16px; }
+            .modal-box { padding: 22px 18px; }
+
             .materials-drawer { width: 100vw; border-left: none; }
             .stepper-btn { width: 40px; height: 40px; }
             .priority-move-btn { width: 44px; height: 44px; }
-            .topbar-right .btn-white-pill { padding: 9px 14px; font-size: 0.82rem; }
-            .breadcrumb-category, .breadcrumb-sep { display: none; }
-            .chat-input-bar { flex-direction: column; }
-            .chat-input-bar button { width: 100%; }
-            .toast-container {
-                left: 16px;
-                right: 16px;
-                bottom: 16px;
-                max-width: none;
-                align-items: stretch;
+            .hours-adjust-row { flex-wrap: wrap; }
+            .quiz-doc-row { flex-direction: column; }
+
+            .chat-card {
+                height: auto;
+                min-height: calc(100dvh - 150px);
             }
-            .view-tabs {
+            .chat-messages {
+                min-height: 280px;
+                max-height: 54dvh;
+                overscroll-behavior: contain;
+                -webkit-overflow-scrolling: touch;
+                padding-right: 4px;
+            }
+            .msg-bubble {
+                max-width: 92%;
+                padding: 12px 14px;
+            }
+            .prompt-suggestions {
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: none;
+                padding-bottom: 2px;
+            }
+            .prompt-suggestions::-webkit-scrollbar { display: none; }
+            .prompt-chip {
+                flex-shrink: 0;
+                white-space: nowrap;
+            }
+            .chat-controls-bar {
+                align-items: stretch;
+                gap: 8px;
+            }
+            .chat-mode-pills {
+                width: 100%;
                 display: grid;
-                grid-template-columns: repeat(3, 1fr);
+                grid-template-columns: 1fr 1fr;
+            }
+            .mode-pill {
+                justify-content: center;
+                text-align: center;
+            }
+            .chat-level-select {
+                width: 100%;
+                min-width: 0;
+            }
+            .chat-input-bar {
+                flex-direction: row;
+                align-items: center;
+                gap: 8px;
+            }
+            .chat-input-bar .finto-input {
+                flex: 1;
+                min-width: 0;
+            }
+            .chat-input-bar button {
+                width: auto;
+                flex-shrink: 0;
+                padding: 10px 18px;
+            }
+
+            .view-tabs {
+                display: flex;
+                flex-wrap: nowrap;
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                scrollbar-width: none;
                 width: 100%;
             }
+            .view-tabs::-webkit-scrollbar { display: none; }
             .view-tab {
-                padding: 8px 6px;
-                font-size: 0.78rem;
-                line-height: 1.25;
+                flex: 1 0 auto;
+                white-space: nowrap;
+                padding: 8px 12px;
+                font-size: 0.82rem;
                 text-align: center;
-                display: flex;
+                display: inline-flex;
                 align-items: center;
                 justify-content: center;
+            }
+            table.finto-table { min-width: 640px; }
+            .plan-actions-group { width: 100%; }
+
+            .focus-overlay {
+                padding: calc(64px + env(safe-area-inset-top)) 18px calc(32px + env(safe-area-inset-bottom));
+                gap: 24px;
+            }
+            .focus-overlay-close {
+                top: calc(16px + env(safe-area-inset-top));
+                right: 16px;
+            }
+            .focus-ring-wrap.is-overlay {
+                width: 220px;
+                height: 220px;
+            }
+            .focus-overlay .pomo-digits {
+                font-size: 2.9rem;
+            }
+            .focus-overlay-controls {
+                margin-top: 20px;
+            }
+
+            .toast-container {
+                left: 14px;
+                right: 14px;
+                bottom: calc(14px + env(safe-area-inset-bottom));
+                max-width: none;
+                align-items: stretch;
             }
         }
 
@@ -2516,7 +2635,7 @@
                     <button type="button" class="btn-dark-pill" onclick="refreshAnalytics()">Cập nhật số liệu</button>
                 </div>
 
-                <div class="stats-grid" style="grid-template-columns: repeat(3, 1fr);">
+                <div class="stats-grid stats-grid-3">
                     <div class="stat-card">
                         <div class="stat-label">Trên trường</div>
                         <div id="anaClassCount" class="stat-value">0 môn</div>
@@ -2689,7 +2808,7 @@
                                 <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--week-study-bg); border:1px solid var(--week-study-border); display:inline-block;"></span>Buổi tự học</span>
                             </div>
                         </div>
-                        <div style="overflow-x:auto;"><div id="weekGrid"></div></div>
+                        <div style="overflow-x:auto; -webkit-overflow-scrolling: touch;"><div id="weekGrid"></div></div>
                         <p id="weekEmptyHint" class="card-caption" style="margin-top:14px; margin-bottom:0;">Chưa có buổi tự học nào. Vào <button type="button" style="background:none;border:none;color:var(--primary);font-weight:600;cursor:pointer;padding:0;text-decoration:underline;font-family:inherit;font-size:inherit;" onclick="navigateTo('ai-scheduler')">Tạo lịch tự học</button> để xếp lịch ngay.</p>
                     </div>
                 </div>

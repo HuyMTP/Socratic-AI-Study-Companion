@@ -789,6 +789,15 @@ async function handleFileUpload(fileList) {
 // ============================================================
 // GIA SƯ AI (CHAT)
 // ============================================================
+function scrollChatToBottom(boxId = 'chatBox') {
+    const fn = () => {
+        const box = document.getElementById(boxId);
+        if (box) box.scrollTop = box.scrollHeight;
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(fn);
+    else fn();
+}
+
 function appendBubble(boxId, role, content) {
     const box = document.getElementById(boxId);
     const div = document.createElement('div');
@@ -796,7 +805,7 @@ function appendBubble(boxId, role, content) {
     if (role === 'user') div.textContent = content;
     else setAssistantContent(div, content);
     box.appendChild(div);
-    box.scrollTop = box.scrollHeight;
+    scrollChatToBottom(boxId);
     return div;
 }
 
@@ -859,7 +868,7 @@ async function sendChatMessage(e) {
     } finally {
         chatBusy = false;
         if (sendBtn) sendBtn.disabled = false;
-        document.getElementById('chatBox').scrollTop = document.getElementById('chatBox').scrollHeight;
+        scrollChatToBottom('chatBox');
         saveLocalSoon();
     }
 }
