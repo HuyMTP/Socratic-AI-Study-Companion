@@ -522,7 +522,7 @@ function setTheme(theme) {
     const next = theme === 'dark' ? 'dark' : 'light';
     try { localStorage.setItem(STORE.theme, next); } catch (e) { /* bỏ qua */ }
     applyTheme(next);
-    showToast(next === 'dark' ? 'Đã chuyển sang chế độ Tối dịu mắt.' : 'Đã chuyển sang chế độ Sáng.');
+    showToast(next === 'dark' ? 'Đã chuyển sang chế độ Tối.' : 'Đã chuyển sang chế độ Sáng.');
 }
 
 // ============================================================
