@@ -2550,6 +2550,26 @@
         .account-actions-grid button {
             width: 100%;
         }
+        #dashboardGreetingTitle {
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+        .account-settings-card {
+            justify-content: flex-start;
+            gap: 0;
+        }
+        .profile-local-note {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-top: 4px;
+            margin-bottom: 0;
+            line-height: 1.45;
+        }
+        .account-actions-footer {
+            border-top: 1px solid var(--border-subtle);
+            padding-top: 16px;
+            margin-top: 16px;
+        }
 
         /* ==================== MODAL & TOAST ==================== */
         .modal-backdrop {
@@ -2948,11 +2968,11 @@
             </button>
         </div>
 
-        <!-- 1. HÔM NAY -->
+        <!-- 1. TỔNG QUAN -->
         <div class="nav-section">
             <button class="nav-item active" data-page="dashboard" onclick="navigateTo('dashboard')">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
-                <span>Hôm nay</span>
+                <span>Tổng quan</span>
             </button>
         </div>
 
@@ -3017,9 +3037,9 @@
                     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
                 </button>
                 <div class="breadcrumb-box">
-                    <span id="bcCategory" class="breadcrumb-category">Tổng quan</span>
-                    <span class="breadcrumb-sep">/</span>
-                    <span id="bcPage" class="breadcrumb-page">Hôm nay</span>
+                    <span id="bcCategory" class="breadcrumb-category" style="display:none;">Tổng quan</span>
+                    <span id="bcSep" class="breadcrumb-sep" style="display:none;">/</span>
+                    <span id="bcPage" class="breadcrumb-page">Tổng quan</span>
                 </div>
             </div>
 
@@ -3037,11 +3057,11 @@
 
         <main class="page-container">
 
-            <!-- ==================== TRANG 1: HÔM NAY (DASHBOARD) ==================== -->
+            <!-- ==================== TRANG 1: TỔNG QUAN (DASHBOARD) ==================== -->
             <section id="page-dashboard" class="page-view active">
                 <div class="page-header">
                     <div>
-                        <h1 class="page-title">Hôm nay</h1>
+                        <h1 id="dashboardGreetingTitle" class="page-title">Xin chào, bạn</h1>
                         <p class="page-subtitle">Buổi tự học, hạn nộp sắp tới và tiến độ ôn tập của bạn.</p>
                     </div>
                 </div>
@@ -3090,7 +3110,7 @@
 
                     <div id="chatBox" class="chat-messages">
                         <div class="msg-bubble msg-assistant">
-                            Xin chào! Tải tài liệu ở mục <strong>Tài liệu học</strong> hoặc nhập câu hỏi bên dưới để bắt đầu nhé.
+                            Xin chào<span id="tutorGreetingName"></span>! Tải tài liệu ở mục <strong>Tài liệu học</strong> hoặc nhập câu hỏi bên dưới để bắt đầu nhé.
                         </div>
                     </div>
 
@@ -3283,7 +3303,7 @@
 
                 <div class="settings-grid">
                     <!-- Thẻ 1 (Trên, bên trái): Tài khoản & Đồng bộ -->
-                    <div class="finto-card settings-card">
+                    <div class="finto-card settings-card account-settings-card">
                         <div class="settings-block">
                             <span class="settings-sub-label">Tài khoản &amp; Đồng bộ</span>
 
@@ -3304,17 +3324,20 @@
                             </form>
 
                             <p id="profileStatusDesc" class="card-caption profile-sync-meta">Đăng nhập để đồng bộ Thời khóa biểu, Bài tập và Tiến độ học giữa các thiết bị.</p>
+                            <p class="profile-local-note">Tài liệu tải lên chỉ lưu trên trình duyệt của bạn.</p>
                         </div>
 
-                        <div id="profileLoggedOutActions">
-                            <button type="button" id="profileLoginBtn" class="btn-white-pill" style="width:100%;" onclick="openAuthModal()">Đăng nhập / Đăng ký</button>
-                        </div>
+                        <div class="account-actions-footer">
+                            <div id="profileLoggedOutActions">
+                                <button type="button" id="profileLoginBtn" class="btn-white-pill" style="width:100%;" onclick="openAuthModal()">Đăng nhập / Đăng ký</button>
+                            </div>
 
-                        <div id="profileLoggedInActions" class="account-actions-grid" style="display:none;">
-                            <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
-                            <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại dữ liệu</button>
-                            <button type="button" class="btn-dark-pill" onclick="logoutUser()">Đăng xuất</button>
-                            <button type="button" class="btn-dark-pill btn-danger-pill" onclick="deleteAccount()">Xóa tài khoản</button>
+                            <div id="profileLoggedInActions" class="account-actions-grid" style="display:none;">
+                                <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
+                                <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại dữ liệu</button>
+                                <button type="button" class="btn-dark-pill" onclick="logoutUser()">Đăng xuất</button>
+                                <button type="button" class="btn-dark-pill btn-danger-pill" onclick="deleteAccount()">Xóa tài khoản</button>
+                            </div>
                         </div>
                     </div>
 
@@ -3399,7 +3422,7 @@
 
                         <div class="settings-block">
                             <h4 class="card-title" style="font-size:0.95rem;">Mốc cảnh báo bài tập</h4>
-                            <p class="card-caption" style="margin-bottom:4px; font-size:0.84rem;">Tô nổi bài tập sắp đến hạn trong mục Sắp đến hạn ở trang Hôm nay.</p>
+                            <p class="card-caption" style="margin-bottom:4px; font-size:0.84rem;">Tô nổi bài tập sắp đến hạn trong mục Sắp đến hạn ở trang Tổng quan.</p>
                             <div class="settings-seg-group" role="group" aria-label="Chọn mốc cảnh báo hạn nộp">
                                 <button type="button" id="dueAlert24Btn" class="settings-seg-btn" aria-pressed="false" onclick="setDeadlineAlertHours(24)">24 giờ</button>
                                 <button type="button" id="dueAlert48Btn" class="settings-seg-btn active" aria-pressed="true" onclick="setDeadlineAlertHours(48)">48 giờ</button>
@@ -3459,7 +3482,7 @@
                         <p id="quizLevelResult" class="card-caption" style="color:var(--text-primary); font-weight:600;"></p>
                         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:18px;">
                             <button type="button" class="btn-white-pill" onclick="renderQuizSetup()">Làm bộ câu hỏi khác</button>
-                            <button type="button" class="btn-dark-pill" onclick="navigateTo('dashboard')">Về trang Hôm nay</button>
+                            <button type="button" class="btn-dark-pill" onclick="navigateTo('dashboard')">Về trang Tổng quan</button>
                         </div>
                     </div>
                 </div>

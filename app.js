@@ -4,7 +4,7 @@
 
 // Bản đồ thông tin các trang trong thanh điều hướng
 const PAGE_META = {
-    'dashboard':        { category: 'Tổng quan', title: 'Hôm nay' },
+    'dashboard':        { category: 'Tổng quan', title: 'Tổng quan', singleCrumb: true },
     'socratic-ai':      { category: 'Học tập',   title: 'Gia sư AI' },
     'my-materials':     { category: 'Học tập',   title: 'Tài liệu học' },
     'quiz':             { category: 'Học tập',   title: 'Quiz ôn tập' },
@@ -748,10 +748,17 @@ function navigateTo(pageId, pushUrl = true) {
         btn.classList.toggle('active', btn.getAttribute('data-page') === navActivePage);
     });
 
+    const meta = PAGE_META[pageId];
+    const isSingle = Boolean(meta && meta.singleCrumb);
     const bcCat = document.getElementById('bcCategory');
-    if (bcCat) bcCat.textContent = PAGE_META[pageId].category;
+    if (bcCat) {
+        bcCat.textContent = meta.category;
+        bcCat.style.display = isSingle ? 'none' : '';
+    }
+    const bcSep = document.getElementById('bcSep');
+    if (bcSep) bcSep.style.display = isSingle ? 'none' : '';
     const bcPage = document.getElementById('bcPage');
-    if (bcPage) bcPage.textContent = PAGE_META[pageId].title;
+    if (bcPage) bcPage.textContent = meta.title;
 
     closeMobileSidebar();
 
@@ -1133,11 +1140,31 @@ function appendBubble(boxId, role, content) {
     return div;
 }
 
+function appendTutorGreetingBubble(box) {
+    if (!box) return;
+    const div = document.createElement('div');
+    div.className = 'msg-bubble msg-assistant';
+    const nameSpan = document.createElement('span');
+    nameSpan.id = 'tutorGreetingName';
+    const strong = document.createElement('strong');
+    strong.textContent = 'Tài liệu học';
+    div.append(
+        'Xin chào',
+        nameSpan,
+        '! Tải tài liệu ở mục ',
+        strong,
+        ' hoặc nhập câu hỏi bên dưới để bắt đầu nhé.'
+    );
+    box.appendChild(div);
+    syncDisplayNameAcrossUI();
+    scrollChatToBottom(box.id || 'chatBox');
+}
+
 function renderChatFromState() {
     const box = document.getElementById('chatBox');
     if (!box) return;
     box.innerHTML = '';
-    if (state.messages.length === 0) appendBubble('chatBox', 'assistant', GREETING);
+    if (state.messages.length === 0) appendTutorGreetingBubble(box);
     else state.messages.forEach(m => appendBubble('chatBox', m.role, m.content));
 }
 
@@ -2372,6 +2399,18 @@ function recordLastSyncTime(session = state.session) {
     applySessionUI();
 }
 
+function syncDisplayNameAcrossUI() {
+    const name = state.session ? getDisplayName(state.session) : '';
+    const dashTitle = document.getElementById('dashboardGreetingTitle');
+    if (dashTitle) {
+        dashTitle.textContent = name ? ('Xin chào, ' + name) : 'Xin chào, bạn';
+    }
+    const tutorNameEl = document.getElementById('tutorGreetingName');
+    if (tutorNameEl) {
+        tutorNameEl.textContent = name ? (' ' + name) : '';
+    }
+}
+
 function applySessionUI() {
     const btn = document.getElementById('navbarUserBtn');
     const title = document.getElementById('profileStatusTitle');
@@ -2425,6 +2464,7 @@ function applySessionUI() {
         btn.textContent = '';
         btn.append(left, right);
     }
+    syncDisplayNameAcrossUI();
 }
 
 function startRenameDisplayName() {
