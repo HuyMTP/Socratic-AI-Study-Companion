@@ -439,6 +439,8 @@ function exportLocalBackupJson() {
 }
 
 let applyingTodayAlerts = false;
+let todayAlertObserver = null;
+
 function applyDeadlineAlertHighlights() {
     const card = document.getElementById('todayCard');
     if (!card || applyingTodayAlerts) return;
@@ -448,8 +450,9 @@ function applyDeadlineAlertHighlights() {
     const maxDays = Math.ceil((Number(userSettings.deadlineAlertHours) || 48) / 24);
 
     applyingTodayAlerts = true;
+    if (todayAlertObserver) todayAlertObserver.disconnect();
     try {
-        Array.from(dueCol.children).forEach(node => {
+        Array.from(dueCol.children).slice(1).forEach(node => {
             if (node.tagName !== 'DIV' || node.classList.contains('today-review-inline')) return;
             if (node.querySelector('button')) return;
             if (!node.dataset.baseText) {
@@ -458,26 +461,34 @@ function applyDeadlineAlertHighlights() {
                 node.dataset.baseText = (clone.textContent || '').trim();
             }
             const baseText = node.dataset.baseText;
+            if (!baseText) return;
             const isToday = /·\s*hôm nay\s*$/i.test(baseText);
             const daysMatch = baseText.match(/·\s*còn\s+(\d+)\s+ngày\s*$/i);
             const days = isToday ? 0 : (daysMatch ? parseInt(daysMatch[1], 10) : null);
+            const desiredState = (days !== null && days <= maxDays) ? (days === 0 ? 'today' : 'urgent') : 'plain';
+            if (node.dataset.alertState === desiredState) return;
+            node.dataset.alertState = desiredState;
 
             node.classList.remove('today-due-urgent', 'is-today');
             node.querySelectorAll('.today-due-badge').forEach(b => b.remove());
 
-            if (days !== null && days <= maxDays) {
+            if (desiredState !== 'plain') {
                 node.classList.add('today-due-urgent');
-                if (days === 0) node.classList.add('is-today');
+                if (desiredState === 'today') node.classList.add('is-today');
                 node.textContent = baseText;
                 const badge = document.createElement('span');
                 badge.className = 'today-due-badge';
-                badge.textContent = days === 0 ? 'Hôm nay' : 'Sắp hạn';
+                badge.textContent = desiredState === 'today' ? 'Hôm nay' : 'Sắp hạn';
                 node.appendChild(badge);
             } else {
                 node.textContent = baseText;
             }
         });
     } finally {
+        if (todayAlertObserver) {
+            todayAlertObserver.takeRecords();
+            todayAlertObserver.observe(card, { childList: true });
+        }
         applyingTodayAlerts = false;
     }
 }
@@ -486,10 +497,10 @@ function initTodayAlertObserver() {
     const card = document.getElementById('todayCard');
     if (!card || card._alertObserverBound || typeof MutationObserver === 'undefined') return;
     card._alertObserverBound = true;
-    const obs = new MutationObserver(() => {
+    todayAlertObserver = new MutationObserver(() => {
         if (!applyingTodayAlerts) applyDeadlineAlertHighlights();
     });
-    obs.observe(card, { childList: true, subtree: true });
+    todayAlertObserver.observe(card, { childList: true });
 }
 
 function setTheme(theme) {
@@ -581,25 +592,29 @@ function setAssistantContent(el, text) {
 // ============================================================
 // KHỞI TẠO TRANG
 // ============================================================
+function safeInitStep(fn) {
+    try { fn(); } catch (err) { console.error('Lỗi khởi tạo:', err); }
+}
+
 window.addEventListener('DOMContentLoaded', () => {
-    applyTheme(getSavedTheme());
-    restoreLocalState();
+    safeInitStep(() => applyTheme(getSavedTheme()));
+    safeInitStep(() => restoreLocalState());
     const initDurations = getPomoDurations();
     pomo.total = initDurations.focusSec;
     pomo.remain = initDurations.focusSec;
-    renderTable('ttBody', state.timetable, 5);
-    renderTable('dlBody', state.deadlines, 4);
-    syncSubjectPriorityFromTables();
-    renderSchedulerUI();
-    applySettingsUI();
-    renderChatFromState();
-    updateDocsState();
-    applySessionUI();
-    updatePomoUI();
-    renderFocusTasks();
-    initMaterialsDropZone();
-    initTodayAlertObserver();
-    applyDeadlineAlertHighlights();
+    safeInitStep(() => renderTable('ttBody', state.timetable, 5));
+    safeInitStep(() => renderTable('dlBody', state.deadlines, 4));
+    safeInitStep(() => syncSubjectPriorityFromTables());
+    safeInitStep(() => renderSchedulerUI());
+    safeInitStep(() => applySettingsUI());
+    safeInitStep(() => renderChatFromState());
+    safeInitStep(() => updateDocsState());
+    safeInitStep(() => applySessionUI());
+    safeInitStep(() => updatePomoUI());
+    safeInitStep(() => renderFocusTasks());
+    safeInitStep(() => initMaterialsDropZone());
+    safeInitStep(() => initTodayAlertObserver());
+    safeInitStep(() => applyDeadlineAlertHighlights());
 
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
@@ -716,8 +731,10 @@ function navigateTo(pageId, pushUrl = true) {
         btn.classList.toggle('active', btn.getAttribute('data-page') === navActivePage);
     });
 
-    document.getElementById('bcCategory').textContent = PAGE_META[pageId].category;
-    document.getElementById('bcPage').textContent = PAGE_META[pageId].title;
+    const bcCat = document.getElementById('bcCategory');
+    if (bcCat) bcCat.textContent = PAGE_META[pageId].category;
+    const bcPage = document.getElementById('bcPage');
+    if (bcPage) bcPage.textContent = PAGE_META[pageId].title;
 
     closeMobileSidebar();
 
@@ -736,7 +753,8 @@ function navigateTo(pageId, pushUrl = true) {
 }
 
 function toggleSidebar() {
-    document.getElementById('appSidebar').classList.toggle('collapsed');
+    const sb = document.getElementById('appSidebar');
+    if (sb) sb.classList.toggle('collapsed');
 }
 
 // ============================================================
@@ -744,12 +762,14 @@ function toggleSidebar() {
 // ============================================================
 function renderTable(tbodyId, rows, colCount) {
     const tbody = document.getElementById(tbodyId);
+    if (!tbody) return;
     tbody.innerHTML = '';
     rows.forEach(r => addRow(tbodyId, colCount, r));
 }
 
 function addRow(tbodyId, colCount, values = []) {
     const tbody = document.getElementById(tbodyId);
+    if (!tbody) return;
     const tr = document.createElement('tr');
     for (let i = 0; i < colCount; i++) {
         const td = document.createElement('td');
@@ -834,14 +854,17 @@ function refreshDashboardAndAnalytics() {
     const docCountEl = document.getElementById('dashDocCount');
     if (docCountEl) docCountEl.textContent = state.uploadedFileCount;
 
-    document.getElementById('anaClassCount').textContent = tt.length + ' môn';
+    const anaClassEl = document.getElementById('anaClassCount');
+    if (anaClassEl) anaClassEl.textContent = tt.length + ' môn';
     let totalHrs = 0;
     dl.forEach(r => {
         const h = parseFloat((r[3] || '0').replace(',', '.'));
         if (!isNaN(h) && h > 0) totalHrs += h;
     });
-    document.getElementById('anaTotalHours').textContent = totalHrs.toFixed(1) + 'h';
-    document.getElementById('anaScheduledCount').textContent = state.scheduleResult.length + ' phiên';
+    const anaHoursEl = document.getElementById('anaTotalHours');
+    if (anaHoursEl) anaHoursEl.textContent = totalHrs.toFixed(1) + 'h';
+    const anaSchedEl = document.getElementById('anaScheduledCount');
+    if (anaSchedEl) anaSchedEl.textContent = state.scheduleResult.length + ' phiên';
 
     syncSubjectPriorityFromTables();
     saveLocalSoon();
@@ -1083,6 +1106,7 @@ function scrollChatToBottom(boxId = 'chatBox') {
 
 function appendBubble(boxId, role, content) {
     const box = document.getElementById(boxId);
+    if (!box) return null;
     const div = document.createElement('div');
     div.className = `msg-bubble ${role === 'user' ? 'msg-user' : 'msg-assistant'}`;
     if (role === 'user') div.textContent = content;
@@ -1094,6 +1118,7 @@ function appendBubble(boxId, role, content) {
 
 function renderChatFromState() {
     const box = document.getElementById('chatBox');
+    if (!box) return;
     box.innerHTML = '';
     if (state.messages.length === 0) appendBubble('chatBox', 'assistant', GREETING);
     else state.messages.forEach(m => appendBubble('chatBox', m.role, m.content));
@@ -1102,7 +1127,8 @@ function renderChatFromState() {
 function clearChat() {
     state.messages = [];
     storageRemove(localStorage, STORE.chat);
-    document.getElementById('chatBox').innerHTML = '';
+    const box = document.getElementById('chatBox');
+    if (box) box.innerHTML = '';
     appendBubble('chatBox', 'assistant', 'Đã làm mới cuộc trò chuyện. Bạn muốn hỏi phần kiến thức nào tiếp theo?');
 }
 
@@ -1117,7 +1143,7 @@ async function sendChatMessage(e) {
     e.preventDefault();
     if (chatBusy) return;
     const inp = document.getElementById('chatInput');
-    const prompt = inp.value.trim();
+    const prompt = inp ? inp.value.trim() : '';
     if (!prompt) return;
 
     const sendBtn = e.target.querySelector('button[type="submit"]');
@@ -1128,8 +1154,10 @@ async function sendChatMessage(e) {
     state.messages.push({ role: 'user', content: prompt });
     appendBubble('chatBox', 'user', prompt);
 
-    const mode = document.querySelector('input[name="ai_mode"]:checked').value;
-    const level = document.getElementById('aiLevel').value;
+    const modeEl = document.querySelector('input[name="ai_mode"]:checked');
+    const levelEl = document.getElementById('aiLevel');
+    const mode = modeEl ? modeEl.value : 'Giải thích khái niệm';
+    const level = levelEl ? levelEl.value : 'Vừa phải';
     const loadingBubble = appendBubble('chatBox', 'assistant', '*Gia sư đang suy nghĩ...*');
 
     try {
@@ -2136,16 +2164,18 @@ function applySessionUI() {
     if (state.session) {
         left.textContent = String(state.session.email || '').split('@')[0];
         right.textContent = '▾';
-        title.textContent = 'Đã kết nối: ' + state.session.email;
-        desc.textContent = 'Tài khoản của bạn đã sẵn sàng đồng bộ Thời khóa biểu, Bài tập và Tiến độ học.';
+        if (title) title.textContent = 'Đã kết nối: ' + state.session.email;
+        if (desc) desc.textContent = 'Tài khoản của bạn đã sẵn sàng đồng bộ Thời khóa biểu, Bài tập và Tiến độ học.';
     } else {
         left.textContent = 'Đăng nhập / Đăng ký';
         right.textContent = '→';
-        title.textContent = 'Chưa đăng nhập';
-        desc.textContent = 'Đăng nhập bằng nút ở góc trên bên phải để lưu Thời khóa biểu và Bài tập lên tài khoản của bạn.';
+        if (title) title.textContent = 'Chưa đăng nhập';
+        if (desc) desc.textContent = 'Đăng nhập bằng nút ở góc trên bên phải để lưu Thời khóa biểu và Bài tập lên tài khoản của bạn.';
     }
-    btn.textContent = '';
-    btn.append(left, right);
+    if (btn) {
+        btn.textContent = '';
+        btn.append(left, right);
+    }
 }
 
 let authBusy = false;
@@ -2159,24 +2189,32 @@ function clearAuthInputs() {
 
 function openAuthModal() {
     clearAuthInputs();
-    document.getElementById('authLoggedOutView').style.display = state.session ? 'none' : 'block';
-    document.getElementById('authLoggedInView').style.display = state.session ? 'block' : 'none';
-    if (state.session) {
-        document.getElementById('loggedEmailText').textContent = 'Email: ' + state.session.email;
+    const outView = document.getElementById('authLoggedOutView');
+    const inView = document.getElementById('authLoggedInView');
+    const emailTxt = document.getElementById('loggedEmailText');
+    const modal = document.getElementById('authModal');
+    if (outView) outView.style.display = state.session ? 'none' : 'block';
+    if (inView) inView.style.display = state.session ? 'block' : 'none';
+    if (state.session && emailTxt) {
+        emailTxt.textContent = 'Email: ' + state.session.email;
     }
-    document.getElementById('authModal').classList.add('open');
+    if (modal) modal.classList.add('open');
 }
 
 function closeAuthModal() {
     clearAuthInputs();
-    document.getElementById('authModal').classList.remove('open');
+    const modal = document.getElementById('authModal');
+    if (modal) modal.classList.remove('open');
 }
 
 function switchAuthTab(mode) {
     state.authMode = mode;
-    document.getElementById('tabBtnLogin').classList.toggle('active', mode === 'login');
-    document.getElementById('tabBtnReg').classList.toggle('active', mode === 'reg');
-    document.getElementById('authSubmitBtn').textContent = mode === 'login' ? 'Đăng nhập →' : 'Tạo tài khoản →';
+    const btnLogin = document.getElementById('tabBtnLogin');
+    const btnReg = document.getElementById('tabBtnReg');
+    const submitBtn = document.getElementById('authSubmitBtn');
+    if (btnLogin) btnLogin.classList.toggle('active', mode === 'login');
+    if (btnReg) btnReg.classList.toggle('active', mode === 'reg');
+    if (submitBtn) submitBtn.textContent = mode === 'login' ? 'Đăng nhập →' : 'Tạo tài khoản →';
     clearAuthInputs();
 }
 
@@ -2301,8 +2339,10 @@ function handleSessionReply(data) {
 
 async function submitAuth() {
     if (authBusy) return;
-    const email = document.getElementById('authEmail').value.trim();
-    const password = document.getElementById('authPass').value;
+    const emailEl = document.getElementById('authEmail');
+    const passEl = document.getElementById('authPass');
+    const email = emailEl ? emailEl.value.trim() : '';
+    const password = passEl ? passEl.value : '';
     if (!email || !password) {
         showToast('Vui lòng nhập đầy đủ Email và Mật khẩu.', 'error');
         return;

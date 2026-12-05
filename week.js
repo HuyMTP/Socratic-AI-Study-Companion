@@ -9,6 +9,10 @@ const WEEK_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const PX_PER_MIN = 0.8;
 let weekOffset = 0;                                       // 0 = tuần này, -1 = tuần trước, 1 = tuần sau
 
+function _weekPad2(n) {
+    return typeof pad2 === 'function' ? pad2(n) : String(n).padStart(2, '0');
+}
+
 function getWeekGridRange() {
     try {
         const raw = localStorage.getItem('aistudy.userSettings');
@@ -42,8 +46,8 @@ function weekMonday(offset) {
     return d;
 }
 
-function fmtHM(min) { return `${pad2(Math.floor(min / 60))}:${pad2(min % 60)}`; }
-function fmtDM(d) { return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}`; }
+function fmtHM(min) { return `${_weekPad2(Math.floor(min / 60))}:${_weekPad2(min % 60)}`; }
+function fmtDM(d) { return `${_weekPad2(d.getDate())}/${_weekPad2(d.getMonth() + 1)}`; }
 
 function shiftWeek(delta) {
     weekOffset = delta === 0 ? 0 : weekOffset + delta;
@@ -53,7 +57,8 @@ function shiftWeek(delta) {
 // Trả về các khối cần vẽ cho mỗi cột ngày: [{start, end, title, sub, kind}]
 function weekBlocks(monday) {
     const cols = WEEK_NAMES.map(() => []);
-    collectTable('ttBody').forEach(r => {
+    const ttRows = typeof collectTable === 'function' ? collectTable('ttBody') : [];
+    ttRows.forEach(r => {
         const wd = parseWeekdayIndex(r[1]), s = parseHM(r[2]), e = parseHM(r[3]);
         if (wd !== null && s !== null && e !== null && s < e) cols[wd].push({ start: s, end: e, title: r[0], sub: r[4] || '', kind: 'class' });
     });
@@ -76,7 +81,9 @@ function renderWeek() {
     const title = document.getElementById('weekTitle');
     if (title) title.textContent = `${fmtDM(monday)} – ${fmtDM(sunday)}` + (weekOffset === 0 ? ' (tuần này)' : '');
 
-    const { start: gridStart, end: gridEnd } = getWeekGridRange();
+    const range = getWeekGridRange();
+    const gridStart = Number.isFinite(range.start) ? Math.max(0, Math.min(23 * 60, range.start)) : 6 * 60;
+    const gridEnd = Number.isFinite(range.end) && range.end > gridStart ? Math.min(24 * 60, range.end) : Math.max(gridStart + 60, 22 * 60 + 30);
     const height = (gridEnd - gridStart) * PX_PER_MIN;
     const hourLines = `repeating-linear-gradient(to bottom, transparent 0, transparent ${60 * PX_PER_MIN - 1}px, var(--week-grid-line) ${60 * PX_PER_MIN - 1}px, var(--week-grid-line) ${60 * PX_PER_MIN}px)`;
     const grid = document.createElement('div');
@@ -97,7 +104,7 @@ function renderWeek() {
     // cột giờ
     const hours = document.createElement('div');
     hours.style.cssText = `position:relative; height:${height}px;`;
-    for (let m = gridStart; m <= gridEnd; m += 60) {
+    for (let m = gridStart, guard = 0; m <= gridEnd && guard < 48; m += 60, guard++) {
         const lab = document.createElement('div');
         const topPx = m === gridEnd ? height - 12 : Math.max(0, (m - gridStart) * PX_PER_MIN - 7);
         lab.style.cssText = `position:absolute; top:${topPx}px; right:8px; font-size:0.72rem; font-weight:600; color:var(--text-muted); font-variant-numeric:tabular-nums;`;
