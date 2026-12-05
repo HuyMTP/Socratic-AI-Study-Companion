@@ -1978,6 +1978,148 @@
             box-shadow: var(--shadow-sm);
         }
 
+        /* ==================== SETTINGS 2x2 GRID & CONTROLS ==================== */
+        .settings-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+            align-items: stretch;
+        }
+        .settings-card {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 16px;
+        }
+        .settings-block {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .settings-divider {
+            height: 1px;
+            background: var(--border-subtle);
+            margin: 2px 0;
+        }
+        .settings-sub-label {
+            font-family: var(--font-heading);
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+        }
+        .settings-seg-group {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            background: var(--bg-elevated);
+            padding: 5px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--border-subtle);
+        }
+        .settings-seg-btn {
+            flex: 1 1 auto;
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            padding: 8px 12px;
+            min-height: 38px;
+            border-radius: 8px;
+            font-size: 0.84rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: center;
+            transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+        }
+        .settings-seg-btn:hover { color: var(--text-primary); }
+        .settings-seg-btn.active {
+            background: var(--bg-surface);
+            color: var(--primary);
+            box-shadow: var(--shadow-sm);
+        }
+        .settings-toggle-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .settings-toggle-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 10px 12px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-md);
+        }
+        .settings-toggle-text {
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            line-height: 1.35;
+        }
+        .toggle-switch {
+            position: relative;
+            width: 44px;
+            height: 24px;
+            flex-shrink: 0;
+            border-radius: var(--radius-pill);
+            border: 1px solid var(--border-subtle);
+            background: var(--track-bg);
+            cursor: pointer;
+            padding: 0;
+            transition: background-color 0.18s ease, border-color 0.18s ease;
+        }
+        .toggle-switch-knob {
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: var(--bg-surface);
+            box-shadow: var(--shadow-sm);
+            transition: transform 0.18s ease;
+            pointer-events: none;
+        }
+        .toggle-switch.on {
+            background: var(--primary);
+            border-color: var(--primary);
+        }
+        .toggle-switch.on .toggle-switch-knob {
+            transform: translateX(20px);
+        }
+
+        .today-due-urgent {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: var(--warning-soft);
+            color: var(--warning-text);
+            padding: 7px 10px !important;
+            border-radius: 8px;
+            border-bottom: none !important;
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+        .today-due-urgent.is-today {
+            background: var(--danger-soft);
+            color: var(--danger-text);
+        }
+        .today-due-badge {
+            font-family: var(--font-heading);
+            font-size: 0.7rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: var(--radius-pill);
+            background: var(--bg-surface);
+            color: inherit;
+            flex-shrink: 0;
+            white-space: nowrap;
+        }
+
         /* ==================== MODAL & TOAST ==================== */
         .modal-backdrop {
             position: fixed;
@@ -2165,7 +2307,8 @@
             .stats-grid-3,
             .today-summary-grid,
             .today-grid-2col,
-            .choice-grid-3 {
+            .choice-grid-3,
+            .settings-grid {
                 grid-template-columns: 1fr;
             }
             .today-grid-2col { gap: 18px; }
@@ -2373,10 +2516,6 @@
             <div class="nav-section-title">
                 <span>Cá nhân</span>
             </div>
-            <button class="nav-item" data-page="profile" onclick="navigateTo('profile')">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-                <span>Tài khoản</span>
-            </button>
             <button class="nav-item" data-page="settings" onclick="navigateTo('settings')">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.05 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
                 <span>Cài đặt</span>
@@ -2600,7 +2739,7 @@
                 <div class="page-header">
                     <div>
                         <h1 class="page-title">Góc tập trung</h1>
-                        <p class="page-subtitle">Học sâu 25 phút, nghỉ ngắn 5 phút.</p>
+                        <p id="focusSubtitle" class="page-subtitle">Học sâu 25 phút, nghỉ ngắn 5 phút.</p>
                     </div>
                 </div>
 
@@ -2654,60 +2793,123 @@
                 </div>
             </section>
 
-            <!-- ==================== TRANG 9: TÀI KHOẢN ==================== -->
-            <section id="page-profile" class="page-view">
-                <div class="page-header">
-                    <div>
-                        <h1 class="page-title">Tài khoản</h1>
-                    </div>
-                </div>
-
-                <div class="finto-card" style="max-width:600px;">
-                    <h3 id="profileStatusTitle" class="card-title" style="font-size:1.15rem; margin-bottom:8px;">Chưa đăng nhập</h3>
-                    <p id="profileStatusDesc" class="card-caption">Đăng nhập để đồng bộ Thời khóa biểu, Bài tập và Tiến độ học giữa các thiết bị.</p>
-                    <p class="card-caption" style="margin-top:10px;">
-                        Tài liệu tải lên chỉ lưu trên trình duyệt của bạn.
-                    </p>
-
-                    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:18px;">
-                        <button type="button" class="btn-white-pill" onclick="openAuthModal()">Mở bảng tài khoản</button>
-                        <button type="button" class="btn-dark-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
-                        <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại dữ liệu</button>
-                        <button type="button" class="btn-dark-pill btn-danger-pill" onclick="deleteAccount()">Xóa tài khoản</button>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ==================== TRANG 10: CÀI ĐẶT ==================== -->
+            <!-- ==================== TRANG 9: CÀI ĐẶT (GỘP TÀI KHOẢN & 4 THẺ CHỨC NĂNG) ==================== -->
             <section id="page-settings" class="page-view">
                 <div class="page-header">
                     <div>
                         <h1 class="page-title">Cài đặt</h1>
-                        <p class="page-subtitle">Tùy chỉnh giao diện hiển thị phù hợp với mắt của bạn.</p>
+                        <p class="page-subtitle">Quản lý tài khoản đồng bộ, giao diện, đồng hồ Pomodoro và khung giờ lịch học.</p>
                     </div>
                 </div>
 
-                <div class="grid-2col">
-                    <div class="finto-card">
-                        <h3 class="card-title" style="margin-bottom:6px;">Giao diện Sáng / Tối</h3>
-                        <p class="card-caption">Chọn nền giấy ấm ban ngày hoặc nền tối dịu mắt khi học khuya.</p>
-                        <div class="theme-switch-group" role="group" aria-label="Chọn giao diện sáng hoặc tối">
-                            <button type="button" id="themeBtnLight" class="theme-switch-btn active" aria-pressed="true" onclick="setTheme('light')">
-                                <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-                                <span>Chế độ Sáng</span>
-                            </button>
-                            <button type="button" id="themeBtnDark" class="theme-switch-btn" aria-pressed="false" onclick="setTheme('dark')">
-                                <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-                                <span>Chế độ Tối</span>
-                            </button>
+                <div class="settings-grid">
+                    <!-- Thẻ 1 (Trên, bên trái): Tài khoản & Đồng bộ -->
+                    <div class="finto-card settings-card">
+                        <div class="settings-block">
+                            <span class="settings-sub-label">Tài khoản &amp; Đồng bộ</span>
+                            <h3 id="profileStatusTitle" class="card-title" style="font-size:1.1rem;">Chưa đăng nhập</h3>
+                            <p id="profileStatusDesc" class="card-caption" style="margin-bottom:0;">Đăng nhập để đồng bộ Thời khóa biểu, Bài tập và Tiến độ học giữa các thiết bị.</p>
+                            <p class="card-caption" style="margin-top:4px; margin-bottom:0; font-size:0.82rem; color:var(--text-muted);">
+                                Tài liệu tải lên chỉ lưu trên trình duyệt của bạn.
+                            </p>
+                        </div>
+
+                        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+                            <button type="button" class="btn-white-pill" onclick="openAuthModal()">Mở bảng tài khoản</button>
+                            <button type="button" class="btn-dark-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
+                            <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại dữ liệu</button>
+                            <button type="button" class="btn-dark-pill btn-danger-pill" onclick="deleteAccount()">Xóa tài khoản</button>
                         </div>
                     </div>
 
-                    <div class="finto-card">
-                        <h3 class="card-title" style="margin-bottom:6px;">Socratic AI Study Companion</h3>
-                        <p class="card-caption" style="margin-bottom:0;">
-                            Trợ lý xếp lịch tự học, hỏi đáp Socratic theo tài liệu, ôn tập giãn cách và đồng hồ Pomodoro.
-                        </p>
+                    <!-- Thẻ 2 (Trên, bên phải): Giao diện & Sao lưu cục bộ -->
+                    <div class="finto-card settings-card">
+                        <div class="settings-block">
+                            <span class="settings-sub-label">Giao diện &amp; Sao lưu cục bộ</span>
+                            <h3 class="card-title">Chế độ Sáng / Tối</h3>
+                            <p class="card-caption" style="margin-bottom:4px;">Chọn nền giấy ấm ban ngày hoặc nền tối dịu mắt khi học khuya.</p>
+                            <div>
+                                <div class="theme-switch-group" role="group" aria-label="Chọn giao diện sáng hoặc tối">
+                                    <button type="button" id="themeBtnLight" class="theme-switch-btn active" aria-pressed="true" onclick="setTheme('light')">
+                                        <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+                                        <span>Chế độ Sáng</span>
+                                    </button>
+                                    <button type="button" id="themeBtnDark" class="theme-switch-btn" aria-pressed="false" onclick="setTheme('dark')">
+                                        <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                                        <span>Chế độ Tối</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="settings-divider"></div>
+
+                        <div class="settings-block">
+                            <h4 class="card-title" style="font-size:0.95rem;">Sao lưu dữ liệu trên trình duyệt</h4>
+                            <p class="card-caption" style="margin-bottom:4px; font-size:0.84rem;">Tải về bản sao lưu Thời khóa biểu, Bài tập và Cài đặt hiện tại.</p>
+                            <div>
+                                <button type="button" id="exportBackupBtn" class="btn-dark-pill" onclick="exportLocalBackupJson()">
+                                    <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                    <span>Xuất dữ liệu (.json)</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Thẻ 3 (Dưới, bên trái): Đồng hồ Pomodoro -->
+                    <div class="finto-card settings-card">
+                        <div class="settings-block">
+                            <span class="settings-sub-label">Đồng hồ Pomodoro</span>
+                            <h3 class="card-title">Thời lượng Tập trung / Nghỉ</h3>
+                            <p class="card-caption" style="margin-bottom:4px; font-size:0.84rem;">Cập nhật trực tiếp vào hai phiên Tập trung và Nghỉ của Góc tập trung.</p>
+                            <div class="settings-seg-group" role="group" aria-label="Chọn thời lượng Pomodoro">
+                                <button type="button" id="pomoPreset25Btn" class="settings-seg-btn active" aria-pressed="true" onclick="setPomoPreset('25-5')">25 / 5 phút</button>
+                                <button type="button" id="pomoPreset45Btn" class="settings-seg-btn" aria-pressed="false" onclick="setPomoPreset('45-10')">45 / 10 phút</button>
+                            </div>
+                        </div>
+
+                        <div class="settings-block">
+                            <span class="settings-sub-label">Tùy chọn tự động</span>
+                            <div class="settings-toggle-list">
+                                <div class="settings-toggle-row">
+                                    <span class="settings-toggle-text">Âm chuông báo khi hết giờ</span>
+                                    <button type="button" id="pomoSoundToggle" class="toggle-switch on" role="switch" aria-checked="true" aria-label="Âm chuông báo khi hết giờ" onclick="toggleUserSetting('pomoSound')">
+                                        <span class="toggle-switch-knob"></span>
+                                    </button>
+                                </div>
+                                <div class="settings-toggle-row">
+                                    <span class="settings-toggle-text">Tự động chuyển sang phiên nghỉ</span>
+                                    <button type="button" id="pomoAutoBreakToggle" class="toggle-switch on" role="switch" aria-checked="true" aria-label="Tự động chuyển sang phiên nghỉ" onclick="toggleUserSetting('pomoAutoBreak')">
+                                        <span class="toggle-switch-knob"></span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Thẻ 4 (Dưới, bên phải): Lịch học & Cảnh báo hạn nộp -->
+                    <div class="finto-card settings-card">
+                        <div class="settings-block">
+                            <span class="settings-sub-label">Lịch học &amp; Cảnh báo hạn nộp</span>
+                            <h3 class="card-title">Khung giờ Lịch tuần</h3>
+                            <p class="card-caption" style="margin-bottom:4px; font-size:0.84rem;">Mở rộng trục giờ để xem thêm các tiết học sáng sớm và tự học khuya.</p>
+                            <div class="settings-seg-group" role="group" aria-label="Chọn khung giờ Lịch tuần">
+                                <button type="button" id="weekRangeStdBtn" class="settings-seg-btn active" aria-pressed="true" onclick="setWeekRange('standard')">06:00 – 22:30 (Chuẩn)</button>
+                                <button type="button" id="weekRangeExtBtn" class="settings-seg-btn" aria-pressed="false" onclick="setWeekRange('extended')">05:00 – 24:00 (Mở rộng)</button>
+                            </div>
+                        </div>
+
+                        <div class="settings-divider"></div>
+
+                        <div class="settings-block">
+                            <h4 class="card-title" style="font-size:0.95rem;">Mốc cảnh báo bài tập</h4>
+                            <p class="card-caption" style="margin-bottom:4px; font-size:0.84rem;">Tô nổi bài tập sắp đến hạn trong mục Sắp đến hạn ở trang Hôm nay.</p>
+                            <div class="settings-seg-group" role="group" aria-label="Chọn mốc cảnh báo hạn nộp">
+                                <button type="button" id="dueAlert24Btn" class="settings-seg-btn" aria-pressed="false" onclick="setDeadlineAlertHours(24)">24 giờ</button>
+                                <button type="button" id="dueAlert48Btn" class="settings-seg-btn active" aria-pressed="true" onclick="setDeadlineAlertHours(48)">48 giờ</button>
+                                <button type="button" id="dueAlert72Btn" class="settings-seg-btn" aria-pressed="false" onclick="setDeadlineAlertHours(72)">3 ngày</button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             </section>

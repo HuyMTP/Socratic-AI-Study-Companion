@@ -6,15 +6,25 @@
 PAGE_META['week'] = { category: 'Kế hoạch', title: 'Lịch học & Bài tập' };
 
 const WEEK_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-const GRID_START = 6 * 60, GRID_END = 22 * 60 + 30;      // khớp với khung xếp lịch của backend
 const PX_PER_MIN = 0.8;
 let weekOffset = 0;                                       // 0 = tuần này, -1 = tuần trước, 1 = tuần sau
+
+function getWeekGridRange() {
+    try {
+        const raw = localStorage.getItem('aistudy.userSettings');
+        const parsed = raw ? JSON.parse(raw) : null;
+        if (parsed && parsed.weekRange === 'extended') {
+            return { start: 5 * 60, end: 24 * 60 };       // mở rộng: 05:00 – 24:00
+        }
+    } catch (e) { /* mặc định chuẩn */ }
+    return { start: 6 * 60, end: 22 * 60 + 30 };          // chuẩn: 06:00 – 22:30
+}
 
 function parseHM(s) {
     const m = String(s || '').match(/(\d{1,2})\s*[:hH]\s*(\d{0,2})/);
     if (!m) return null;
     const h = parseInt(m[1], 10), mi = parseInt(m[2] || '0', 10);
-    return (h < 24 && mi < 60) ? h * 60 + mi : null;
+    return ((h < 24 && mi < 60) || (h === 24 && mi === 0)) ? h * 60 + mi : null;
 }
 
 function parseWeekdayIndex(s) {
@@ -66,7 +76,8 @@ function renderWeek() {
     const title = document.getElementById('weekTitle');
     if (title) title.textContent = `${fmtDM(monday)} – ${fmtDM(sunday)}` + (weekOffset === 0 ? ' (tuần này)' : '');
 
-    const height = (GRID_END - GRID_START) * PX_PER_MIN;
+    const { start: gridStart, end: gridEnd } = getWeekGridRange();
+    const height = (gridEnd - gridStart) * PX_PER_MIN;
     const hourLines = `repeating-linear-gradient(to bottom, transparent 0, transparent ${60 * PX_PER_MIN - 1}px, var(--week-grid-line) ${60 * PX_PER_MIN - 1}px, var(--week-grid-line) ${60 * PX_PER_MIN}px)`;
     const grid = document.createElement('div');
     grid.style.cssText = 'display:grid; grid-template-columns:52px repeat(7, minmax(96px, 1fr)); min-width:780px;';
@@ -86,9 +97,10 @@ function renderWeek() {
     // cột giờ
     const hours = document.createElement('div');
     hours.style.cssText = `position:relative; height:${height}px;`;
-    for (let m = GRID_START; m <= GRID_END; m += 60) {
+    for (let m = gridStart; m <= gridEnd; m += 60) {
         const lab = document.createElement('div');
-        lab.style.cssText = `position:absolute; top:${(m - GRID_START) * PX_PER_MIN - 7}px; right:8px; font-size:0.72rem; font-weight:600; color:var(--text-muted); font-variant-numeric:tabular-nums;`;
+        const topPx = m === gridEnd ? height - 12 : Math.max(0, (m - gridStart) * PX_PER_MIN - 7);
+        lab.style.cssText = `position:absolute; top:${topPx}px; right:8px; font-size:0.72rem; font-weight:600; color:var(--text-muted); font-variant-numeric:tabular-nums;`;
         lab.textContent = fmtHM(m);
         hours.appendChild(lab);
     }
@@ -102,8 +114,11 @@ function renderWeek() {
         const col = document.createElement('div');
         col.style.cssText = `position:relative; height:${height}px; border-left:1px solid var(--border-subtle); background-image:${hourLines};${isToday ? ' background-color:var(--week-today-bg);' : ''}`;
         blocks[i].forEach(b => {
-            const top = (Math.max(b.start, GRID_START) - GRID_START) * PX_PER_MIN;
-            const h = Math.max(20, (Math.min(b.end, GRID_END) - Math.max(b.start, GRID_START)) * PX_PER_MIN - 2);
+            if (b.end <= gridStart || b.start >= gridEnd) return;
+            const clampedStart = Math.max(b.start, gridStart);
+            const clampedEnd = Math.min(b.end, gridEnd);
+            const top = (clampedStart - gridStart) * PX_PER_MIN;
+            const h = Math.max(20, (clampedEnd - clampedStart) * PX_PER_MIN - 2);
             const div = document.createElement('div');
             const study = b.kind === 'study';
             div.style.cssText = `position:absolute; left:3px; right:3px; top:${top}px; height:${h}px; overflow:hidden; border-radius:8px; padding:4px 7px; font-size:0.74rem; line-height:1.3;`
