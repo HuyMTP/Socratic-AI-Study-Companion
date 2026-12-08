@@ -1,13 +1,15 @@
-import os, re, math, io, json, html, random, unicodedata, requests
-from collections import Counter
+import os, re, math, io, json, html, time, random, logging, threading, unicodedata, requests
+from collections import Counter, deque
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
 from typing import List, Dict, Any
 import pandas as pd
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
+
+logger = logging.getLogger("socratic_ai")
 
 # ============================================================
 # 1. KHỞI TẠO BACKEND FASTAPI
@@ -19,6 +21,13 @@ app = FastAPI(title="AI Student Assistant")
 # ============================================================
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+STREAM_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
+GEMINI_MAX_RETRIES = 2
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+AI_CHAT_RPM = max(1, int(os.environ.get("AI_CHAT_RPM", "20")))
+AI_QUIZ_RPM = max(1, int(os.environ.get("AI_QUIZ_RPM", "8")))
+RATE_LIMIT_WINDOW_SEC = 60
+RATE_LIMIT_MAX_KEYS = 2000
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 MAX_DOC_CHARS = 400_000        # độ dài tối đa của phần tài liệu gửi cho AI
@@ -93,11 +102,15 @@ def _friendly_error(resp):
         return "⚠️ Máy chủ Gemini đang quá tải hoặc gặp sự cố. Thử lại sau ít phút."
     return f"⚠️ Lỗi {code}: {detail}"
 
-def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None):
-    """messages: [{"role": "user"|"assistant", "content": "..."}]. Lỗi trả về chuỗi bắt đầu bằng ⚠️.
-    json_mode=True yêu cầu AI trả về JSON thuần (dùng cho quiz)."""
-    if not _api_key():
-        return "⚠️ Chưa cấu hình Gemini API Key."
+_HTTP_SESSION = None
+
+def _get_http_session():
+    global _HTTP_SESSION
+    if _HTTP_SESSION is None:
+        _HTTP_SESSION = requests.Session() if hasattr(requests, "Session") else requests
+    return _HTTP_SESSION
+
+def _build_gemini_body(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None):
     contents = [
         {"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]}
         for m in messages
@@ -115,17 +128,75 @@ def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, respo
     }
     if gen_config:
         body["generationConfig"] = gen_config
-    try:
-        resp = requests.post(
-            API_URL.format(model=GEMINI_MODEL),
-            headers={"x-goog-api-key": _api_key(), "Content-Type": "application/json"},
-            json=body, timeout=120,
-        )
-    except requests.RequestException as e:
-        return f"⚠️ Không kết nối được tới Gemini: {e}"
-    if resp.status_code != 200:
+    return body
+
+def _retry_delay(attempt, resp=None):
+    if resp is not None:
+        raw = getattr(resp, "headers", {}).get("Retry-After")
+        if raw is not None:
+            try:
+                val = float(str(raw).strip())
+                if math.isfinite(val) and val > 0:
+                    return min(max(val, 0.5), 5.0)
+            except ValueError:
+                pass
+    return min(5.0, 0.8 * (2 ** attempt) + random.uniform(0.0, 0.25))
+
+def _log_gemini_usage(kind, start_ts, status_code, attempts, usage=None):
+    latency_ms = int((time.monotonic() - start_ts) * 1000)
+    u = usage if isinstance(usage, dict) else {}
+    logger.info(
+        "gemini_call kind=%s model=%s status=%s latency_ms=%d attempts=%d "
+        "prompt_tokens=%s output_tokens=%s total_tokens=%s cached_tokens=%s",
+        kind,
+        GEMINI_MODEL,
+        status_code,
+        latency_ms,
+        attempts,
+        u.get("promptTokenCount"),
+        u.get("candidatesTokenCount"),
+        u.get("totalTokenCount"),
+        u.get("cachedContentTokenCount"),
+    )
+
+def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None, kind=None):
+    """messages: [{"role": "user"|"assistant", "content": "..."}]. Lỗi trả về chuỗi bắt đầu bằng ⚠️.
+    json_mode=True yêu cầu AI trả về JSON thuần (dùng cho quiz)."""
+    if not _api_key():
+        return "⚠️ Chưa cấu hình Gemini API Key."
+    call_kind = kind or ("quiz" if json_mode else "chat")
+    body = _build_gemini_body(
+        system_prompt,
+        messages,
+        temperature=temperature,
+        json_mode=json_mode,
+        response_schema=response_schema,
+    )
+    headers = {"x-goog-api-key": _api_key(), "Content-Type": "application/json"}
+    url = API_URL.format(model=GEMINI_MODEL)
+    session = _get_http_session()
+    start_ts = time.monotonic()
+
+    resp = None
+    for attempt in range(GEMINI_MAX_RETRIES + 1):
+        try:
+            resp = session.post(url, headers=headers, json=body, timeout=(10, 120))
+        except requests.RequestException as e:
+            if attempt < GEMINI_MAX_RETRIES:
+                time.sleep(_retry_delay(attempt))
+                continue
+            _log_gemini_usage(call_kind, start_ts, "network_error", attempt + 1)
+            return f"⚠️ Không kết nối được tới Gemini: {e}"
+        if resp.status_code == 200:
+            break
+        if resp.status_code in RETRYABLE_STATUS_CODES and attempt < GEMINI_MAX_RETRIES:
+            time.sleep(_retry_delay(attempt, resp))
+            continue
+        _log_gemini_usage(call_kind, start_ts, resp.status_code, attempt + 1)
         return _friendly_error(resp)
+
     data = resp.json()
+    _log_gemini_usage(call_kind, start_ts, 200, attempt + 1, data.get("usageMetadata"))
     try:
         parts = data["candidates"][0]["content"]["parts"]
         text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
@@ -133,6 +204,71 @@ def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, respo
     except (KeyError, IndexError):
         reason = data.get("promptFeedback", {}).get("blockReason", "không rõ")
         return f"⚠️ AI không thể trả lời câu hỏi này (lý do: {reason}). Hãy thử diễn đạt lại."
+
+def stream_gemini(system_prompt, messages, temperature=0.4):
+    """Stream SSE từng phần phản hồi từ Gemini. Đóng kết nối sạch sẽ kể cả khi client ngắt giữa chừng."""
+    if not _api_key():
+        yield f"data: {json.dumps({'error': '⚠️ Chưa cấu hình Gemini API Key.'}, ensure_ascii=False)}\n\n"
+        return
+    body = _build_gemini_body(system_prompt, messages, temperature=temperature)
+    headers = {"x-goog-api-key": _api_key(), "Content-Type": "application/json"}
+    url = STREAM_API_URL.format(model=GEMINI_MODEL)
+    session = _get_http_session()
+    start_ts = time.monotonic()
+
+    emitted = False
+    last_usage = None
+    for attempt in range(GEMINI_MAX_RETRIES + 1):
+        try:
+            with session.post(url, headers=headers, json=body, timeout=(10, 120), stream=True) as resp:
+                if resp.status_code != 200:
+                    if not emitted and resp.status_code in RETRYABLE_STATUS_CODES and attempt < GEMINI_MAX_RETRIES:
+                        time.sleep(_retry_delay(attempt, resp))
+                        continue
+                    _log_gemini_usage("chat_stream", start_ts, resp.status_code, attempt + 1)
+                    yield f"data: {json.dumps({'error': _friendly_error(resp)}, ensure_ascii=False)}\n\n"
+                    return
+
+                resp.encoding = "utf-8"
+                for raw_line in resp.iter_lines(decode_unicode=True):
+                    if not raw_line:
+                        continue
+                    line = raw_line.strip()
+                    if not line.startswith("data:"):
+                        continue
+                    payload_str = line[5:].strip()
+                    if not payload_str or payload_str == "[DONE]":
+                        continue
+                    try:
+                        chunk_obj = json.loads(payload_str)
+                    except ValueError:
+                        continue
+                    if isinstance(chunk_obj.get("usageMetadata"), dict):
+                        last_usage = chunk_obj["usageMetadata"]
+                    try:
+                        parts = chunk_obj["candidates"][0]["content"]["parts"]
+                    except (KeyError, IndexError, TypeError):
+                        parts = []
+                    chunk_text = "".join(
+                        p.get("text", "") for p in parts if isinstance(p, dict) and not p.get("thought")
+                    )
+                    if chunk_text:
+                        emitted = True
+                        yield f"data: {json.dumps({'delta': chunk_text}, ensure_ascii=False)}\n\n"
+
+                _log_gemini_usage("chat_stream", start_ts, 200, attempt + 1, last_usage)
+                if not emitted:
+                    yield f"data: {json.dumps({'error': '⚠️ AI không trả về nội dung. Hãy thử hỏi lại.'}, ensure_ascii=False)}\n\n"
+                else:
+                    yield f"data: {json.dumps({'done': True}, ensure_ascii=False)}\n\n"
+                return
+        except requests.RequestException as e:
+            if not emitted and attempt < GEMINI_MAX_RETRIES:
+                time.sleep(_retry_delay(attempt))
+                continue
+            _log_gemini_usage("chat_stream", start_ts, "network_error", attempt + 1, last_usage)
+            yield f"data: {json.dumps({'error': f'⚠️ Không kết nối được tới Gemini: {e}'}, ensure_ascii=False)}\n\n"
+            return
 
 def normalize_history(messages):
     """Làm sạch lịch sử chat và giữ lại tin mở đầu cuộc trò chuyện khi hội thoại dài hơn HISTORY_TURNS."""
@@ -1396,6 +1532,73 @@ def sb_save_progress(session, data):
     return ("" if r.status_code in (200, 204) else _data_error(r)), out_sess
 
 # ============================================================
+# 6c. GIỚI HẠN TẦN SUẤT (SLIDING WINDOW IN-MEMORY)
+# ============================================================
+class _RateLimiter:
+    """Giới hạn số lượt gọi AI theo IP trong cửa sổ trượt, an toàn đa luồng và giới hạn RAM."""
+
+    def __init__(self, limit, window_sec=RATE_LIMIT_WINDOW_SEC, max_keys=RATE_LIMIT_MAX_KEYS, clock=None):
+        self.limit = max(1, int(limit))
+        self.window_sec = max(1, int(window_sec))
+        self.max_keys = max(1, int(max_keys))
+        self._clock = clock or time.monotonic
+        self._lock = threading.Lock()
+        self._hits: Dict[str, deque] = {}
+
+    def allow(self, key: str):
+        k = str(key or "unknown")[:128]
+        now = float(self._clock())
+        cutoff = now - self.window_sec
+        with self._lock:
+            q = self._hits.get(k)
+            if q is not None:
+                while q and q[0] <= cutoff:
+                    q.popleft()
+                if len(q) >= self.limit:
+                    wait = max(1, int(math.ceil(self.window_sec - (now - q[0]))))
+                    return False, wait
+            else:
+                if len(self._hits) >= self.max_keys:
+                    stale = [
+                        hk for hk, hq in self._hits.items()
+                        if not hq or hq[-1] <= cutoff
+                    ]
+                    for hk in stale:
+                        self._hits.pop(hk, None)
+                    while len(self._hits) >= self.max_keys:
+                        self._hits.pop(next(iter(self._hits)))
+                q = deque()
+                self._hits[k] = q
+            q.append(now)
+            return True, 0
+
+_CHAT_LIMITER = _RateLimiter(AI_CHAT_RPM)
+_QUIZ_LIMITER = _RateLimiter(AI_QUIZ_RPM)
+
+def _client_key(request: Request) -> str:
+    if request is None:
+        return ""
+    headers = getattr(request, "headers", None)
+    xff = ""
+    if headers is not None:
+        xff = headers.get("x-forwarded-for") or headers.get("X-Forwarded-For") or ""
+    if xff:
+        first_ip = str(xff).split(",")[0].strip()
+        if first_ip:
+            return first_ip
+    client = getattr(request, "client", None)
+    host = getattr(client, "host", None) if client is not None else None
+    return str(host or "unknown").strip() or "unknown"
+
+def _rate_limit_response(wait_s: int, is_quiz: bool = False):
+    msg = f"⚠️ Bạn đang gửi yêu cầu hơi nhanh. Vui lòng đợi khoảng {wait_s} giây rồi thử lại."
+    if is_quiz:
+        content = {"ok": False, "error": msg, "detail": msg, "retry_after": wait_s}
+    else:
+        content = {"reply": msg, "error": msg, "detail": msg, "retry_after": wait_s}
+    return JSONResponse(status_code=429, content=content, headers={"Retry-After": str(wait_s)})
+
+# ============================================================
 # 7. CÁC ENDPOINT API
 #    Dùng "def" (không "async def") cho endpoint có gọi mạng kiểu chặn (requests):
 #    FastAPI sẽ tự chạy chúng trong luồng riêng nên không làm treo người dùng khác.
@@ -1576,19 +1779,42 @@ async def api_upload(files: List[UploadFile] = File(...)):
         "file_names": [d["name"] for d in docs],
     }
 
-@app.post("/api/chat")
-def api_chat(req: ChatPayload):
+def _prepare_chat(req: ChatPayload):
     if req.mode not in MODE_HINT or req.level not in LEVEL_HINT:
-        return {"reply": "⚠️ Chế độ hoặc mức độ không hợp lệ."}
+        return None, None, "⚠️ Chế độ hoặc mức độ không hợp lệ."
     if len(req.context_text) > MAX_DOC_CHARS:
-        return {"reply": "⚠️ Tài liệu quá dài, hãy xóa bớt tài liệu ở Tài liệu học."}
+        return None, None, "⚠️ Tài liệu quá dài, hãy xóa bớt tài liệu ở Tài liệu học."
     if req.mode in (MODES[1], MODES[2]) and not req.context_text.strip():
-        return {"reply": "⚠️ Chế độ này cần tài liệu bài giảng. Hãy mở mục **Tài liệu học** để tải file lên trước nhé!"}
+        return None, None, "⚠️ Chế độ này cần tài liệu bài giảng. Hãy mở mục **Tài liệu học** để tải file lên trước nhé!"
     history = normalize_history(req.messages[-MAX_MESSAGES_IN:])
     if not history or history[-1]["role"] != "user":
-        return {"reply": "⚠️ Không có câu hỏi hợp lệ để gửi."}
+        return None, None, "⚠️ Không có câu hỏi hợp lệ để gửi."
     chat_ctx = select_chat_context(req.context_text, req.mode, history)
-    return {"reply": call_gemini(build_system_prompt(req.mode, req.level, chat_ctx), history)}
+    return build_system_prompt(req.mode, req.level, chat_ctx), history, ""
+
+@app.post("/api/chat")
+def api_chat(req: ChatPayload, request: Request = None):
+    if request is not None:
+        allowed, wait_s = _CHAT_LIMITER.allow(_client_key(request))
+        if not allowed:
+            return _rate_limit_response(wait_s, is_quiz=False)
+    system_prompt, history, err = _prepare_chat(req)
+    if err:
+        return {"reply": err}
+    return {"reply": call_gemini(system_prompt, history, kind="chat")}
+
+@app.post("/api/chat/stream")
+def api_chat_stream(req: ChatPayload, request: Request = None):
+    if request is not None:
+        allowed, wait_s = _CHAT_LIMITER.allow(_client_key(request))
+        if not allowed:
+            return _rate_limit_response(wait_s, is_quiz=False)
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    system_prompt, history, err = _prepare_chat(req)
+    if err:
+        err_event = f"data: {json.dumps({'error': err}, ensure_ascii=False)}\n\n"
+        return StreamingResponse(iter([err_event]), media_type="text/event-stream", headers=headers)
+    return StreamingResponse(stream_gemini(system_prompt, history), media_type="text/event-stream", headers=headers)
 
 @app.post("/api/progress/save")
 def api_progress_save(req: ProgressSavePayload):
@@ -1609,7 +1835,11 @@ def api_progress_load(req: SessionPayload):
     return {"ok": not err, "expired": err == SESSION_EXPIRED, "error": err, "progress": data, "session": refreshed}
 
 @app.post("/api/quiz/generate")
-def api_quiz_generate(req: QuizPayload):
+def api_quiz_generate(req: QuizPayload, request: Request = None):
+    if request is not None:
+        allowed, wait_s = _QUIZ_LIMITER.allow(_client_key(request))
+        if not allowed:
+            return _rate_limit_response(wait_s, is_quiz=True)
     if not req.context_text.strip():
         return {"ok": False, "error": "⚠️ Quiz cần tài liệu bài giảng. Hãy tải file ở Tài liệu học trước."}
     if len(req.context_text) > MAX_DOC_CHARS:

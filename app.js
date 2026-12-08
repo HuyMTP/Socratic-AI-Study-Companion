@@ -1245,49 +1245,223 @@ function fillChatPrompt(text) {
     inp.focus();
 }
 
-async function sendChatMessage(e) {
-    e.preventDefault();
-    if (chatBusy) return;
-    const inp = document.getElementById('chatInput');
-    const prompt = inp ? inp.value.trim() : '';
-    if (!prompt) return;
+function selectChatMode(modeValue) {
+    const radios = Array.from(document.querySelectorAll('input[name="ai_mode"]'));
+    let matched = null;
+    radios.forEach(r => {
+        const isMatch = r.value === modeValue;
+        r.checked = isMatch;
+        const pill = r.closest('.mode-pill');
+        if (pill) pill.classList.toggle('active', isMatch);
+        if (isMatch) matched = r;
+    });
+    if (matched) {
+        try { matched.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) { /* bỏ qua */ }
+    }
+    return Boolean(matched);
+}
 
-    const sendBtn = e.target.querySelector('button[type="submit"]');
+async function streamChatReply(payload, onDelta) {
+    if (typeof window === 'undefined' || !window.ReadableStream || typeof TextDecoder === 'undefined') {
+        return { fallback: true };
+    }
+    const res = await fetch('/api/chat/stream', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+
+    if (res.status === 429) {
+        let msg = '';
+        try {
+            const d = await res.json();
+            msg = d.reply || d.detail || d.error || '';
+        } catch (e) { /* bỏ qua */ }
+        return {
+            reply: msg || '⚠️ Bạn đang gửi yêu cầu hơi nhanh. Vui lòng đợi một chút rồi thử lại.',
+            rateLimited: true
+        };
+    }
+
+    if (res.status === 404 || res.status === 405) {
+        return { fallback: true };
+    }
+
+    if (!res.ok) {
+        let detail = '';
+        try {
+            const d = await res.json();
+            detail = d.detail || d.error || d.reply || '';
+        } catch (e) { /* bỏ qua */ }
+        throw new Error(typeof detail === 'string' && detail ? detail : `Máy chủ phản hồi mã ${res.status}`);
+    }
+
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.includes('text/event-stream')) {
+        if (contentType.includes('application/json')) {
+            const d = await res.json();
+            if (d && typeof d.reply === 'string') return { reply: d.reply };
+        }
+        return { fallback: true };
+    }
+
+    if (!res.body || typeof res.body.getReader !== 'function') {
+        return { fallback: true };
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let fullText = '';
+    let streamError = '';
+
+    const processEventBlock = (block) => {
+        const dataLines = [];
+        for (const rawLine of block.split('\n')) {
+            if (rawLine.startsWith('data:')) {
+                dataLines.push(rawLine.slice(5).replace(/^ /, ''));
+            }
+        }
+        if (!dataLines.length) return;
+        const jsonStr = dataLines.join('\n').trim();
+        if (!jsonStr || jsonStr === '[DONE]') return;
+        let evt = null;
+        try { evt = JSON.parse(jsonStr); } catch (e) { return; }
+        if (!evt || typeof evt !== 'object') return;
+        if (typeof evt.error === 'string' && evt.error) {
+            streamError = evt.error;
+            return;
+        }
+        if (typeof evt.delta === 'string' && evt.delta) {
+            fullText += evt.delta;
+            if (onDelta) onDelta(fullText);
+        }
+    };
+
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) {
+                buffer += decoder.decode();
+                break;
+            }
+            buffer += decoder.decode(value, { stream: true });
+            buffer = buffer.replace(/\r\n/g, '\n');
+            let sepIdx = buffer.indexOf('\n\n');
+            while (sepIdx !== -1) {
+                const block = buffer.slice(0, sepIdx);
+                buffer = buffer.slice(sepIdx + 2);
+                if (block.trim()) processEventBlock(block);
+                sepIdx = buffer.indexOf('\n\n');
+            }
+        }
+        buffer = buffer.replace(/\r\n/g, '\n');
+        if (buffer.trim()) {
+            buffer.split('\n\n').forEach(block => {
+                if (block.trim()) processEventBlock(block);
+            });
+        }
+    } finally {
+        try { reader.releaseLock(); } catch (e) { /* bỏ qua */ }
+    }
+
+    if (streamError) {
+        return { reply: fullText ? (fullText + '\n\n' + streamError) : streamError, hasError: true };
+    }
+    if (!fullText.trim()) {
+        return { reply: '⚠️ AI không trả về nội dung. Hãy thử hỏi lại.', hasError: true };
+    }
+    return { reply: fullText };
+}
+
+async function submitChatPrompt(promptText, opts = {}) {
+    if (chatBusy) return false;
+    const prompt = String(promptText || '').trim();
+    if (!prompt) return false;
+
+    const sendBtn = opts.sendBtn || document.querySelector('.chat-input-bar button[type="submit"]');
     chatBusy = true;
     if (sendBtn) sendBtn.disabled = true;
 
-    inp.value = '';
+    if (opts.modeOverride) selectChatMode(opts.modeOverride);
     state.messages.push({ role: 'user', content: prompt });
     appendBubble('chatBox', 'user', prompt);
 
     const modeEl = document.querySelector('input[name="ai_mode"]:checked');
     const levelEl = document.getElementById('aiLevel');
-    const mode = modeEl ? modeEl.value : 'Giải thích khái niệm';
+    const mode = opts.modeOverride || (modeEl ? modeEl.value : 'Giải thích khái niệm');
     const level = levelEl ? levelEl.value : 'Vừa phải';
     const loadingBubble = appendBubble('chatBox', 'assistant', '*Gia sư đang suy nghĩ...*');
 
+    const payload = {
+        mode: mode,
+        level: level,
+        context_text: state.contextText,
+        messages: state.messages.slice(-60)
+    };
+
+    let renderTimer = null;
+    let lastRenderAt = 0;
+    let latestText = '';
+    const flushStreamRender = () => {
+        clearTimeout(renderTimer);
+        renderTimer = null;
+        lastRenderAt = Date.now();
+        setAssistantContent(loadingBubble, latestText);
+        scrollChatToBottom('chatBox');
+    };
+    const scheduleStreamRender = (text) => {
+        latestText = text;
+        const elapsed = Date.now() - lastRenderAt;
+        if (elapsed >= 80) {
+            flushStreamRender();
+        } else if (!renderTimer) {
+            renderTimer = setTimeout(flushStreamRender, 80 - elapsed);
+        }
+    };
+
     try {
-        const data = await postJSON('/api/chat', {
-            mode: mode,
-            level: level,
-            context_text: state.contextText,
-            messages: state.messages.slice(-60)
-        });
-        setAssistantContent(loadingBubble, data.reply);
-        if (data.reply.startsWith('⚠️')) {
+        let replyText = '';
+        const streamRes = await streamChatReply(payload, scheduleStreamRender);
+        clearTimeout(renderTimer);
+        renderTimer = null;
+
+        if (streamRes && streamRes.fallback) {
+            const data = await postJSON('/api/chat', payload);
+            replyText = data.reply;
+        } else {
+            replyText = streamRes.reply;
+        }
+
+        setAssistantContent(loadingBubble, replyText);
+        if (replyText.startsWith('⚠️') || (streamRes && (streamRes.rateLimited || streamRes.hasError))) {
             state.messages.pop();
         } else {
-            state.messages.push({ role: 'assistant', content: data.reply });
+            state.messages.push({ role: 'assistant', content: replyText });
         }
     } catch (err) {
+        clearTimeout(renderTimer);
         state.messages.pop();
-        loadingBubble.textContent = '⚠️ Lỗi kết nối máy chủ: ' + err.message;
+        const msg = String(err && err.message ? err.message : err);
+        loadingBubble.textContent = msg.startsWith('⚠️') ? msg : ('⚠️ Lỗi kết nối máy chủ: ' + msg);
     } finally {
         chatBusy = false;
         if (sendBtn) sendBtn.disabled = false;
         scrollChatToBottom('chatBox');
         saveLocalSoon();
     }
+    return true;
+}
+
+async function sendChatMessage(e) {
+    e.preventDefault();
+    if (chatBusy) return;
+    const inp = document.getElementById('chatInput');
+    const prompt = inp ? inp.value.trim() : '';
+    if (!prompt) return;
+    const sendBtn = e.target.querySelector('button[type="submit"]');
+    inp.value = '';
+    await submitChatPrompt(prompt, { sendBtn: sendBtn });
 }
 
 // ============================================================

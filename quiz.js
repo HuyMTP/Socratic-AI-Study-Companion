@@ -440,6 +440,34 @@ function renderQuestion() {
     el('quizNextBtn').style.display = 'none';
 }
 
+function askTutorAboutQuestion(q, selectedIdx, ansIdx) {
+    const chosenText = (Array.isArray(q.options) && q.options[selectedIdx]) ? q.options[selectedIdx] : '?';
+    const correctText = (Array.isArray(q.options) && ansIdx >= 0 && q.options[ansIdx]) ? q.options[ansIdx] : '?';
+    const chosenLabel = (selectedIdx >= 0 && selectedIdx <= 3) ? `${'ABCD'[selectedIdx]}. ${chosenText}` : chosenText;
+    const correctLabel = (ansIdx >= 0 && ansIdx <= 3) ? `${'ABCD'[ansIdx]}. ${correctText}` : correctText;
+    const srcPart = q.source ? ` (Nguồn: ${q.source})` : '';
+
+    const prompt =
+        `Mình vừa làm sai câu trắc nghiệm sau${srcPart}:\n` +
+        `- Câu hỏi: ${q.question}\n` +
+        `- Mình đã chọn: ${chosenLabel}\n` +
+        `- Đáp án đúng: ${correctLabel}\n\n` +
+        `Hãy giúp mình phân tích điểm dễ nhầm ở đáp án "${chosenText}" mà mình đã chọn, ` +
+        `giải thích ngắn gọn bản chất kiến thức và đặt 1 câu hỏi kiểm tra lại để mình tự kiểm chứng nhé.`;
+
+    if (typeof selectChatMode === 'function') {
+        selectChatMode('Giải thích khái niệm');
+    }
+    navigateTo('socratic-ai');
+
+    if (typeof submitChatPrompt === 'function' && (typeof chatBusy === 'undefined' || !chatBusy)) {
+        submitChatPrompt(prompt, { modeOverride: 'Giải thích khái niệm' });
+    } else {
+        if (typeof fillChatPrompt === 'function') fillChatPrompt(prompt);
+        showToast('Gia sư đang xử lý câu trước, câu hỏi đã được điền sẵn vào khung chat.', 'info');
+    }
+}
+
 function chooseOption(i) {
     if (quiz.answered) return;
     quiz.answered = true;
@@ -473,6 +501,13 @@ function chooseOption(i) {
     if (q.source) fb.appendChild(makeEl('div', 'Nguồn: ' + q.source, 'font-size:0.78rem; color:var(--text-secondary); margin-top:6px;'));
     if (q._after) fb.appendChild(makeEl('div', q._after, 'font-size:0.8rem; color:var(--text-secondary); margin-top:6px;'));
     else if (!ok) fb.appendChild(makeEl('div', 'Câu này đã vào hàng đợi ôn tập, bạn sẽ gặp lại vào ngày mai.', 'font-size:0.8rem; color:var(--text-secondary); margin-top:6px;'));
+    if (!ok) {
+        const askBtn = makeEl('button', '💬 Hỏi Gia sư về câu này', 'margin-top:10px;');
+        askBtn.type = 'button';
+        askBtn.className = 'btn-white-pill btn-sm';
+        askBtn.onclick = () => askTutorAboutQuestion(q, selectedIdx, ansIdx);
+        fb.appendChild(askBtn);
+    }
     fb.style.display = 'block';
     const next = el('quizNextBtn');
     next.textContent = quiz.index + 1 < quiz.questions.length ? 'Câu tiếp theo ➔' : 'Xem kết quả ➔';
