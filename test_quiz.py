@@ -1,0 +1,283 @@
+import json
+import random
+import pytest
+
+import app as backend
+from app import (
+    MAX_LEVEL,
+    MIN_LEVEL,
+    QUIZ_RESPONSE_SCHEMA,
+    QuizPayload,
+    QuizResultPayload,
+    _resolve_answer_index,
+    api_quiz_generate,
+    api_quiz_result,
+    generate_quiz,
+    next_level,
+    parse_quiz,
+    select_relevant,
+    split_chunks,
+)
+
+
+def test_split_chunks_preserves_doc_and_page_headers_for_multi_files_and_long_pages():
+    long_body = ("Đoạn kiến thức dài về giải thuật và cấu trúc dữ liệu. " * 40).strip()
+    text = (
+        "=== TÀI LIỆU: mon_a.pdf ===\n"
+        "[Trang 1]\nNội dung ngắn trang 1.\n\n"
+        "[Trang 2]\n" + long_body + "\n\n"
+        "=== TÀI LIỆU: mon_b.pptx ===\n"
+        "[Slide 3]\nNội dung slide 3 của môn B."
+    )
+    chunks = split_chunks(text, size=450)
+    assert len(chunks) >= 4
+    # Trang 1 giữ nguyên header file và trang
+    assert chunks[0].startswith("=== TÀI LIỆU: mon_a.pdf ===\n[Trang 1]\n")
+    # Mọi đoạn cắt ra từ Trang 2 đều giữ cả header file lẫn [Trang 2]
+    page2_chunks = [c for c in chunks if "[Trang 2]" in c]
+    assert len(page2_chunks) >= 2
+    assert all(c.startswith("=== TÀI LIỆU: mon_a.pdf ===\n[Trang 2]\n") for c in page2_chunks)
+    # Slide 3 thuộc file mon_b.pptx, không bị lẫn sang mon_a.pdf
+    assert chunks[-1].startswith("=== TÀI LIỆU: mon_b.pptx ===\n[Slide 3]\n")
+
+
+def test_select_relevant_vietnamese_accents_and_accentless():
+    filler = "[Trang 1]\nLịch sử phát triển mạng máy tính và giao thức truyền tin cơ bản. " * 6
+    target = (
+        "=== TÀI LIỆU: toan.pdf ===\n"
+        "[Trang 5]\nGiải tích hàm nhiều biến, đạo hàm riêng và tích phân bội trong không gian."
+    )
+    doc = "\n\n".join([f"[Trang {i}]\n{filler}" for i in range(1, 10)] + [target])
+
+    selected_accented = select_relevant(doc, "Giải tích", max_chars=900)
+    assert "Giải tích hàm nhiều biến" in selected_accented
+    assert "=== TÀI LIỆU: toan.pdf ===" in selected_accented
+
+    selected_ascii = select_relevant(doc, "giai tich", max_chars=900)
+    assert "Giải tích hàm nhiều biến" in selected_ascii
+
+
+def test_select_relevant_avoids_substring_noise_and_prefers_bigram():
+    noise_chunks = [
+        f"[Trang {i}]\nBài toán phân tích quan hệ hoàn toàn an toàn và toàn diện trong kinh doanh. " * 4
+        for i in range(1, 8)
+    ]
+    target = "[Trang 8]\nKhái niệm hệ điều hành, quản lý tiến trình và bộ nhớ ảo trong máy tính."
+    single_word_only = "[Trang 9]\nHệ thống này có cách điều chỉnh và vận hành riêng biệt."
+    doc = "\n\n".join(noise_chunks + [single_word_only, target])
+
+    # "an" không khớp substring vào "toán", "phân", "quan"
+    res_an = select_relevant(doc, "an", max_chars=700, rng=random.Random(1))
+    # Không có chunk nào chứa từ độc lập "an" -> rơi về nhánh rải đều, vẫn không gán nhầm điểm cho noise
+    assert len(res_an) > 200
+
+    # Bigram/BM25 ưu tiên đúng đoạn chứa cụm "hệ điều hành" thay vì đoạn chỉ rời rạc "hệ", "điều", "hành"
+    res_os = select_relevant(doc, "hệ điều hành", max_chars=300)
+    assert "Khái niệm hệ điều hành" in res_os
+
+
+def test_select_relevant_without_topic_never_gets_stuck_at_tail():
+    short_toc = "[Trang 1]\nMục lục"
+    body_chunks = [
+        f"[Trang {i}]\nNội dung bài giảng chương {i} trình bày chi tiết lý thuyết và ví dụ minh họa cụ thể. " * 4
+        for i in range(2, 32)
+    ]
+    doc = "\n\n".join([short_toc] + body_chunks)
+
+    # Thử nhiều seed để chắc chắn không bao giờ chỉ lấy được 1-2 chunk cuối
+    for seed in range(20):
+        out = select_relevant(doc, "", max_chars=4000, rng=random.Random(seed))
+        assert len(out) >= 3000
+        assert "Mục lục\n" not in out
+
+
+def test_parse_quiz_strips_prefixes_and_preserves_answer_index():
+    payload = {
+        "questions": [
+            {
+                "question": "Ngôn ngữ nào chạy trên JVM?",
+                "options": ["A. Python", "B) Java", "C: C++", "D - Ruby"],
+                "answer_index": 1,
+                "explanation": "Java biên dịch ra bytecode chạy trên JVM.",
+                "source": "Trang 2",
+            },
+            {
+                "question": "HTTP viết tắt của gì?",
+                "options": [
+                    "A. HyperText Transfer Protocol",
+                    "B. High Text Protocol",
+                    "C. Hyperlink Test Process",
+                    "D. Host Transfer Port",
+                ],
+                "answer": "A. HyperText Transfer Protocol",
+                "explanation": "Giao thức truyền tải siêu văn bản.",
+                "source": "Trang 3",
+            },
+            {
+                "question": "Cấu trúc dữ liệu LIFO là gì?",
+                "options": ["Queue", "Stack", "Tree", "Graph"],
+                "correct_answer": "Stack",
+                "explanation": "Vào sau ra trước.",
+                "source": "Trang 4",
+            },
+        ]
+    }
+    random.seed(123)
+    questions = parse_quiz(json.dumps(payload, ensure_ascii=False), 3)
+    assert len(questions) == 3
+
+    q0 = questions[0]
+    for opt in q0["options"]:
+        assert not opt.startswith(("A.", "B)", "C:", "D -"))
+    assert q0["options"][q0["answer_index"]] == "Java"
+
+    q1 = questions[1]
+    assert q1["options"][q1["answer_index"]] == "HyperText Transfer Protocol"
+
+    q2 = questions[2]
+    assert q2["options"][q2["answer_index"]] == "Stack"
+
+
+def test_parse_quiz_filters_duplicates_banned_options_and_enforces_min_count():
+    valid_q = lambda idx: {
+        "question": f"Câu hỏi hợp lệ số {idx}?",
+        "options": [f"Đáp án A{idx}", f"Đáp án B{idx}", f"Đáp án C{idx}", f"Đáp án D{idx}"],
+        "answer_index": 0,
+        "explanation": "Giải thích.",
+        "source": "Trang 1",
+    }
+    bad_dup_case = {
+        "question": "Câu trùng lựa chọn hoa thường?",
+        "options": ["Java", "java ", "Python", "Go"],
+        "answer_index": 0,
+    }
+    bad_banned_1 = {
+        "question": "Câu có lựa chọn cấm 1?",
+        "options": ["Ý 1", "Ý 2", "Ý 3", "Tất cả các đáp án trên đều đúng."],
+        "answer_index": 3,
+    }
+    bad_banned_2 = {
+        "question": "Câu có lựa chọn cấm 2?",
+        "options": ["Ý 1", "Ý 2", "Không có đáp án nào đúng", "Ý 4"],
+        "answer_index": 0,
+    }
+    bad_banned_3 = {
+        "question": "Câu có lựa chọn cấm 3?",
+        "options": ["Ý 1", "Ý 2", "Cả A và B đều đúng", "Ý 4"],
+        "answer_index": 2,
+    }
+    dup_question_same = valid_q(1)
+
+    payload = {
+        "questions": [
+            valid_q(1),
+            dup_question_same,
+            bad_dup_case,
+            bad_banned_1,
+            bad_banned_2,
+            bad_banned_3,
+            valid_q(2),
+            valid_q(3),
+        ]
+    }
+    res = parse_quiz(json.dumps(payload, ensure_ascii=False), 5)
+    assert len(res) == 3
+
+    # Với n=10, min_required = 6 nên chỉ có 3 câu hợp lệ phải báo lỗi
+    with pytest.raises(ValueError, match="3/10"):
+        parse_quiz(json.dumps(payload, ensure_ascii=False), 10)
+
+
+def test_next_level_thresholds_and_hysteresis():
+    # total <= 0 -> giữ nguyên
+    assert next_level(3, 0, 0) == (3, "same")
+
+    # 5/5 (100%) -> tăng cấp ngay
+    assert next_level(2, 5, 5) == (3, "up")
+    assert next_level(MAX_LEVEL, 5, 5) == (MAX_LEVEL, "same")
+
+    # 4/5 (80%) lượt đầu -> giữ nguyên chờ xác nhận; lượt 2 liên tiếp >= 80% -> tăng cấp
+    assert next_level(2, 4, 5, recent=[]) == (2, "same")
+    assert next_level(2, 4, 5, recent=[{"level": 2, "correct": 3, "total": 5}]) == (2, "same")
+    assert next_level(2, 4, 5, recent=[{"level": 2, "correct": 4, "total": 5}]) == (3, "up")
+    # Lượt trước ở cấp khác -> không tính vào hysteresis cấp hiện tại
+    assert next_level(2, 4, 5, recent=[{"level": 1, "correct": 5, "total": 5}]) == (2, "same")
+
+    # 3/5 (60%) -> giữ nguyên (không bị tụt cấp oan như trước)
+    assert next_level(3, 3, 5) == (3, "same")
+
+    # 2/5 (40%) -> giảm nếu không có lịch sử hoặc tổng 2 lượt <= 50%, giữ nếu lượt trước 4/5 (tổng 6/10 = 60%)
+    assert next_level(3, 2, 5, recent=[]) == (2, "down")
+    assert next_level(3, 2, 5, recent=[{"level": 3, "correct": 4, "total": 5}]) == (3, "same")
+    assert next_level(3, 2, 5, recent=[{"level": 3, "correct": 3, "total": 5}]) == (2, "down")
+
+    # 1/5 (20%) & 0/5 (0%) -> giảm cấp ngay cả khi lượt trước 4/5
+    assert next_level(3, 1, 5, recent=[{"level": 3, "correct": 4, "total": 5}]) == (2, "down")
+    assert next_level(3, 0, 5, recent=[{"level": 3, "correct": 5, "total": 5}]) == (2, "down")
+    assert next_level(MIN_LEVEL, 0, 5) == (MIN_LEVEL, "same")
+
+
+def test_generate_quiz_uses_schema_and_retries_with_error_hint(monkeypatch):
+    calls = []
+
+    def fake_call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None):
+        calls.append({"messages": messages, "json_mode": json_mode, "response_schema": response_schema})
+        if len(calls) == 1:
+            return '{"questions": [{"question": "Lỗi", "options": ["a", "a", "b", "c"], "answer_index": 0}]}'
+        return json.dumps(
+            {
+                "questions": [
+                    {
+                        "question": f"Câu {i}?",
+                        "options": [f"A{i}", f"B{i}", f"C{i}", f"D{i}"],
+                        "answer_index": 2,
+                        "explanation": "Đúng vì ...",
+                        "source": "Trang 1",
+                    }
+                    for i in range(1, 4)
+                ]
+            },
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr(backend, "call_gemini", fake_call_gemini)
+    questions, err = generate_quiz("[Trang 1]\nTài liệu kiểm thử.", "", 2, 3)
+    assert err == ""
+    assert len(questions) == 3
+    assert len(calls) == 2
+    assert calls[0]["json_mode"] is True
+    assert calls[0]["response_schema"] == QUIZ_RESPONSE_SCHEMA
+    assert "Lần tạo trước bị lỗi định dạng" in calls[1]["messages"][0]["content"]
+
+
+def test_api_quiz_endpoints_with_mock(monkeypatch):
+    monkeypatch.setattr(
+        backend,
+        "generate_quiz",
+        lambda ctx, topic, level, n: (
+            [
+                {
+                    "question": "Q1",
+                    "options": ["1", "2", "3", "4"],
+                    "answer_index": 1,
+                    "explanation": "exp",
+                    "source": "Trang 1",
+                }
+            ],
+            "",
+        ),
+    )
+    gen_res = api_quiz_generate(QuizPayload(context_text="[Trang 1]\nNội dung học.", topic="", level=2, n=5))
+    assert gen_res["ok"] is True
+    assert len(gen_res["questions"]) == 1
+
+    # Danh sách câu rỗng phải báo lỗi thay vì ok=True
+    monkeypatch.setattr(backend, "generate_quiz", lambda ctx, topic, level, n: ([], ""))
+    empty_res = api_quiz_generate(QuizPayload(context_text="[Trang 1]\nNội dung học.", topic="", level=2, n=5))
+    assert empty_res["ok"] is False
+
+    # api_quiz_result dùng recent để quyết định tăng cấp khi 4/5 lần 2
+    res_up = api_quiz_result(
+        QuizResultPayload(level=2, correct=4, total=5, recent=[{"level": 2, "correct": 4, "total": 5}])
+    )
+    assert res_up == {"new_level": 3, "change": "up", "accuracy": 0.8}

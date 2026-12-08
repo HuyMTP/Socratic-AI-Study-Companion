@@ -1,4 +1,5 @@
-import os, re, math, io, json, html, random, requests
+import os, re, math, io, json, html, random, unicodedata, requests
+from collections import Counter
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
 from typing import List, Dict, Any
@@ -84,7 +85,7 @@ def _friendly_error(resp):
         return "⚠️ Máy chủ Gemini đang quá tải hoặc gặp sự cố. Thử lại sau ít phút."
     return f"⚠️ Lỗi {code}: {detail}"
 
-def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False):
+def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None):
     """messages: [{"role": "user"|"assistant", "content": "..."}]. Lỗi trả về chuỗi bắt đầu bằng ⚠️.
     json_mode=True yêu cầu AI trả về JSON thuần (dùng cho quiz)."""
     if not _api_key():
@@ -98,6 +99,8 @@ def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False):
         gen_config["temperature"] = temperature
     if json_mode:
         gen_config["responseMimeType"] = "application/json"
+        if response_schema is not None:
+            gen_config["responseSchema"] = response_schema
     body = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
@@ -356,7 +359,7 @@ def build_schedule(timetable_df, deadlines_df, hours_per_day, preferred, now=Non
 QUIZ_CONTEXT_CHARS = 60_000    # chỉ gửi phần tài liệu liên quan (nhanh và rẻ hơn gửi cả tài liệu)
 QUIZ_DEFAULT_N = 5
 MIN_LEVEL, MAX_LEVEL = 1, 5
-UP_THRESHOLD, DOWN_THRESHOLD = 0.85, 0.60     # điểm xuất phát, cần chỉnh theo dữ liệu thử nghiệm
+UP_THRESHOLD, DOWN_THRESHOLD = 0.80, 0.45
 
 LEVEL_DESC = {
     1: "Nhớ: hỏi định nghĩa, thuật ngữ, thông tin nêu trực tiếp trong tài liệu.",
@@ -365,75 +368,271 @@ LEVEL_DESC = {
     4: "Phân tích: so sánh, tìm nguyên nhân, điều kiện áp dụng; các lựa chọn sai phải hợp lý, dễ nhầm.",
     5: "Vận dụng cao: nhiều bước suy luận, kết hợp nhiều ý, có bẫy hiểu lầm phổ biến.",
 }
-STOPWORDS = {"và", "là", "của", "các", "một", "những", "trong", "cho", "với", "để", "có", "được", "khi", "này", "đó", "the", "and", "of"}
+STOPWORDS = {
+    "và", "là", "của", "các", "một", "những", "trong", "cho", "với", "để", "có", "được", "khi",
+    "này", "đó", "về", "từ", "theo", "cũng", "như", "vào", "ra", "lại", "chỉ", "trên", "dưới",
+    "cách", "phần", "chương", "bài", "câu", "hỏi", "trả", "lời", "sau", "trước", "giữa", "bằng",
+    "nhiều", "hơn", "nhất", "tại",
+    "the", "and", "of", "in", "to", "for", "with", "on", "at", "by", "from", "as", "is", "are",
+    "be", "this", "that",
+}
 CHUNK_SPLIT = re.compile(r"(?=\[Trang \d+\]|\[Slide \d+\]|=== TÀI LIỆU:)")
+OPTION_PREFIX_RE = re.compile(r"^[A-Da-d]\s*[\.\)\:\-]\s*")
+BANNED_OPTION_RE = re.compile(
+    r"^(?:"
+    r"tat ca deu (?:dung|sai)"
+    r"|tat ca (?:cac )?(?:dap an|lua chon|phuong an|y|cau)(?: (?:tren|neu tren))? deu (?:dung|sai)"
+    r"|khong (?:co )?(?:dap an|lua chon|phuong an|cau) nao (?:dung|chinh xac)"
+    r"|ca [a-d](?:\s*(?:,|va)\s*[a-d])+(?:\s*(?:deu\s+)?(?:dung|sai))?"
+    r"|all of the above"
+    r"|none of the above"
+    r")[.\s!]*$",
+    re.IGNORECASE,
+)
+QUIZ_RESPONSE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "questions": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "question": {"type": "STRING"},
+                    "options": {"type": "ARRAY", "items": {"type": "STRING"}},
+                    "answer_index": {"type": "INTEGER"},
+                    "explanation": {"type": "STRING"},
+                    "source": {"type": "STRING"},
+                },
+                "required": ["question", "options", "answer_index", "explanation", "source"],
+            },
+        }
+    },
+    "required": ["questions"],
+}
 
-def next_level(level, correct, total):
-    """Độ khó thích ứng: đúng nhiều thì tăng, sai nhiều thì giảm. Trả về (cấp_mới, 'up'|'down'|'same')."""
+def _strip_accents(text):
+    """Bỏ dấu tiếng Việt để so khớp từ khóa không dấu."""
+    s = unicodedata.normalize("NFD", str(text or ""))
+    s = "".join(ch for ch in s if unicodedata.category(ch) != "Mn")
+    return s.replace("đ", "d").replace("Đ", "D")
+
+STOPWORDS_ASCII = {_strip_accents(w) for w in STOPWORDS}
+
+def _tokenize(text, strip_accents=False):
+    """Tách từ (unigram + bigram) theo ranh giới từ, loại bỏ stopword."""
+    low = (_strip_accents(text) if strip_accents else str(text or "")).lower()
+    sw = STOPWORDS_ASCII if strip_accents else STOPWORDS
+    words = [w for w in re.findall(r"\w+", low) if len(w) >= 2 and w not in sw]
+    bigrams = [f"{words[i]} {words[i + 1]}" for i in range(len(words) - 1)]
+    return words + bigrams
+
+def next_level(level, correct, total, recent=None):
+    """Độ khó thích ứng kèm hysteresis theo lịch sử gần nhất cùng cấp.
+    Trả về (cấp_mới, 'up'|'down'|'same')."""
     level = min(max(int(level), MIN_LEVEL), MAX_LEVEL)
     if total <= 0:
         return level, "same"
+
+    valid_recent = []
+    if isinstance(recent, list):
+        for item in recent[-2:]:
+            if not isinstance(item, dict):
+                continue
+            try:
+                r_tot = int(item.get("total", 0))
+                r_cor = int(item.get("correct", 0))
+                r_lvl = item.get("level")
+            except (TypeError, ValueError):
+                continue
+            if r_tot <= 0:
+                continue
+            if r_lvl is not None:
+                try:
+                    if int(r_lvl) != level:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+            valid_recent.append((min(max(r_cor, 0), r_tot), r_tot))
+
     accuracy = correct / total
-    if accuracy >= UP_THRESHOLD and level < MAX_LEVEL:
+    if accuracy >= 1.0 and total >= 4 and level < MAX_LEVEL:
         return level + 1, "up"
+    if accuracy >= UP_THRESHOLD and level < MAX_LEVEL:
+        if valid_recent:
+            prev_cor, prev_tot = valid_recent[-1]
+            if prev_cor / prev_tot >= UP_THRESHOLD:
+                return level + 1, "up"
+        elif accuracy >= 0.85:
+            return level + 1, "up"
+
     if accuracy <= DOWN_THRESHOLD and level > MIN_LEVEL:
-        return level - 1, "down"
+        if accuracy <= 0.25:
+            return level - 1, "down"
+        if valid_recent:
+            prev_cor, prev_tot = valid_recent[-1]
+            if (correct + prev_cor) / (total + prev_tot) <= 0.50:
+                return level - 1, "down"
+        else:
+            return level - 1, "down"
     return level, "same"
 
 def split_chunks(text, size=3000):
-    """Cắt tài liệu thành các đoạn nhỏ, ưu tiên cắt theo nhãn [Trang N] / [Slide N].
-    Trang dài hơn `size` được cắt tiếp, và mỗi đoạn con vẫn giữ nhãn trang để AI ghi đúng nguồn."""
+    """Cắt tài liệu thành các đoạn nhỏ, ưu tiên cắt theo nhãn [Trang N] / [Slide N]
+    và luôn giữ nhãn tài liệu + trang/slide trên mọi đoạn con."""
     chunks = []
+    doc_header = ""
     for part in CHUNK_SPLIT.split(text):
         part = part.strip()
         if not part:
             continue
-        if len(part) <= size:
-            chunks.append(part)
-            continue
-        header = ""
+        if part.startswith("=== TÀI LIỆU:"):
+            first, _, rest = part.partition("\n")
+            doc_header = first.strip()
+            part = rest.strip()
+            if not part:
+                continue
+
+        page_header = ""
         first, _, rest = part.partition("\n")
         if re.fullmatch(r"\[(?:Trang|Slide) \d+\]", first.strip()):
-            header, part = first.strip() + "\n", rest
+            page_header = first.strip()
+            part = rest.strip()
+            if not part:
+                continue
+
+        prefix_parts = [p for p in (doc_header, page_header) if p]
+        prefix = ("\n".join(prefix_parts) + "\n") if prefix_parts else ""
+        if len(prefix) + len(part) <= size:
+            chunks.append((prefix + part).strip())
+            continue
+
+        body_limit = max(200, size - len(prefix))
         pieces = []
         for line in re.split(r"\n+", part):          # dòng quá dài (không xuống dòng) bị cắt cứng
-            pieces += [line[i:i + size] for i in range(0, len(line), size)] or [""]
+            pieces += [line[i:i + body_limit] for i in range(0, len(line), body_limit)] or [""]
         buf = ""
         for piece in pieces:
-            if buf and len(buf) + len(piece) + 1 > size:
-                chunks.append((header + buf).strip())
+            if buf and len(buf) + len(piece) + 1 > body_limit:
+                chunks.append((prefix + buf).strip())
                 buf = ""
             buf += piece + "\n"
         if buf.strip():
-            chunks.append((header + buf).strip())
+            chunks.append((prefix + buf).strip())
     return chunks
 
+def _bm25_scores(doc_tokens_list, query_tokens, k1=1.5, b=0.75):
+    """Tính điểm BM25 gọn nhẹ cho danh sách tài liệu đã tokenize."""
+    n_docs = len(doc_tokens_list)
+    if n_docs == 0 or not query_tokens:
+        return [0.0] * n_docs
+    tf_list = [Counter(toks) for toks in doc_tokens_list]
+    doc_lens = [len(toks) for toks in doc_tokens_list]
+    avgdl = sum(doc_lens) / n_docs if n_docs else 1.0
+    if avgdl <= 0:
+        avgdl = 1.0
+
+    q_unique = set(query_tokens)
+    df = {}
+    for q_tok in q_unique:
+        df[q_tok] = sum(1 for tf in tf_list if q_tok in tf)
+
+    scores = []
+    for tf, dl in zip(tf_list, doc_lens):
+        s = 0.0
+        norm_len = k1 * (1.0 - b + b * (dl / avgdl))
+        for q_tok in q_unique:
+            f = tf.get(q_tok, 0)
+            if f <= 0:
+                continue
+            idf = math.log((n_docs - df[q_tok] + 0.5) / (df[q_tok] + 0.5) + 1.0)
+            s += idf * ((f * (k1 + 1.0)) / (f + norm_len))
+        scores.append(s)
+    return scores
+
 def select_relevant(context, topic, max_chars, rng=random):
-    """Chọn phần tài liệu đưa cho AI. Có chủ đề: lấy các đoạn chứa nhiều từ khóa nhất.
-    Không có chủ đề: lấy một cửa sổ liên tục ở vị trí ngẫu nhiên (để mỗi lần ra đề khác nhau)."""
+    """Chọn phần tài liệu đưa cho AI bằng BM25 (hỗ trợ tiếng Việt có/không dấu & bigram).
+    Khi không có chủ đề hoặc không khớp từ khóa: lấy mẫu rải đều nhiều dải để phủ đủ nội dung."""
     if len(context) <= max_chars:
         return context
     chunks = split_chunks(context)
-    topic = (topic or "").strip().lower()
-    keywords = {w for w in re.findall(r"\w+", topic) if len(w) >= 2 and w not in STOPWORDS}
-    scores = []
-    for i, c in enumerate(chunks):
-        low = c.lower()
-        score = sum(min(low.count(k), 5) for k in keywords) + (5 if topic and topic in low else 0)
-        scores.append((score, i))
+    if not chunks:
+        return context[:max_chars]
+
+    topic_clean = re.sub(r"\s+", " ", (topic or "").strip())
     chosen, total = [], 0
-    if keywords and any(s > 0 for s, _ in scores):
-        for score, i in sorted(scores, key=lambda x: (-x[0], x[1])):
-            if score > 0 and total + len(chunks[i]) <= max_chars:
-                chosen.append(i)
-                total += len(chunks[i])
-    else:
-        start = rng.randrange(len(chunks))
-        for i in range(start, len(chunks)):
-            if total + len(chunks[i]) > max_chars:
-                break
-            chosen.append(i)
-            total += len(chunks[i])
+
+    if topic_clean:
+        q_exact = _tokenize(topic_clean, strip_accents=False)
+        q_ascii = _tokenize(topic_clean, strip_accents=True)
+        if q_exact or q_ascii:
+            docs_exact = [_tokenize(c, strip_accents=False) for c in chunks]
+            docs_ascii = [_tokenize(c, strip_accents=True) for c in chunks]
+            bm_exact = _bm25_scores(docs_exact, q_exact)
+            bm_ascii = _bm25_scores(docs_ascii, q_ascii)
+
+            phrase_exact_re = re.compile(r"(?<!\w)" + re.escape(topic_clean.lower()) + r"(?!\w)")
+            topic_ascii = _strip_accents(topic_clean).lower()
+            phrase_ascii_re = re.compile(r"(?<!\w)" + re.escape(topic_ascii) + r"(?!\w)") if topic_ascii else None
+
+            ranked = []
+            for i, c in enumerate(chunks):
+                low = c.lower()
+                low_ascii = _strip_accents(low)
+                score = bm_exact[i] * 1.4 + bm_ascii[i]
+                if phrase_exact_re.search(low):
+                    score += 3.0
+                elif phrase_ascii_re and phrase_ascii_re.search(low_ascii):
+                    score += 2.0
+                ranked.append((score, i))
+
+            if any(s > 0 for s, _ in ranked):
+                for score, i in sorted(ranked, key=lambda x: (-x[0], x[1])):
+                    sep = 2 if chosen else 0
+                    if score > 0 and total + sep + len(chunks[i]) <= max_chars:
+                        chosen.append(i)
+                        total += sep + len(chunks[i])
+
+    if not chosen:
+        pool = [i for i, c in enumerate(chunks) if len(c) >= 80] or list(range(len(chunks)))
+        k = min(3, len(pool))
+        chosen_set = set()
+        for band_idx in range(k):
+            lo = (band_idx * len(pool)) // k
+            hi = ((band_idx + 1) * len(pool)) // k
+            band = pool[lo:hi]
+            if not band:
+                continue
+            band_budget = max_chars // k if band_idx < k - 1 else max_chars - total
+            band_used = 0
+            start = rng.randrange(len(band))
+            for step in range(len(band)):
+                idx = band[(start + step) % len(band)]
+                if idx in chosen_set:
+                    continue
+                sep = 2 if chosen else 0
+                clen = len(chunks[idx])
+                if total + sep + clen > max_chars:
+                    continue
+                if band_used > 0 and band_used + sep + clen > band_budget:
+                    break
+                chosen.append(idx)
+                chosen_set.add(idx)
+                total += sep + clen
+                band_used += sep + clen
+
+        if total < max_chars:
+            start = rng.randrange(len(pool))
+            for step in range(len(pool)):
+                idx = pool[(start + step) % len(pool)]
+                if idx in chosen_set:
+                    continue
+                sep = 2 if chosen else 0
+                clen = len(chunks[idx])
+                if total + sep + clen <= max_chars:
+                    chosen.append(idx)
+                    chosen_set.add(idx)
+                    total += sep + clen
+
     if not chosen:
         return context[:max_chars]
     return "\n\n".join(chunks[i] for i in sorted(chosen))
@@ -503,7 +702,7 @@ def _resolve_answer_index(q, options=None):
     return None
 
 def parse_quiz(text, n):
-    """Đọc JSON từ AI, kiểm tra từng câu, xáo trộn thứ tự lựa chọn (tránh đáp án đúng luôn ở một vị trí)."""
+    """Đọc JSON từ AI, kiểm tra từng câu, cắt tiền tố A-D và xáo trộn thứ tự lựa chọn."""
     raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip())
     try:
         data = json.loads(raw)
@@ -515,36 +714,64 @@ def parse_quiz(text, n):
     items = data.get("questions") if isinstance(data, dict) else data
     if not isinstance(items, list):
         raise ValueError("thiếu danh sách câu hỏi")
-    good = []
+    norm_text = lambda s: re.sub(r"\s+", " ", str(s or "").strip().lower())
+    good, seen_questions = [], set()
     for q in items:
-        if not isinstance(q, dict):
+        if not isinstance(q, dict) or not isinstance(q.get("options"), list) or len(q["options"]) != 4:
             continue
         try:
             question = str(q["question"]).strip()
-            options = [str(o).strip() for o in q["options"]]
+            raw_options = [str(o).strip() for o in q["options"]]
             explanation = str(q.get("explanation", "")).strip()
             source = str(q.get("source", "")).strip()
         except (KeyError, TypeError, ValueError, AttributeError):
             continue
-        idx = _resolve_answer_index(q, options)
-        if not question or len(options) != 4 or any(not o for o in options) or len(set(options)) != 4 or idx is None or not 0 <= idx <= 3:
+        idx = _resolve_answer_index(q, raw_options)
+        if idx is None or not 0 <= idx <= 3:
             continue
+        options = [OPTION_PREFIX_RE.sub("", o).strip() for o in raw_options]
+        q_norm = norm_text(question)
+        norm_opts = [norm_text(o) for o in options]
+        if (
+            not question
+            or q_norm in seen_questions
+            or any(not o for o in options)
+            or len(set(norm_opts)) != 4
+            or any(BANNED_OPTION_RE.match(_strip_accents(o)) for o in norm_opts)
+        ):
+            continue
+        seen_questions.add(q_norm)
         order = list(range(4))
         random.shuffle(order)
         good.append({"question": question, "options": [options[i] for i in order],
                      "answer_index": int(order.index(idx)), "explanation": explanation, "source": source})
-    if len(good) < 3:
-        raise ValueError("không đủ câu hỏi hợp lệ")
+    min_required = min(n, max(3, math.ceil(n * 0.6)))
+    if len(good) < min_required:
+        raise ValueError(f"chỉ có {len(good)}/{n} câu hỏi hợp lệ")
     return good[:n]
 
 def generate_quiz(context, topic, level, n):
-    """Trả về (danh sách câu hỏi, lỗi). Thử lại một lần nếu AI trả về định dạng sai."""
+    """Trả về (danh sách câu hỏi, lỗi). Thử lại một lần kèm chi tiết lỗi nếu AI trả về định dạng sai."""
     level = min(max(int(level), MIN_LEVEL), MAX_LEVEL)
     system = build_quiz_prompt(select_relevant(context, topic, QUIZ_CONTEXT_CHARS), topic, level, n)
     last_error = ""
-    for _ in range(2):
-        reply = call_gemini(system, [{"role": "user", "content": f"Hãy tạo {n} câu hỏi trắc nghiệm."}],
-                            temperature=0.6, json_mode=True)
+    for attempt in range(2):
+        if attempt == 0:
+            user_msg = f"Hãy tạo đúng {n} câu hỏi trắc nghiệm."
+        else:
+            user_msg = (
+                f"Lần tạo trước bị lỗi định dạng ({last_error}). "
+                f"Hãy tạo lại đúng {n} câu hỏi trắc nghiệm hợp lệ: mỗi câu có đúng 4 lựa chọn khác nhau hoàn toàn, "
+                "không gắn tiền tố A/B/C/D vào nội dung lựa chọn, không dùng 'tất cả đều đúng', "
+                "và answer_index phải là số nguyên 0..3."
+            )
+        reply = call_gemini(
+            system,
+            [{"role": "user", "content": user_msg}],
+            temperature=0.6,
+            json_mode=True,
+            response_schema=QUIZ_RESPONSE_SCHEMA,
+        )
         if reply.startswith("⚠️"):
             return None, reply
         try:
@@ -985,6 +1212,7 @@ class QuizResultPayload(BaseModel):
     level: int
     correct: int
     total: int
+    recent: List[Dict[str, Any]] = []
 
 def _valid_session(session):
     return isinstance(session, dict) and bool(session.get("access_token"))
@@ -1148,21 +1376,15 @@ def api_quiz_generate(req: QuizPayload):
     questions, err = generate_quiz(req.context_text, req.topic.strip()[:120], req.level, n)
     if err:
         return {"ok": False, "error": err}
-    normalized = []
-    for q in questions:
-        item = dict(q)
-        idx = _resolve_answer_index(item, item.get("options"))
-        if idx is None or not 0 <= idx <= 3:
-            continue
-        item["answer_index"] = int(idx)
-        normalized.append(item)
-    return {"ok": True, "questions": normalized}
+    if not questions:
+        return {"ok": False, "error": "⚠️ Không tạo được câu hỏi hợp lệ. Hãy thử lại."}
+    return {"ok": True, "questions": questions}
 
 @app.post("/api/quiz/result")
 def api_quiz_result(req: QuizResultPayload):
     total = min(max(req.total, 0), 50)
     correct = min(max(req.correct, 0), total)
-    new_level, change = next_level(req.level, correct, total)
+    new_level, change = next_level(req.level, correct, total, recent=req.recent[:5])
     return {"new_level": new_level, "change": change, "accuracy": round(correct / total, 2) if total else 0}
 
 @app.post("/api/schedule")

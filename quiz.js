@@ -324,6 +324,15 @@ async function startQuiz() {
     }
 }
 
+function shuffleArray(arr) {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+}
+
 function startReview() {
     if (quiz.busy) return;
     const items = dueReviewItems().slice(0, 10);
@@ -331,16 +340,25 @@ function startReview() {
     quiz = newQuizState();
     quiz.mode = 'review';
     let repaired = false;
-    quiz.questions = items.map(it => {
+    const picked = shuffleArray(items);
+    quiz.questions = picked.map(it => {
         const fixedIdx = resolveAnswerIndex(it);
         if (fixedIdx >= 0 && it.answer_index !== fixedIdx) {
             it.answer_index = fixedIdx;
             repaired = true;
         }
+        const opts = Array.isArray(it.options) ? it.options.slice() : [];
+        let shuffledOpts = opts;
+        let mappedIdx = fixedIdx;
+        if (opts.length === 4) {
+            const order = shuffleArray([0, 1, 2, 3]);
+            shuffledOpts = order.map(idx => opts[idx]);
+            mappedIdx = fixedIdx >= 0 ? order.indexOf(fixedIdx) : -1;
+        }
         return {
             question: it.q,
-            options: it.options,
-            answer_index: fixedIdx,
+            options: shuffledOpts,
+            answer_index: mappedIdx,
             explanation: it.explanation,
             source: it.source,
             _item: it
@@ -436,8 +454,12 @@ async function finishQuiz() {
     if (quiz.mode === 'review') return finishReview();
     const total = quiz.questions.length;
     let newLevel = quiz.level, change = 'same';
+    const recent = progress.history
+        .filter(h => h && h.key === quiz.key && Number(h.level) === Number(quiz.level) && Number(h.total) > 0)
+        .slice(-2)
+        .map(h => ({ level: Number(h.level), correct: Number(h.correct) || 0, total: Number(h.total) }));
     try {
-        const r = await postJSON('/api/quiz/result', { level: quiz.level, correct: quiz.correct, total: total });
+        const r = await postJSON('/api/quiz/result', { level: quiz.level, correct: quiz.correct, total: total, recent: recent });
         newLevel = r.new_level; change = r.change;
     } catch (err) {
         showToast('⚠️ Không cập nhật được cấp độ: ' + err.message);

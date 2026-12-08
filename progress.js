@@ -124,8 +124,12 @@ function awardXp(n) {
     return n;
 }
 function quizXp(correct, total, predicted) {
-    const diff = Math.abs(predicted - correct);
-    return total * XP.attempt + correct * XP.correct + (diff === 0 ? XP.calibExact : diff === 1 ? XP.calibClose : 0);
+    let bonus = 0;
+    if (typeof predicted === 'number' && Number.isFinite(predicted)) {
+        const diff = Math.abs(predicted - correct);
+        bonus = diff === 0 ? XP.calibExact : diff === 1 ? XP.calibClose : 0;
+    }
+    return total * XP.attempt + correct * XP.correct + bonus;
 }
 function rankInfo() {
     return { rank: 1 + Math.floor(progress.xp / RANK_XP), into: progress.xp % RANK_XP, need: RANK_XP };
