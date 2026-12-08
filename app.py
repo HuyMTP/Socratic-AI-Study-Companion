@@ -1,4 +1,4 @@
-import os, re, math, io, json, html, time, random, logging, threading, unicodedata, requests
+import os, re, sys, math, io, json, html, time, random, logging, threading, unicodedata, requests
 from collections import Counter, deque
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
@@ -9,7 +9,10 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, FileResponse, JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+if not logging.getLogger().handlers:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s:%(name)s:%(message)s", stream=sys.stdout)
 logger = logging.getLogger("socratic_ai")
+logger.setLevel(logging.INFO)
 
 # ============================================================
 # 1. KHỞI TẠO BACKEND FASTAPI
@@ -19,7 +22,22 @@ app = FastAPI(title="AI Student Assistant")
 # ============================================================
 # 2. CẤU HÌNH VÀ HẰNG SỐ
 # ============================================================
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+
+def _resolve_gemini_model(raw=None) -> str:
+    val = (os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL) if raw is None else str(raw)).strip()
+    if (
+        not val
+        or val.startswith(("AQ.", "AIza"))
+        or any(ch.isspace() for ch in val)
+        or not re.fullmatch(r"[A-Za-z0-9._-]+", val)
+    ):
+        if val:
+            logger.warning("invalid GEMINI_MODEL env detected; falling back to %s", DEFAULT_GEMINI_MODEL)
+        return DEFAULT_GEMINI_MODEL
+    return val
+
+GEMINI_MODEL = _resolve_gemini_model()
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 STREAM_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse"
 GEMINI_MAX_RETRIES = 2

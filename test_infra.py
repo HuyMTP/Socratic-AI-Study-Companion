@@ -101,12 +101,15 @@ _ensure_stub_deps()
 
 import app as backend
 from app import (
+    DEFAULT_GEMINI_MODEL,
     MODES,
     LEVELS,
     ChatPayload,
     QuizPayload,
     _RateLimiter,
+    _build_gemini_body,
     _client_key,
+    _resolve_gemini_model,
     api_chat,
     api_chat_stream,
     api_quiz_generate,
@@ -345,3 +348,29 @@ def test_client_key_and_endpoints_return_429_when_rate_limited(monkeypatch):
     assert limited_quiz.status_code == 429
     assert limited_quiz.content["ok"] is False
     assert "giây" in limited_quiz.content["error"]
+
+
+def test_resolve_gemini_model_default_and_safety_fallback(monkeypatch):
+    assert DEFAULT_GEMINI_MODEL == "gemini-3.5-flash-lite"
+
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+    assert _resolve_gemini_model() == "gemini-3.5-flash-lite"
+
+    monkeypatch.setenv("GEMINI_MODEL", "   ")
+    assert _resolve_gemini_model() == "gemini-3.5-flash-lite"
+
+    monkeypatch.setenv("GEMINI_MODEL", "gemini-2.5-flash")
+    assert _resolve_gemini_model() == "gemini-2.5-flash"
+
+    for bad in ("AQ.Abc123Token", "AIzaSyDummyKeyValue", "gemini 3.5", "models/foo?bar"):
+        monkeypatch.setenv("GEMINI_MODEL", bad)
+        assert _resolve_gemini_model() == "gemini-3.5-flash-lite"
+
+    # Kiểm tra temperature được gửi với gemini-3.5-flash-lite và bỏ qua với gemini-4-*
+    monkeypatch.setattr(backend, "GEMINI_MODEL", "gemini-3.5-flash-lite")
+    body_35 = _build_gemini_body("sys", [{"role": "user", "content": "hi"}], temperature=0.5)
+    assert body_35["generationConfig"]["temperature"] == 0.5
+
+    monkeypatch.setattr(backend, "GEMINI_MODEL", "gemini-4-hydrogen")
+    body_4 = _build_gemini_body("sys", [{"role": "user", "content": "hi"}], temperature=0.5)
+    assert "generationConfig" not in body_4
