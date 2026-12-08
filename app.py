@@ -16,7 +16,7 @@ app = FastAPI(title="AI Student Assistant")
 # ============================================================
 # 2. CẤU HÌNH VÀ HẰNG SỐ
 # ============================================================
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-4-hydrogen")
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
@@ -93,13 +93,17 @@ def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False):
         {"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]}
         for m in messages
     ]
+    gen_config = {}
+    if not GEMINI_MODEL.startswith("gemini-4"):
+        gen_config["temperature"] = temperature
+    if json_mode:
+        gen_config["responseMimeType"] = "application/json"
     body = {
         "system_instruction": {"parts": [{"text": system_prompt}]},
         "contents": contents,
-        "generationConfig": {"temperature": temperature},
     }
-    if json_mode:
-        body["generationConfig"]["responseMimeType"] = "application/json"
+    if gen_config:
+        body["generationConfig"] = gen_config
     try:
         resp = requests.post(
             API_URL.format(model=GEMINI_MODEL),

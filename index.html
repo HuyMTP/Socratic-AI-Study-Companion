@@ -7,10 +7,14 @@
     <script>
         (function () {
             try {
-                var saved = localStorage.getItem('aistudy.theme') === 'dark' ? 'dark' : 'light';
-                document.documentElement.setAttribute('data-theme', saved);
+                var savedTheme = localStorage.getItem('aistudy.theme') === 'dark' ? 'dark' : 'light';
+                document.documentElement.setAttribute('data-theme', savedTheme);
+                var rawFont = localStorage.getItem('aistudy.fontSize');
+                var savedFont = (rawFont === 'sm' || rawFont === 'lg') ? rawFont : 'md';
+                document.documentElement.setAttribute('data-font-size', savedFont);
             } catch (e) {
                 document.documentElement.setAttribute('data-theme', 'light');
+                document.documentElement.setAttribute('data-font-size', 'md');
             }
         })();
     </script>
@@ -191,6 +195,14 @@
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        :root,
+        :root[data-font-size="md"] { font-size: 16px; }
+        :root[data-font-size="sm"] { font-size: 14px; }
+        :root[data-font-size="lg"] {
+            font-size: 18px;
+            --sidebar-width: 276px;
+        }
 
         html { scroll-behavior: smooth; }
 
@@ -378,6 +390,11 @@
             white-space: nowrap;
             margin-bottom: 3px;
             min-height: 40px;
+        }
+        .nav-item span {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         .nav-item svg {
             width: 18px;
@@ -612,6 +629,32 @@
         .btn-danger-pill:hover:not(:disabled) {
             background: var(--danger-soft);
             border-color: var(--danger);
+        }
+        .btn-danger-solid {
+            background: var(--danger);
+            color: #FFFFFF;
+            font-weight: 600;
+            font-size: 0.88rem;
+            padding: 10px 18px;
+            min-height: 40px;
+            border-radius: var(--radius-pill);
+            border: 1px solid transparent;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            white-space: nowrap;
+            box-shadow: var(--shadow-sm);
+            transition: opacity 0.16s ease, transform 0.14s ease;
+        }
+        .btn-danger-solid:hover:not(:disabled) {
+            opacity: 0.9;
+            transform: translateY(-1px);
+        }
+        .btn-danger-solid:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
         }
 
         .view-tabs {
@@ -2309,36 +2352,6 @@
         }
         .level-seg.on { background: var(--accent-indigo); }
 
-        /* ==================== SETTINGS THEME SWITCH ==================== */
-        .theme-switch-group {
-            display: inline-flex;
-            gap: 8px;
-            background: var(--bg-elevated);
-            padding: 6px;
-            border-radius: var(--radius-pill);
-            border: 1px solid var(--border-subtle);
-        }
-        .theme-switch-btn {
-            background: transparent;
-            border: none;
-            color: var(--text-secondary);
-            padding: 9px 18px;
-            min-height: 40px;
-            border-radius: var(--radius-pill);
-            font-size: 0.88rem;
-            font-weight: 600;
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            transition: all 0.16s ease;
-        }
-        .theme-switch-btn.active {
-            background: var(--bg-surface);
-            color: var(--primary);
-            box-shadow: var(--shadow-sm);
-        }
-
         /* ==================== SETTINGS 2x2 GRID & CONTROLS ==================== */
         .settings-grid {
             display: grid;
@@ -2481,9 +2494,43 @@
             white-space: nowrap;
         }
 
-        /* ==================== ACCOUNT CARD & INLINE RENAME ==================== */
+        /* ==================== ACCOUNT DROPDOWN, INLINE RENAME & DELETE MODAL ==================== */
+        .account-menu-wrap {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+        }
         #navbarUserBtn {
-            max-width: 220px;
+            max-width: 240px;
+        }
+        #navbarUserBtn.is-logged-in {
+            background: var(--bg-surface);
+            color: var(--text-primary);
+            border: 1px solid var(--border-subtle);
+            padding: 5px 12px 5px 6px;
+            gap: 8px;
+        }
+        #navbarUserBtn.is-logged-in:hover:not(:disabled) {
+            background: var(--bg-elevated);
+            border-color: var(--border-hover);
+        }
+        #navbarUserBtn[aria-expanded="true"] {
+            border-color: var(--primary-soft-border);
+            box-shadow: 0 0 0 3px var(--focus-ring);
+        }
+        .navbar-user-avatar {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.78rem;
+            font-weight: 800;
+            background: var(--primary-soft);
+            color: var(--primary);
+            border: 1px solid var(--primary-soft-border);
         }
         #navbarUserBtn .navbar-user-label {
             overflow: hidden;
@@ -2491,84 +2538,265 @@
             white-space: nowrap;
             min-width: 0;
         }
-        .profile-identity-row {
-            display: flex;
-            align-items: flex-start;
-            justify-content: space-between;
-            gap: 10px;
-        }
-        .profile-identity-meta {
-            min-width: 0;
-            flex: 1;
-        }
-        .profile-display-name {
-            font-size: 1.1rem;
-            overflow-wrap: anywhere;
-            word-break: break-word;
-        }
-        .profile-email-text {
-            font-size: 0.82rem;
-            color: var(--text-muted);
-            margin-top: 2px;
-            overflow-wrap: anywhere;
-            word-break: break-word;
-        }
-        .profile-edit-btn {
+        .navbar-user-caret {
+            width: 15px;
+            height: 15px;
             flex-shrink: 0;
-            padding: 5px 11px;
-            min-height: 32px;
-            font-size: 0.78rem;
+            color: var(--text-muted);
+            transition: transform 0.18s ease, color 0.18s ease;
         }
-        .profile-rename-form {
+        #navbarUserBtn[aria-expanded="true"] .navbar-user-caret {
+            transform: rotate(180deg);
+            color: var(--primary);
+        }
+
+        .account-dropdown {
+            display: none;
+            position: absolute;
+            top: calc(100% + 10px);
+            right: 0;
+            width: min(22rem, calc(100vw - 24px));
+            max-height: calc(100dvh - 84px);
+            overflow-y: auto;
+            z-index: 90;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-lg);
+            padding: 18px;
+        }
+        .account-dropdown.open {
+            display: block;
+            animation: dropdownFadeIn 0.16s ease;
+        }
+        @keyframes dropdownFadeIn {
+            from { opacity: 0; transform: translateY(-6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .account-section-label {
+            font-family: var(--font-heading);
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 10px;
+        }
+        .account-name-row {
             display: flex;
-            align-items: center;
-            gap: 8px;
-        }
-        .profile-name-input {
-            flex: 1;
-            min-width: 0;
-            min-height: 38px;
-            padding: 7px 12px;
-            font-size: 0.9rem;
-        }
-        .profile-rename-actions {
-            display: inline-flex;
             align-items: center;
             gap: 6px;
-            flex-shrink: 0;
+            min-width: 0;
+            margin-bottom: 4px;
         }
-        .profile-sync-meta {
-            margin-bottom: 0;
+        .account-display-name {
+            font-family: var(--font-heading);
+            font-size: 1.12rem;
+            font-weight: 800;
+            color: var(--text-primary);
+            line-height: 1.3;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+            min-width: 0;
+        }
+        .account-edit-icon-btn {
+            width: 30px;
+            height: 30px;
+            border-radius: 8px;
+            border: 1px solid transparent;
+            background: transparent;
+            color: var(--text-muted);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        }
+        .account-edit-icon-btn:hover {
+            background: var(--bg-elevated);
+            color: var(--primary);
+            border-color: var(--border-subtle);
+        }
+        .account-rename-form {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+        .account-rename-input {
+            width: 100%;
+            min-height: 38px;
+            padding: 7px 11px;
+            font-size: 0.9rem;
+        }
+        .account-rename-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+        .account-rename-actions button {
+            width: 100%;
+            min-height: 36px;
+            padding: 6px 12px;
+            font-size: 0.84rem;
+        }
+        .account-email {
             font-size: 0.84rem;
             color: var(--text-secondary);
+            overflow-wrap: anywhere;
+            word-break: break-word;
+            line-height: 1.4;
         }
-        .account-actions-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
+        .account-sync-status {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--primary);
+            margin-top: 6px;
+            line-height: 1.4;
+        }
+        .account-divider {
+            height: 1px;
+            background: var(--border-subtle);
+            margin: 14px 0;
+        }
+        .account-display-list {
+            display: flex;
+            flex-direction: column;
             gap: 10px;
         }
-        .account-actions-grid button {
+        .account-display-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px 12px;
+            flex-wrap: wrap;
+        }
+        .account-display-label {
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            flex-shrink: 0;
+        }
+        .account-seg-group {
+            display: grid;
+            grid-auto-flow: column;
+            grid-auto-columns: minmax(0, 1fr);
+            gap: 4px;
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 4px;
+            flex: 1 1 11rem;
+            max-width: 100%;
+            min-width: 0;
+        }
+        .account-seg-btn {
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            padding: 7px 8px;
+            min-height: 34px;
+            border-radius: 9px;
+            font-size: 0.82rem;
+            font-weight: 700;
+            cursor: pointer;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+        }
+        .account-seg-btn:hover {
+            color: var(--text-primary);
+        }
+        .account-seg-btn.active {
+            background: var(--primary);
+            color: var(--primary-fg);
+            box-shadow: var(--shadow-sm);
+        }
+        .account-footer-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+            margin-top: 14px;
+        }
+        :root[data-font-size="lg"] .account-footer-actions {
+            grid-template-columns: 1fr;
+        }
+        .account-footer-actions button {
             width: 100%;
+            min-height: 38px;
+            padding: 8px 10px;
+            font-size: 0.8rem;
+            white-space: normal;
+            line-height: 1.25;
+            text-align: center;
+        }
+        .account-export-btn {
+            background: var(--bg-elevated);
+        }
+        .account-logout-btn {
+            background: var(--warning-soft);
+            color: var(--warning-text);
+            border-color: rgba(217, 119, 6, 0.32);
+        }
+        .account-logout-btn:hover:not(:disabled) {
+            background: var(--warning-soft);
+            border-color: var(--warning);
+            filter: brightness(0.97);
+        }
+        :root[data-theme="dark"] .account-logout-btn:hover:not(:disabled) {
+            filter: brightness(1.08);
+        }
+        .account-danger-zone {
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px dashed var(--border-subtle);
+            text-align: center;
+        }
+        .account-delete-link {
+            background: transparent;
+            border: none;
+            color: var(--danger);
+            font-size: 0.78rem;
+            font-weight: 600;
+            padding: 6px 12px;
+            border-radius: var(--radius-pill);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .account-delete-link:hover {
+            background: var(--danger-soft);
+            color: var(--danger-text);
+        }
+        .danger-modal-badge {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: var(--danger-soft);
+            border: 1.5px solid var(--danger-border);
+            color: var(--danger);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 14px;
+        }
+        .delete-modal-actions {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 10px;
+            margin-top: 20px;
+            flex-wrap: wrap;
         }
         #dashboardGreetingTitle {
             overflow-wrap: anywhere;
             word-break: break-word;
-        }
-        .account-settings-card {
-            justify-content: flex-start;
-            gap: 0;
-        }
-        .profile-local-note {
-            font-size: 0.85rem;
-            color: var(--text-muted);
-            margin-top: 4px;
-            margin-bottom: 0;
-            line-height: 1.45;
-        }
-        .account-actions-footer {
-            border-top: 1px solid var(--border-subtle);
-            padding-top: 16px;
-            margin-top: 16px;
         }
 
         /* ==================== MODAL & TOAST ==================== */
@@ -2752,7 +2980,8 @@
             table.finto-table td input,
             .focus-task-input,
             .focus-music-input,
-            .profile-name-input {
+            .account-rename-input,
+            #deleteAccountPasswordInput {
                 font-size: 16px;
             }
 
@@ -2771,16 +3000,12 @@
             .topbar { padding: 10px 14px; gap: 8px; }
             .topbar-right { gap: 6px; }
             .topbar-right .btn-white-pill { padding: 8px 12px; font-size: 0.8rem; }
-            .topbar-right #navbarUserBtn { max-width: 135px; overflow: hidden; }
+            .topbar-right #navbarUserBtn { max-width: 185px; overflow: hidden; }
+            .topbar-right #navbarUserBtn.is-logged-in { max-width: 155px; }
             .mini-pomo-pill { padding: 6px 10px; font-size: 0.78rem; }
             .breadcrumb-category, .breadcrumb-sep { display: none; }
 
-            .profile-rename-form { flex-direction: column; align-items: stretch; }
-            .profile-name-input { width: 100%; }
-            .profile-rename-actions { display: flex; width: 100%; gap: 8px; }
-            .profile-rename-actions button { flex: 1; min-height: 38px; }
-            .account-actions-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
-            .account-actions-grid button { min-height: 40px; padding: 8px 10px; font-size: 0.82rem; white-space: normal; line-height: 1.25; }
+            .delete-modal-actions button { flex: 1 1 auto; }
 
             .page-header { align-items: flex-start; gap: 10px; margin-bottom: 18px; }
             .page-title { font-size: 1.32rem; }
@@ -2936,8 +3161,8 @@
             }
         }
 
-        @media (max-width: 380px) {
-            .account-actions-grid { grid-template-columns: 1fr; }
+        @media (max-width: 420px) {
+            .account-footer-actions { grid-template-columns: 1fr; }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -3048,10 +3273,80 @@
                     <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></svg>
                     <span id="miniPomoText">25:00</span>
                 </button>
-                <button type="button" id="navbarUserBtn" class="btn-white-pill" onclick="openAuthModal()">
-                    <span>Đăng nhập / Đăng ký</span>
-                    <span>→</span>
-                </button>
+                <div id="accountMenuWrap" class="account-menu-wrap">
+                    <button type="button" id="navbarUserBtn" class="btn-white-pill" onclick="handleNavbarUserClick()" aria-haspopup="dialog" aria-expanded="false" aria-controls="accountDropdown">
+                        <span>Đăng nhập / Đăng ký</span>
+                        <span>→</span>
+                    </button>
+
+                    <div id="accountDropdown" class="account-dropdown" role="menu" aria-label="Menu tài khoản và hiển thị">
+                        <!-- Phần 1: TÀI KHOẢN -->
+                        <div class="account-dropdown-section">
+                            <div class="account-section-label">Tài khoản</div>
+
+                            <div id="profileIdentityRow" class="account-name-row">
+                                <span id="profileStatusTitle" class="account-display-name">Tài khoản</span>
+                                <button type="button" id="profileEditNameBtn" class="account-edit-icon-btn" onclick="startRenameDisplayName()" title="Đổi tên hiển thị" aria-label="Đổi tên hiển thị">
+                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                                </button>
+                            </div>
+
+                            <form id="profileRenameForm" class="account-rename-form" style="display:none;" onsubmit="saveDisplayName(event)">
+                                <input id="profileNameInput" type="text" class="finto-input account-rename-input" minlength="2" maxlength="24" placeholder="Tên hiển thị (2–24 ký tự)" autocomplete="off">
+                                <div class="account-rename-actions">
+                                    <button type="submit" id="profileSaveNameBtn" class="btn-white-pill btn-sm">Lưu</button>
+                                    <button type="button" class="btn-dark-pill btn-sm" onclick="cancelRenameDisplayName()">Hủy</button>
+                                </div>
+                            </form>
+
+                            <div id="profileEmailText" class="account-email"></div>
+                            <div id="profileStatusDesc" class="account-sync-status">Chưa đồng bộ trên thiết bị này</div>
+                        </div>
+
+                        <div class="account-divider"></div>
+
+                        <!-- Phần 2: HIỂN THỊ -->
+                        <div class="account-dropdown-section">
+                            <div class="account-section-label">Hiển thị</div>
+                            <div class="account-display-list">
+                                <div class="account-display-row">
+                                    <span class="account-display-label">Cỡ chữ</span>
+                                    <div class="account-seg-group" role="group" aria-label="Chọn cỡ chữ">
+                                        <button type="button" id="fontSizeSmBtn" class="account-seg-btn" aria-pressed="false" onclick="setFontSize('sm')">Nhỏ</button>
+                                        <button type="button" id="fontSizeMdBtn" class="account-seg-btn active" aria-pressed="true" onclick="setFontSize('md')">Vừa</button>
+                                        <button type="button" id="fontSizeLgBtn" class="account-seg-btn" aria-pressed="false" onclick="setFontSize('lg')">Lớn</button>
+                                    </div>
+                                </div>
+                                <div class="account-display-row">
+                                    <span class="account-display-label">Giao diện</span>
+                                    <div class="account-seg-group" role="group" aria-label="Chọn giao diện sáng hoặc tối">
+                                        <button type="button" id="themeBtnLight" class="account-seg-btn active" aria-pressed="true" onclick="setTheme('light')">Sáng</button>
+                                        <button type="button" id="themeBtnDark" class="account-seg-btn" aria-pressed="false" onclick="setTheme('dark')">Tối</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Phần 3: Nút thao tác & Xóa tài khoản -->
+                        <div class="account-footer-actions">
+                            <button type="button" id="exportBackupBtn" class="btn-dark-pill account-export-btn" onclick="exportLocalBackupJson()">
+                                <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                <span>Xuất dữ liệu (.json)</span>
+                            </button>
+                            <button type="button" id="accountLogoutBtn" class="btn-dark-pill account-logout-btn" onclick="logoutUser()">
+                                <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+                                <span>Đăng xuất</span>
+                            </button>
+                        </div>
+
+                        <div class="account-danger-zone">
+                            <button type="button" id="accountDeleteTriggerBtn" class="account-delete-link" onclick="openDeleteAccountModal()">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
+                                <span>Xóa tài khoản</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </header>
 
@@ -3292,90 +3587,17 @@
                 </div>
             </section>
 
-            <!-- ==================== TRANG 9: CÀI ĐẶT (GỘP TÀI KHOẢN & 4 THẺ CHỨC NĂNG) ==================== -->
+            <!-- ==================== TRANG 9: CÀI ĐẶT (POMODORO & LỊCH HỌC) ==================== -->
             <section id="page-settings" class="page-view">
                 <div class="page-header">
                     <div>
                         <h1 class="page-title">Cài đặt</h1>
-                        <p class="page-subtitle">Quản lý tài khoản đồng bộ, giao diện, đồng hồ Pomodoro và khung giờ lịch học.</p>
+                        <p class="page-subtitle">Tùy chỉnh đồng hồ Pomodoro, khung giờ lịch tuần và mốc cảnh báo hạn nộp.</p>
                     </div>
                 </div>
 
                 <div class="settings-grid">
-                    <!-- Thẻ 1 (Trên, bên trái): Tài khoản & Đồng bộ -->
-                    <div class="finto-card settings-card account-settings-card">
-                        <div class="settings-block">
-                            <span class="settings-sub-label">Tài khoản &amp; Đồng bộ</span>
-
-                            <div id="profileIdentityRow" class="profile-identity-row">
-                                <div class="profile-identity-meta">
-                                    <h3 id="profileStatusTitle" class="card-title profile-display-name">Chưa đăng nhập</h3>
-                                    <p id="profileEmailText" class="profile-email-text" style="display:none;"></p>
-                                </div>
-                                <button type="button" id="profileEditNameBtn" class="btn-dark-pill btn-sm profile-edit-btn" style="display:none;" onclick="startRenameDisplayName()">Đổi tên</button>
-                            </div>
-
-                            <form id="profileRenameForm" class="profile-rename-form" style="display:none;" onsubmit="saveDisplayName(event)">
-                                <input id="profileNameInput" type="text" class="finto-input profile-name-input" minlength="2" maxlength="24" placeholder="Tên hiển thị (2–24 ký tự)" autocomplete="off">
-                                <div class="profile-rename-actions">
-                                    <button type="submit" id="profileSaveNameBtn" class="btn-white-pill btn-sm">Lưu</button>
-                                    <button type="button" class="btn-dark-pill btn-sm" onclick="cancelRenameDisplayName()">Hủy</button>
-                                </div>
-                            </form>
-
-                            <p id="profileStatusDesc" class="card-caption profile-sync-meta">Đăng nhập để đồng bộ Thời khóa biểu, Bài tập và Tiến độ học giữa các thiết bị.</p>
-                            <p class="profile-local-note">Tài liệu tải lên chỉ lưu trên trình duyệt của bạn.</p>
-                        </div>
-
-                        <div class="account-actions-footer">
-                            <div id="profileLoggedOutActions">
-                                <button type="button" id="profileLoginBtn" class="btn-white-pill" style="width:100%;" onclick="openAuthModal()">Đăng nhập / Đăng ký</button>
-                            </div>
-
-                            <div id="profileLoggedInActions" class="account-actions-grid" style="display:none;">
-                                <button type="button" class="btn-white-pill" onclick="saveToSupabase()">Lưu lên tài khoản</button>
-                                <button type="button" class="btn-dark-pill" onclick="loadFromSupabase()">Tải lại dữ liệu</button>
-                                <button type="button" class="btn-dark-pill" onclick="logoutUser()">Đăng xuất</button>
-                                <button type="button" class="btn-dark-pill btn-danger-pill" onclick="deleteAccount()">Xóa tài khoản</button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Thẻ 2 (Trên, bên phải): Giao diện & Sao lưu cục bộ -->
-                    <div class="finto-card settings-card">
-                        <div class="settings-block">
-                            <span class="settings-sub-label">Giao diện &amp; Sao lưu cục bộ</span>
-                            <h3 class="card-title">Chế độ Sáng / Tối</h3>
-                            <p class="card-caption" style="margin-bottom:4px;">Chọn nền giấy ấm ban ngày hoặc nền tối dịu mắt khi học khuya.</p>
-                            <div>
-                                <div class="theme-switch-group" role="group" aria-label="Chọn giao diện sáng hoặc tối">
-                                    <button type="button" id="themeBtnLight" class="theme-switch-btn active" aria-pressed="true" onclick="setTheme('light')">
-                                        <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
-                                        <span>Chế độ Sáng</span>
-                                    </button>
-                                    <button type="button" id="themeBtnDark" class="theme-switch-btn" aria-pressed="false" onclick="setTheme('dark')">
-                                        <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-                                        <span>Chế độ Tối</span>
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="settings-divider"></div>
-
-                        <div class="settings-block">
-                            <h4 class="card-title" style="font-size:0.95rem;">Sao lưu dữ liệu trên trình duyệt</h4>
-                            <p class="card-caption" style="margin-bottom:4px; font-size:0.84rem;">Tải về bản sao lưu Thời khóa biểu, Bài tập và Cài đặt hiện tại.</p>
-                            <div>
-                                <button type="button" id="exportBackupBtn" class="btn-dark-pill" onclick="exportLocalBackupJson()">
-                                    <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                                    <span>Xuất dữ liệu (.json)</span>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Thẻ 3 (Dưới, bên trái): Đồng hồ Pomodoro -->
+                    <!-- Thẻ 1 (Bên trái): Đồng hồ Pomodoro -->
                     <div class="finto-card settings-card">
                         <div class="settings-block">
                             <span class="settings-sub-label">Đồng hồ Pomodoro</span>
@@ -3603,13 +3825,39 @@
                 </button>
             </form>
         </div>
+    </div>
+</div>
 
-        <div id="authLoggedInView" style="display:none;">
-            <h3 style="font-size:1.25rem; font-weight:700; margin-bottom:10px;">Thông tin tài khoản</h3>
-            <p id="loggedEmailText" style="color:var(--success); font-weight:700; margin-bottom:8px;"></p>
-            <p class="card-caption">Thời khóa biểu, bài tập và tiến độ học đã được liên kết với tài khoản này.</p>
-            <button type="button" class="btn-white-pill" style="width:100%; margin-top:14px;" onclick="logoutUser()">Đăng xuất</button>
-            <button type="button" class="btn-dark-pill btn-danger-pill" style="width:100%; margin-top:10px;" onclick="deleteAccount()">Xóa tài khoản và dữ liệu</button>
+<!-- ==================== MODAL XÓA TÀI KHOẢN (2 BƯỚC) ==================== -->
+<div id="deleteAccountModal" class="modal-backdrop" onclick="if(event.target===this) closeDeleteAccountModal()">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="deleteAccountModalTitle">
+        <div id="deleteAccountStep1">
+            <div class="danger-modal-badge" aria-hidden="true">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            </div>
+            <h2 id="deleteAccountModalTitle" style="font-size:1.28rem; font-weight:800; margin-bottom:10px;">Xóa tài khoản vĩnh viễn?</h2>
+            <p class="card-caption" style="font-size:0.9rem; line-height:1.55; margin-bottom:0;">
+                Hành động này sẽ xóa vĩnh viễn tài khoản <strong id="deleteAccountEmailPreview" style="color:var(--text-primary);"></strong> cùng toàn bộ Thời khóa biểu, Bài tập và Tiến độ học đã đồng bộ. Dữ liệu sau khi xóa <strong>không thể hoàn tác</strong>.
+            </p>
+            <div class="delete-modal-actions">
+                <button type="button" class="btn-dark-pill" onclick="closeDeleteAccountModal()">Hủy</button>
+                <button type="button" id="deleteAccountAgreeBtn" class="btn-danger-solid" onclick="proceedDeleteAccountStep2()">Đồng ý</button>
+            </div>
+        </div>
+
+        <div id="deleteAccountStep2" style="display:none;">
+            <h2 style="font-size:1.25rem; font-weight:800; margin-bottom:8px;">Xác nhận mật khẩu</h2>
+            <p class="card-caption" style="font-size:0.88rem; line-height:1.5; margin-bottom:14px;">
+                Vui lòng nhập mật khẩu của tài khoản <strong id="deleteAccountEmailStep2" style="color:var(--text-primary);"></strong> để xác nhận xóa vĩnh viễn.
+            </p>
+            <form id="deleteAccountPasswordForm" autocomplete="off" onsubmit="confirmDeleteAccountWithPassword(event)">
+                <label for="deleteAccountPasswordInput" class="field-label" style="margin-top:0;">Mật khẩu hiện tại</label>
+                <input id="deleteAccountPasswordInput" type="password" class="finto-input" placeholder="Nhập mật khẩu để xác nhận" autocomplete="current-password">
+                <div class="delete-modal-actions">
+                    <button type="button" id="deleteAccountCancelStep2Btn" class="btn-dark-pill" onclick="closeDeleteAccountModal()">Hủy</button>
+                    <button type="submit" id="deleteAccountConfirmBtn" class="btn-danger-solid">Xác nhận xóa</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>

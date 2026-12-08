@@ -122,6 +122,7 @@ const STORE = {
     session: 'aistudy.session',
     schedulerPrefs: 'aistudy.schedulerPrefs',
     theme: 'aistudy.theme',
+    fontSize: 'aistudy.fontSize',
     focusTasks: 'aistudy.focusTasks',
     focusMusic: 'aistudy.focusMusic',
     focusMusicVolume: 'aistudy.focusMusicVolume',
@@ -283,6 +284,38 @@ function applyTheme(theme) {
     }
 }
 
+const FONT_SIZE_LABELS = { sm: 'Nhỏ', md: 'Vừa', lg: 'Lớn' };
+
+function getSavedFontSize() {
+    try {
+        const val = localStorage.getItem(STORE.fontSize);
+        return (val === 'sm' || val === 'lg') ? val : 'md';
+    } catch (e) {
+        return 'md';
+    }
+}
+
+function applyFontSize(size) {
+    const next = (size === 'sm' || size === 'lg') ? size : 'md';
+    document.documentElement.setAttribute('data-font-size', next);
+    const map = { sm: 'fontSizeSmBtn', md: 'fontSizeMdBtn', lg: 'fontSizeLgBtn' };
+    Object.keys(map).forEach(key => {
+        const btn = document.getElementById(map[key]);
+        const active = key === next;
+        if (btn) {
+            btn.classList.toggle('active', active);
+            btn.setAttribute('aria-pressed', String(active));
+        }
+    });
+}
+
+function setFontSize(size) {
+    const next = (size === 'sm' || size === 'lg') ? size : 'md';
+    try { localStorage.setItem(STORE.fontSize, next); } catch (e) { /* bỏ qua */ }
+    applyFontSize(next);
+    showToast(`Đã đổi cỡ chữ sang ${FONT_SIZE_LABELS[next]}.`);
+}
+
 function normalizeUserSettings(raw) {
     if (!raw || typeof raw !== 'object') return { ...DEFAULT_USER_SETTINGS };
     const pomoPreset = POMO_PRESETS[raw.pomoPreset] ? raw.pomoPreset : DEFAULT_USER_SETTINGS.pomoPreset;
@@ -435,6 +468,7 @@ function exportLocalBackupJson() {
         schedulerPrefs,
         userSettings,
         theme: getSavedTheme(),
+        fontSize: getSavedFontSize(),
         focusTasks: focusTasksState
     };
     try {
@@ -613,6 +647,7 @@ function safeInitStep(fn) {
 
 window.addEventListener('DOMContentLoaded', () => {
     safeInitStep(() => applyTheme(getSavedTheme()));
+    safeInitStep(() => applyFontSize(getSavedFontSize()));
     safeInitStep(() => restoreLocalState());
     const initDurations = getPomoDurations();
     pomo.total = initDurations.focusSec;
@@ -633,6 +668,12 @@ window.addEventListener('DOMContentLoaded', () => {
     safeInitStep(() => initFocusMusicIframeEvents());
     safeInitStep(() => updateFocusMusicVolumeUI());
 
+    document.addEventListener('click', e => {
+        if (!accountMenuOpen) return;
+        const wrap = document.getElementById('accountMenuWrap');
+        if (wrap && !wrap.contains(e.target)) closeAccountMenu();
+    });
+
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
             if (focusOverlayOpen) {
@@ -641,6 +682,19 @@ window.addEventListener('DOMContentLoaded', () => {
                     return;
                 }
                 exitFocusOverlay();
+                return;
+            }
+            const deleteModal = document.getElementById('deleteAccountModal');
+            if (deleteModal && deleteModal.classList.contains('open')) {
+                closeDeleteAccountModal();
+                return;
+            }
+            if (accountMenuOpen) {
+                if (profileRenameOpen) {
+                    cancelRenameDisplayName();
+                    return;
+                }
+                closeAccountMenu();
                 return;
             }
             const verifiedModal = document.getElementById('emailVerifiedModal');
@@ -719,6 +773,7 @@ function setPlanHubTab(tabId) {
 }
 
 function navigateTo(pageId, pushUrl = true) {
+    closeAccountMenu();
     if (pageId === 'my-materials') {
         closeMobileSidebar();
         if (!document.querySelector('.page-view.active')) {
@@ -2339,8 +2394,10 @@ function renderFocusTasks() {
 // ============================================================
 // TÀI KHOẢN SUPABASE
 // ============================================================
+let accountMenuOpen = false;
 let profileRenameOpen = false;
 let renameBusy = false;
+let deleteAccountBusy = false;
 
 function getAccountStorageKey(session) {
     if (!session || typeof session !== 'object') return '';
@@ -2377,16 +2434,16 @@ function formatSyncTimestamp(ts) {
     const d = new Date(num);
     if (isNaN(d.getTime())) return '';
     const p = n => String(n).padStart(2, '0');
-    return `${p(d.getHours())}:${p(d.getMinutes())} • ${p(d.getDate())}/${p(d.getMonth() + 1)}`;
+    return `${p(d.getHours())}:${p(d.getMinutes())} ${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()}`;
 }
 
 function getLastSyncText(session) {
     const key = getAccountStorageKey(session);
-    if (!key) return 'Chưa đồng bộ lần nào trên thiết bị này';
+    if (!key) return 'Chưa đồng bộ trên thiết bị này';
     const map = storageGet(localStorage, STORE.lastSync);
     const ts = map && typeof map === 'object' ? map[key] : null;
     const formatted = formatSyncTimestamp(ts);
-    return formatted ? ('Đồng bộ lần cuối: ' + formatted) : 'Chưa đồng bộ lần nào trên thiết bị này';
+    return formatted ? ('Đã đồng bộ lúc ' + formatted) : 'Chưa đồng bộ trên thiết bị này';
 }
 
 function recordLastSyncTime(session = state.session) {
@@ -2411,58 +2468,101 @@ function syncDisplayNameAcrossUI() {
     }
 }
 
+function openAccountMenu() {
+    if (!state.session) return;
+    accountMenuOpen = true;
+    applySessionUI();
+}
+
+function closeAccountMenu() {
+    if (!accountMenuOpen && !profileRenameOpen) return;
+    accountMenuOpen = false;
+    profileRenameOpen = false;
+    applySessionUI();
+}
+
+function toggleAccountMenu() {
+    if (!state.session) return;
+    if (accountMenuOpen) closeAccountMenu();
+    else openAccountMenu();
+}
+
+function handleNavbarUserClick() {
+    if (state.session) toggleAccountMenu();
+    else openAuthModal();
+}
+
 function applySessionUI() {
     const btn = document.getElementById('navbarUserBtn');
+    const dropdown = document.getElementById('accountDropdown');
     const title = document.getElementById('profileStatusTitle');
     const desc = document.getElementById('profileStatusDesc');
     const emailTextEl = document.getElementById('profileEmailText');
-    const editBtn = document.getElementById('profileEditNameBtn');
     const identityRow = document.getElementById('profileIdentityRow');
     const renameForm = document.getElementById('profileRenameForm');
-    const outActions = document.getElementById('profileLoggedOutActions');
-    const inActions = document.getElementById('profileLoggedInActions');
-
-    const left = document.createElement('span');
-    left.className = 'navbar-user-label';
-    const right = document.createElement('span');
-    right.style.flexShrink = '0';
 
     if (state.session) {
         const displayName = getDisplayName(state.session);
-        left.textContent = displayName;
-        right.textContent = '▾';
+        const avatar = document.createElement('span');
+        avatar.className = 'navbar-user-avatar';
+        avatar.setAttribute('aria-hidden', 'true');
+        avatar.textContent = (displayName.trim().charAt(0) || 'U').toUpperCase();
+
+        const label = document.createElement('span');
+        label.className = 'navbar-user-label';
+        label.textContent = displayName;
+
+        const caret = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        caret.setAttribute('class', 'navbar-user-caret');
+        caret.setAttribute('viewBox', '0 0 24 24');
+        caret.setAttribute('fill', 'none');
+        caret.setAttribute('stroke', 'currentColor');
+        caret.setAttribute('stroke-width', '2.2');
+        caret.setAttribute('stroke-linecap', 'round');
+        caret.setAttribute('stroke-linejoin', 'round');
+        caret.setAttribute('aria-hidden', 'true');
+        const caretPath = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+        caretPath.setAttribute('points', '6 9 12 15 18 9');
+        caret.appendChild(caretPath);
+
         if (title) title.textContent = displayName;
         if (emailTextEl) {
             emailTextEl.textContent = state.session.email || '';
             emailTextEl.style.display = state.session.email ? 'block' : 'none';
         }
         if (desc) desc.textContent = getLastSyncText(state.session);
-        if (editBtn) editBtn.style.display = 'inline-flex';
         if (identityRow) identityRow.style.display = profileRenameOpen ? 'none' : 'flex';
         if (renameForm) renameForm.style.display = profileRenameOpen ? 'flex' : 'none';
-        if (outActions) outActions.style.display = 'none';
-        if (inActions) inActions.style.display = 'grid';
-    } else {
-        profileRenameOpen = false;
-        left.textContent = 'Đăng nhập / Đăng ký';
-        right.textContent = '→';
-        if (title) title.textContent = 'Chưa đăng nhập';
-        if (emailTextEl) {
-            emailTextEl.textContent = '';
-            emailTextEl.style.display = 'none';
+        if (dropdown) dropdown.classList.toggle('open', accountMenuOpen);
+
+        if (btn) {
+            btn.classList.add('is-logged-in');
+            btn.setAttribute('aria-haspopup', 'menu');
+            btn.setAttribute('aria-expanded', String(accountMenuOpen));
+            btn.title = displayName + (state.session.email ? ' (' + state.session.email + ')' : '');
+            btn.textContent = '';
+            btn.append(avatar, label, caret);
         }
-        if (desc) desc.textContent = 'Đăng nhập để đồng bộ Thời khóa biểu, Bài tập và Tiến độ học giữa các thiết bị.';
-        if (editBtn) editBtn.style.display = 'none';
-        if (identityRow) identityRow.style.display = 'flex';
-        if (renameForm) renameForm.style.display = 'none';
-        if (outActions) outActions.style.display = 'block';
-        if (inActions) inActions.style.display = 'none';
-    }
-    if (btn) {
-        btn.classList.toggle('is-logged-in', Boolean(state.session));
-        btn.title = state.session ? (getDisplayName(state.session) + ' (' + (state.session.email || '') + ')') : 'Đăng nhập / Đăng ký';
-        btn.textContent = '';
-        btn.append(left, right);
+    } else {
+        accountMenuOpen = false;
+        profileRenameOpen = false;
+        if (dropdown) dropdown.classList.remove('open');
+
+        const label = document.createElement('span');
+        label.className = 'navbar-user-label';
+        label.textContent = 'Đăng nhập / Đăng ký';
+        const arrow = document.createElement('span');
+        arrow.style.flexShrink = '0';
+        arrow.textContent = '→';
+
+        if (btn) {
+            btn.classList.remove('is-logged-in');
+            btn.setAttribute('aria-haspopup', 'dialog');
+            btn.setAttribute('aria-expanded', 'false');
+            btn.title = 'Đăng nhập / Đăng ký';
+            btn.textContent = '';
+            btn.append(label, arrow);
+        }
     }
     syncDisplayNameAcrossUI();
 }
@@ -2553,17 +2653,12 @@ function clearAuthInputs() {
 }
 
 function openAuthModal() {
-    if (state.session) {
-        closeAuthModal();
-        navigateTo('settings');
-        return;
-    }
+    if (state.session) return;
+    closeAccountMenu();
     clearAuthInputs();
     const outView = document.getElementById('authLoggedOutView');
-    const inView = document.getElementById('authLoggedInView');
     const modal = document.getElementById('authModal');
     if (outView) outView.style.display = 'block';
-    if (inView) inView.style.display = 'none';
     if (modal) modal.classList.add('open');
 }
 
@@ -2775,7 +2870,9 @@ async function submitAuth() {
 
 function clearPersonalData(message, wipeAll = false) {
     cancelPendingLocalSave();
+    accountMenuOpen = false;
     profileRenameOpen = false;
+    closeDeleteAccountModal(true);
     setSession(null);
     state.messages = [];
     state.uploadedDocs = [];
@@ -2805,23 +2902,152 @@ function logoutUser() {
     clearPersonalData('Đã đăng xuất khỏi tài khoản.');
 }
 
-async function deleteAccount() {
+function openDeleteAccountModal() {
     if (!state.session) {
         showToast('Bạn chưa đăng nhập.', 'error');
         return;
     }
-    const confirmed = window.confirm(
-        'Bạn có chắc chắn muốn xóa vĩnh viễn tài khoản ' + state.session.email +
-        ' và toàn bộ dữ liệu đã lưu trên đám mây? Hành động này không thể hoàn tác.'
-    );
-    if (!confirmed) return;
+    closeAccountMenu();
+    const email = state.session.email || '';
+    const email1 = document.getElementById('deleteAccountEmailPreview');
+    const email2 = document.getElementById('deleteAccountEmailStep2');
+    const step1 = document.getElementById('deleteAccountStep1');
+    const step2 = document.getElementById('deleteAccountStep2');
+    const inp = document.getElementById('deleteAccountPasswordInput');
+    const modal = document.getElementById('deleteAccountModal');
+    if (email1) email1.textContent = email;
+    if (email2) email2.textContent = email;
+    if (step1) step1.style.display = 'block';
+    if (step2) step2.style.display = 'none';
+    if (inp) inp.value = '';
+    if (modal) modal.classList.add('open');
+}
+
+function closeDeleteAccountModal(force = false) {
+    if (deleteAccountBusy && !force) return;
+    const modal = document.getElementById('deleteAccountModal');
+    const step1 = document.getElementById('deleteAccountStep1');
+    const step2 = document.getElementById('deleteAccountStep2');
+    const inp = document.getElementById('deleteAccountPasswordInput');
+    if (modal) modal.classList.remove('open');
+    if (step1) step1.style.display = 'block';
+    if (step2) step2.style.display = 'none';
+    if (inp) inp.value = '';
+}
+
+function proceedDeleteAccountStep2() {
+    const step1 = document.getElementById('deleteAccountStep1');
+    const step2 = document.getElementById('deleteAccountStep2');
+    const inp = document.getElementById('deleteAccountPasswordInput');
+    if (step1) step1.style.display = 'none';
+    if (step2) step2.style.display = 'block';
+    if (inp) {
+        inp.value = '';
+        setTimeout(() => inp.focus(), 30);
+    }
+}
+
+async function confirmDeleteAccountWithPassword(e) {
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (!state.session || deleteAccountBusy) return;
+
+    const inp = document.getElementById('deleteAccountPasswordInput');
+    const confirmBtn = document.getElementById('deleteAccountConfirmBtn');
+    const cancelBtn = document.getElementById('deleteAccountCancelStep2Btn');
+    const password = inp ? inp.value : '';
+    const currentEmail = String(state.session.email || '').trim();
+
+    if (!password) {
+        showToast('Vui lòng nhập mật khẩu để xác nhận.', 'error');
+        if (inp) inp.focus();
+        return;
+    }
+    if (!currentEmail) {
+        showToast('Không tìm thấy email tài khoản hiện tại.', 'error');
+        return;
+    }
+
+    deleteAccountBusy = true;
+    const prevLabel = confirmBtn ? confirmBtn.textContent : 'Xác nhận xóa';
+    if (confirmBtn) {
+        confirmBtn.disabled = true;
+        confirmBtn.textContent = 'Đang xác thực...';
+    }
+    if (cancelBtn) cancelBtn.disabled = true;
+
     try {
-        const data = await postJSON('/api/auth/delete', { session: state.session });
-        if (handleSessionReply(data)) return;
-        if (data.ok) clearPersonalData('Đã xóa tài khoản và toàn bộ dữ liệu của bạn.', true);
-        else showToast('Không xóa được: ' + data.error, 'error');
+        let verified = false;
+        let verifiedSession = state.session;
+
+        if (window.supabase && window.supabase.auth && typeof window.supabase.auth.signInWithPassword === 'function') {
+            const sbRes = await window.supabase.auth.signInWithPassword({ email: currentEmail, password });
+            if (!sbRes || sbRes.error || !sbRes.data || !sbRes.data.session) {
+                verified = false;
+            } else {
+                verified = true;
+                verifiedSession = {
+                    access_token: sbRes.data.session.access_token || state.session.access_token,
+                    refresh_token: sbRes.data.session.refresh_token || state.session.refresh_token || '',
+                    user_id: (sbRes.data.user && sbRes.data.user.id) || state.session.user_id,
+                    email: (sbRes.data.user && sbRes.data.user.email) || currentEmail,
+                    user_metadata: (sbRes.data.user && sbRes.data.user.user_metadata) || state.session.user_metadata || {}
+                };
+            }
+        } else {
+            const verifyData = await postJSON('/api/auth/login', { email: currentEmail, password });
+            if (verifyData && verifyData.ok && verifyData.session) {
+                verified = true;
+                verifiedSession = verifyData.session;
+            } else {
+                verified = false;
+            }
+        }
+
+        if (!verified) {
+            showToast('Mật khẩu không đúng. Vui lòng thử lại.', 'error');
+            if (inp) {
+                inp.value = '';
+                inp.focus();
+            }
+            return;
+        }
+
+        if (confirmBtn) confirmBtn.textContent = 'Đang xóa tài khoản...';
+        await deleteAccount(verifiedSession);
     } catch (err) {
         showToast('Lỗi kết nối máy chủ: ' + err.message, 'error');
+    } finally {
+        deleteAccountBusy = false;
+        if (confirmBtn) {
+            confirmBtn.disabled = false;
+            confirmBtn.textContent = prevLabel || 'Xác nhận xóa';
+        }
+        if (cancelBtn) cancelBtn.disabled = false;
+    }
+}
+
+async function deleteAccount(verifiedSession = null) {
+    const activeSession = verifiedSession || state.session;
+    if (!activeSession) {
+        showToast('Bạn chưa đăng nhập.', 'error');
+        return false;
+    }
+    try {
+        const data = await postJSON('/api/auth/delete', { session: activeSession });
+        if (handleSessionReply(data)) {
+            closeDeleteAccountModal(true);
+            return false;
+        }
+        if (data.ok) {
+            closeDeleteAccountModal(true);
+            clearPersonalData('Đã xóa tài khoản và toàn bộ dữ liệu của bạn.', true);
+            return true;
+        }
+        showToast('Không xóa được: ' + (data.error || 'Lỗi không xác định'), 'error');
+        return false;
+    } catch (err) {
+        showToast('Lỗi kết nối máy chủ: ' + err.message, 'error');
+        return false;
     }
 }
 
