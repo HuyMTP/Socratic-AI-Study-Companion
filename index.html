@@ -1346,6 +1346,10 @@
             gap: 8px;
             margin-top: 12px;
         }
+        .prompt-suggestions.is-hidden,
+        .prompt-suggestions[hidden] {
+            display: none !important;
+        }
         .prompt-chip {
             background: var(--bg-elevated);
             border: 1px solid var(--border-subtle);
@@ -1357,10 +1361,21 @@
             cursor: pointer;
             transition: all 0.15s;
         }
-        .prompt-chip:hover {
-            border-color: var(--primary);
-            color: var(--primary);
-            background: var(--primary-soft);
+        @media (hover: hover) {
+            .prompt-chip:hover {
+                border-color: var(--primary);
+                color: var(--primary);
+                background: var(--primary-soft);
+            }
+        }
+        .prompt-chip:active {
+            transform: scale(0.98);
+        }
+        .prompt-chip:focus:not(:focus-visible) {
+            outline: none;
+            border-color: var(--border-subtle);
+            color: var(--text-secondary);
+            background: var(--bg-elevated);
         }
 
         .chat-controls-bar {
@@ -3445,10 +3460,10 @@
                         </div>
                     </div>
 
-                    <div class="prompt-suggestions" aria-label="Gợi ý câu hỏi nhanh">
-                        <button type="button" class="prompt-chip" onclick="fillChatPrompt('Giải thích dễ hiểu giúp mình ý chính của bài này nhé.')">Giải thích ý chính</button>
-                        <button type="button" class="prompt-chip" onclick="fillChatPrompt('Cho mình một ví dụ thực tế gần gũi để dễ hình dung hơn.')">Cho ví dụ thực tế</button>
-                        <button type="button" class="prompt-chip" onclick="fillChatPrompt('Đặt giúp mình một câu hỏi nhỏ để kiểm tra xem mình hiểu đúng chưa.')">Kiểm tra mức độ hiểu</button>
+                    <div id="chatPromptSuggestions" class="prompt-suggestions is-hidden" hidden aria-hidden="true" aria-label="Gợi ý câu hỏi nhanh">
+                        <button type="button" class="prompt-chip" onclick="fillChatPrompt('Giải thích dễ hiểu giúp mình ý chính của bài này nhé.', this)">Giải thích ý chính</button>
+                        <button type="button" class="prompt-chip" onclick="fillChatPrompt('Cho mình một ví dụ thực tế gần gũi để dễ hình dung hơn.', this)">Cho ví dụ thực tế</button>
+                        <button type="button" class="prompt-chip" onclick="fillChatPrompt('Đặt giúp mình một câu hỏi nhỏ để kiểm tra xem mình hiểu đúng chưa.', this)">Kiểm tra mức độ hiểu</button>
                     </div>
 
                     <div class="chat-controls-bar">

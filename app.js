@@ -834,6 +834,9 @@ function navigateTo(pageId, pushUrl = true) {
         syncSubjectPriorityFromTables();
         renderSchedulerUI();
     }
+    if (pageId === 'socratic-ai') {
+        updatePromptSuggestionsVisibility();
+    }
     emit('pageShown', pageId);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1067,6 +1070,7 @@ function updateDocsState() {
     if (typeof renderQuizSetup === 'function' && quizSetupEl && quizSetupEl.style.display !== 'none') {
         renderQuizSetup();
     }
+    updatePromptSuggestionsVisibility();
 }
 
 function selectUploadedDoc(index) {
@@ -1074,6 +1078,7 @@ function selectUploadedDoc(index) {
     selectedDocIndex = selectedDocIndex === index ? -1 : index;
     renderUploadedFilesList();
     renderDocPreview();
+    updatePromptSuggestionsVisibility();
 }
 
 function renderUploadedFilesList() {
@@ -1222,12 +1227,26 @@ function appendTutorGreetingBubble(box) {
     scrollChatToBottom(box.id || 'chatBox');
 }
 
+function updatePromptSuggestionsVisibility() {
+    const box = document.getElementById('chatPromptSuggestions') || document.querySelector('.prompt-suggestions');
+    if (!box) return;
+    const hasDocs = (Array.isArray(state.uploadedDocs) && state.uploadedDocs.length > 0)
+        || Boolean(typeof state.contextText === 'string' && state.contextText.trim());
+    const hasMessages = Array.isArray(state.messages) && state.messages.length > 0;
+    const shouldShow = hasDocs || hasMessages;
+    box.classList.toggle('is-hidden', !shouldShow);
+    box.hidden = !shouldShow;
+    box.setAttribute('aria-hidden', String(!shouldShow));
+}
+
 function renderChatFromState() {
     const box = document.getElementById('chatBox');
-    if (!box) return;
-    box.innerHTML = '';
-    if (state.messages.length === 0) appendTutorGreetingBubble(box);
-    else state.messages.forEach(m => appendBubble('chatBox', m.role, m.content));
+    if (box) {
+        box.innerHTML = '';
+        if (state.messages.length === 0) appendTutorGreetingBubble(box);
+        else state.messages.forEach(m => appendBubble('chatBox', m.role, m.content));
+    }
+    updatePromptSuggestionsVisibility();
 }
 
 function clearChat() {
@@ -1236,13 +1255,24 @@ function clearChat() {
     const box = document.getElementById('chatBox');
     if (box) box.innerHTML = '';
     appendBubble('chatBox', 'assistant', 'Đã làm mới cuộc trò chuyện. Bạn muốn hỏi phần kiến thức nào tiếp theo?');
+    updatePromptSuggestionsVisibility();
 }
 
-function fillChatPrompt(text) {
+function fillChatPrompt(text, triggerBtn) {
+    document.querySelectorAll('.prompt-chip.active').forEach(b => b.classList.remove('active'));
+    if (triggerBtn && typeof triggerBtn.blur === 'function') {
+        triggerBtn.blur();
+    } else if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('prompt-chip')) {
+        document.activeElement.blur();
+    }
     const inp = document.getElementById('chatInput');
     if (!inp) return;
     inp.value = text;
     inp.focus();
+    if (typeof inp.setSelectionRange === 'function') {
+        inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+    try { inp.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* bỏ qua */ }
 }
 
 function selectChatMode(modeValue) {
@@ -1385,6 +1415,7 @@ async function submitChatPrompt(promptText, opts = {}) {
 
     if (opts.modeOverride) selectChatMode(opts.modeOverride);
     state.messages.push({ role: 'user', content: prompt });
+    updatePromptSuggestionsVisibility();
     appendBubble('chatBox', 'user', prompt);
 
     const modeEl = document.querySelector('input[name="ai_mode"]:checked');
@@ -1447,6 +1478,7 @@ async function submitChatPrompt(promptText, opts = {}) {
     } finally {
         chatBusy = false;
         if (sendBtn) sendBtn.disabled = false;
+        updatePromptSuggestionsVisibility();
         scrollChatToBottom('chatBox');
         saveLocalSoon();
     }
