@@ -4,6 +4,7 @@
 // Có hai chế độ: 'quiz' (tạo câu hỏi mới bằng AI) và 'review' (ôn lại câu đã sai theo lịch giãn cách)
 // ============================================================
 const SCHEDULE_KEY = 'aistudy.schedule';
+const RECENT_QUIZ_Q_KEY = 'aistudy.recentQuizQ';
 const QUIZ_N = 5;
 const DAILY_QUIZ_SOFT_LIMIT = 3;       // sau ngần này quiz/ngày, app nhắc "hôm nay đủ rồi"
 const LEVEL_NAMES = { 1: 'Nhớ', 2: 'Hiểu', 3: 'Áp dụng', 4: 'Phân tích', 5: 'Vận dụng cao' };
@@ -39,6 +40,49 @@ function quizKey(docChoice, topic) {
     return t ? `${base} · ${t}` : base;
 }
 function levelOf(key) { return progress.levels[key] || START_LEVEL; }
+
+function getRecentQuizQuestions(key) {
+    const map = storageGet(localStorage, RECENT_QUIZ_Q_KEY);
+    const fromStore = (map && typeof map === 'object' && Array.isArray(map[key])) ? map[key] : [];
+    const fromReview = (progress && Array.isArray(progress.review))
+        ? progress.review.filter(r => r && r.key === key && r.q).map(r => r.q)
+        : [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of fromStore.concat(fromReview)) {
+        const s = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+        if (!s) continue;
+        const norm = s.toLowerCase();
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+        out.push(s);
+    }
+    return out.slice(-20);
+}
+
+function rememberQuizQuestions(key, questions) {
+    if (!key || !Array.isArray(questions) || !questions.length) return;
+    const rawMap = storageGet(localStorage, RECENT_QUIZ_Q_KEY);
+    const map = (rawMap && typeof rawMap === 'object' && !Array.isArray(rawMap)) ? { ...rawMap } : {};
+    const prev = Array.isArray(map[key]) ? map[key] : [];
+    const seen = new Set();
+    const merged = [];
+    for (const raw of prev.concat(questions.map(q => q && q.question))) {
+        const s = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+        if (!s) continue;
+        const norm = s.toLowerCase();
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+        merged.push(s);
+    }
+    delete map[key];
+    map[key] = merged.slice(-20);
+    const keys = Object.keys(map);
+    while (keys.length > 20) {
+        delete map[keys.shift()];
+    }
+    storageSet(localStorage, RECENT_QUIZ_Q_KEY, map);
+}
 
 function levelBar(level) {
     const bar = makeEl('div', undefined, 'display:flex; gap:4px; align-items:center;');
@@ -307,12 +351,20 @@ async function startQuiz() {
     quiz.busy = true;
     show('quizSetup', false); show('quizLoading', true);
     try {
-        const data = await postJSON('/api/quiz/generate', { context_text: context, topic: topic, level: quiz.level, n: QUIZ_N });
+        const exclude = getRecentQuizQuestions(quiz.key);
+        const data = await postJSON('/api/quiz/generate', {
+            context_text: context,
+            topic: topic,
+            level: quiz.level,
+            n: QUIZ_N,
+            exclude_questions: exclude
+        });
         if (!data.ok) throw new Error(data.error);
         quiz.questions = (data.questions || []).map(q => ({
             ...q,
             answer_index: resolveAnswerIndex(q)
         }));
+        rememberQuizQuestions(quiz.key, quiz.questions);
         quiz.index = 0; quiz.correct = 0; quiz.answered = false;
         show('quizLoading', false); show('quizRun', true);
         renderQuestion();
@@ -506,6 +558,7 @@ onEvent('loggedIn', () => {
 });
 onEvent('dataCleared', () => {
     storageRemove(localStorage, SCHEDULE_KEY);   // tiến độ được progress.js xử lý (xóa tài khoản thì xóa, đăng xuất thì giữ)
+    storageRemove(localStorage, RECENT_QUIZ_Q_KEY);
     quiz = newQuizState();
     if (el('quizSetup')) renderQuizSetup();
     renderToday();

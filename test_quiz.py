@@ -12,6 +12,7 @@ from app import (
     _resolve_answer_index,
     api_quiz_generate,
     api_quiz_result,
+    build_quiz_prompt,
     generate_quiz,
     next_level,
     parse_quiz,
@@ -251,10 +252,11 @@ def test_generate_quiz_uses_schema_and_retries_with_error_hint(monkeypatch):
 
 
 def test_api_quiz_endpoints_with_mock(monkeypatch):
-    monkeypatch.setattr(
-        backend,
-        "generate_quiz",
-        lambda ctx, topic, level, n: (
+    seen_excludes = []
+
+    def fake_gen(ctx, topic, level, n, exclude_questions=None):
+        seen_excludes.append(exclude_questions)
+        return (
             [
                 {
                     "question": "Q1",
@@ -265,14 +267,24 @@ def test_api_quiz_endpoints_with_mock(monkeypatch):
                 }
             ],
             "",
-        ),
+        )
+
+    monkeypatch.setattr(backend, "generate_quiz", fake_gen)
+    gen_res = api_quiz_generate(
+        QuizPayload(
+            context_text="[Trang 1]\nNội dung học.",
+            topic="",
+            level=2,
+            n=5,
+            exclude_questions=["Câu cũ 1?", "Câu cũ 2?"],
+        )
     )
-    gen_res = api_quiz_generate(QuizPayload(context_text="[Trang 1]\nNội dung học.", topic="", level=2, n=5))
     assert gen_res["ok"] is True
     assert len(gen_res["questions"]) == 1
+    assert seen_excludes[-1] == ["Câu cũ 1?", "Câu cũ 2?"]
 
     # Danh sách câu rỗng phải báo lỗi thay vì ok=True
-    monkeypatch.setattr(backend, "generate_quiz", lambda ctx, topic, level, n: ([], ""))
+    monkeypatch.setattr(backend, "generate_quiz", lambda ctx, topic, level, n, exclude_questions=None: ([], ""))
     empty_res = api_quiz_generate(QuizPayload(context_text="[Trang 1]\nNội dung học.", topic="", level=2, n=5))
     assert empty_res["ok"] is False
 
@@ -281,3 +293,80 @@ def test_api_quiz_endpoints_with_mock(monkeypatch):
         QuizResultPayload(level=2, correct=4, total=5, recent=[{"level": 2, "correct": 4, "total": 5}])
     )
     assert res_up == {"new_level": 3, "change": "up", "accuracy": 0.8}
+
+
+def test_quiz_response_schema_gemini_openapi_keys_only():
+    allowed_keys = {"type", "properties", "required", "items"}
+
+    def _walk_schema(node):
+        assert isinstance(node, dict)
+        assert set(node.keys()).issubset(allowed_keys)
+        assert "additionalProperties" not in node
+        assert "$schema" not in node
+        props = node.get("properties")
+        if isinstance(props, dict):
+            for prop_schema in props.values():
+                _walk_schema(prop_schema)
+        items = node.get("items")
+        if isinstance(items, dict):
+            _walk_schema(items)
+
+    _walk_schema(QUIZ_RESPONSE_SCHEMA)
+
+
+def test_exclude_questions_prompt_soft_filter_and_fallback():
+    prompt = build_quiz_prompt(
+        "[Trang 1]\nTài liệu ngắn về ngăn xếp.",
+        topic="",
+        level=2,
+        n=5,
+        exclude_questions=["Ngăn xếp hoạt động theo nguyên tắc nào?"],
+    )
+    assert "<study_material>" in prompt
+    assert "Ngăn xếp hoạt động theo nguyên tắc nào?" in prompt
+    assert "đổi góc hỏi" in prompt
+    assert "thay vì bịa kiến thức ngoài tài liệu" in prompt
+
+    mk_q = lambda text, idx: {
+        "question": text,
+        "options": [f"A{idx}", f"B{idx}", f"C{idx}", f"D{idx}"],
+        "answer_index": 0,
+        "explanation": "Giải thích.",
+        "source": "Trang 1",
+    }
+
+    # Khi còn đủ câu mới (>= min_required=3), loại bỏ câu trùng/gần trùng
+    payload_enough = {
+        "questions": [
+            mk_q("Ngăn xếp hoạt động theo nguyên tắc nào?", 1),
+            mk_q("Ngăn xếp hoạt động theo nguyên tắc nào nhỉ?", 2),
+            mk_q("Thao tác push trên stack làm gì?", 3),
+            mk_q("Thao tác pop trên stack làm gì?", 4),
+            mk_q("Ứng dụng của stack trong trình biên dịch?", 5),
+        ]
+    }
+    res_fresh = parse_quiz(
+        json.dumps(payload_enough, ensure_ascii=False),
+        3,
+        exclude_questions=["Ngăn xếp hoạt động theo nguyên tắc nào?"],
+    )
+    assert len(res_fresh) == 3
+    assert all("nguyên tắc" not in q["question"].lower() for q in res_fresh)
+
+    # Khi lọc hết sẽ thiếu min_required=3 -> fallback giữ các câu ít giống nhất để không bao giờ lỗi/thiếu câu
+    payload_short = {
+        "questions": [
+            mk_q("Ngăn xếp hoạt động theo nguyên tắc nào?", 1),
+            mk_q("Ngăn xếp hoạt động theo nguyên tắc nào đây?", 2),
+            mk_q("So sánh ngăn xếp với hàng đợi trong lưu trữ?", 3),
+        ]
+    }
+    res_fallback = parse_quiz(
+        json.dumps(payload_short, ensure_ascii=False),
+        3,
+        exclude_questions=["Ngăn xếp hoạt động theo nguyên tắc nào?"],
+    )
+    assert len(res_fallback) == 3
+    # Câu khác nhiều nhất ("So sánh...") được ưu tiên giữ lại trước câu trùng 100%
+    qs = [q["question"] for q in res_fallback]
+    assert "So sánh ngăn xếp với hàng đợi trong lưu trữ?" in qs
