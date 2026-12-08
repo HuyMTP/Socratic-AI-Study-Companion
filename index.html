@@ -243,6 +243,9 @@
         button {
             touch-action: manipulation;
         }
+        button svg {
+            pointer-events: none;
+        }
 
         :focus-visible {
             outline: 2px solid var(--primary);
@@ -2503,6 +2506,9 @@
         #navbarUserBtn {
             max-width: 240px;
         }
+        #navbarUserBtn > * {
+            pointer-events: none;
+        }
         #navbarUserBtn.is-logged-in {
             background: var(--bg-surface);
             color: var(--text-primary);
@@ -2618,8 +2624,10 @@
             flex-shrink: 0;
         }
         .account-edit-icon-btn {
-            width: 30px;
-            height: 30px;
+            min-width: 32px;
+            min-height: 32px;
+            width: 32px;
+            height: 32px;
             border-radius: 8px;
             border: 1px solid transparent;
             background: transparent;
@@ -3296,12 +3304,12 @@
                     <span id="miniPomoText">25:00</span>
                 </button>
                 <div id="accountMenuWrap" class="account-menu-wrap">
-                    <button type="button" id="navbarUserBtn" class="btn-white-pill" onclick="handleNavbarUserClick()" aria-haspopup="dialog" aria-expanded="false" aria-controls="accountDropdown">
+                    <button type="button" id="navbarUserBtn" class="btn-white-pill" onclick="handleNavbarUserClick(event)" aria-haspopup="dialog" aria-expanded="false" aria-controls="accountDropdown">
                         <span>Đăng nhập / Đăng ký</span>
                         <span>→</span>
                     </button>
 
-                    <div id="accountDropdown" class="account-dropdown" role="menu" aria-label="Menu tài khoản và hiển thị">
+                    <div id="accountDropdown" class="account-dropdown" role="menu" aria-label="Menu tài khoản và hiển thị" onclick="event.stopPropagation()">
                         <!-- Phần 1: TÀI KHOẢN -->
                         <div class="account-dropdown-section">
                             <div class="account-section-label">Tài khoản</div>
@@ -3309,21 +3317,21 @@
                             <div id="profileIdentityRow" class="account-name-row">
                                 <span id="profileStatusTitle" class="account-display-name">Tài khoản</span>
                                 <span class="account-name-actions">
-                                    <button type="button" id="profileEditNameBtn" class="account-edit-icon-btn" onclick="startRenameDisplayName()" title="Đổi tên hiển thị" aria-label="Đổi tên hiển thị">
+                                    <button type="button" id="profileEditNameBtn" class="account-edit-icon-btn" onclick="startRenameDisplayName(event)" title="Đổi tên hiển thị" aria-label="Đổi tên hiển thị">
                                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
                                     </button>
-                                    <button type="button" id="profileEditAvatarBtn" class="account-edit-icon-btn" onclick="triggerAvatarUpload()" title="Đổi ảnh đại diện" aria-label="Đổi ảnh đại diện">
+                                    <button type="button" id="profileEditAvatarBtn" class="account-edit-icon-btn" onclick="triggerAvatarUpload(event)" title="Đổi ảnh đại diện" aria-label="Đổi ảnh đại diện">
                                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
                                     </button>
                                 </span>
                             </div>
-                            <input type="file" id="profileAvatarInput" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,image/svg+xml,image/*" style="display:none;" onchange="handleAvatarFileChange(event)">
+                            <input type="file" id="profileAvatarInput" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,image/svg+xml,image/*" style="display:none;" onclick="event.stopPropagation()" onchange="handleAvatarFileChange(event)">
 
                             <form id="profileRenameForm" class="account-rename-form" style="display:none;" onsubmit="saveDisplayName(event)">
                                 <input id="profileNameInput" type="text" class="finto-input account-rename-input" minlength="2" maxlength="24" placeholder="Tên hiển thị (2–24 ký tự)" autocomplete="off">
                                 <div class="account-rename-actions">
                                     <button type="submit" id="profileSaveNameBtn" class="btn-white-pill btn-sm">Lưu</button>
-                                    <button type="button" class="btn-dark-pill btn-sm" onclick="cancelRenameDisplayName()">Hủy</button>
+                                    <button type="button" class="btn-dark-pill btn-sm" onclick="cancelRenameDisplayName(event)">Hủy</button>
                                 </div>
                             </form>
 

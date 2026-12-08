@@ -672,8 +672,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
     document.addEventListener('click', e => {
         if (!accountMenuOpen) return;
+        const target = e && e.target;
+        if (!target) return;
+        const avatarInput = document.getElementById('profileAvatarInput');
+        if (avatarInput && target === avatarInput) return;
+        if (target.isConnected === false) return;
         const wrap = document.getElementById('accountMenuWrap');
-        if (wrap && !wrap.contains(e.target)) closeAccountMenu();
+        if (wrap && !wrap.contains(target)) closeAccountMenu();
     });
 
     document.addEventListener('keydown', e => {
@@ -2545,7 +2550,8 @@ function processAvatarImageFile(file) {
     });
 }
 
-function triggerAvatarUpload() {
+function triggerAvatarUpload(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     if (!state.session || avatarUploadBusy) return;
     const inp = document.getElementById('profileAvatarInput');
     if (inp) inp.click();
@@ -2653,17 +2659,30 @@ function syncDisplayNameAcrossUI() {
     }
 }
 
+function syncAccountMenuUI() {
+    const btn = document.getElementById('navbarUserBtn');
+    const dropdown = document.getElementById('accountDropdown');
+    const identityRow = document.getElementById('profileIdentityRow');
+    const renameForm = document.getElementById('profileRenameForm');
+    const isOpen = Boolean(state.session && accountMenuOpen);
+
+    if (dropdown) dropdown.classList.toggle('open', isOpen);
+    if (btn) btn.setAttribute('aria-expanded', String(isOpen));
+    if (identityRow) identityRow.style.display = (state.session && profileRenameOpen) ? 'none' : 'flex';
+    if (renameForm) renameForm.style.display = (state.session && profileRenameOpen) ? 'flex' : 'none';
+}
+
 function openAccountMenu() {
     if (!state.session) return;
     accountMenuOpen = true;
-    applySessionUI();
+    syncAccountMenuUI();
 }
 
 function closeAccountMenu() {
     if (!accountMenuOpen && !profileRenameOpen) return;
     accountMenuOpen = false;
     profileRenameOpen = false;
-    applySessionUI();
+    syncAccountMenuUI();
 }
 
 function toggleAccountMenu() {
@@ -2672,19 +2691,17 @@ function toggleAccountMenu() {
     else openAccountMenu();
 }
 
-function handleNavbarUserClick() {
+function handleNavbarUserClick(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     if (state.session) toggleAccountMenu();
     else openAuthModal();
 }
 
 function applySessionUI() {
     const btn = document.getElementById('navbarUserBtn');
-    const dropdown = document.getElementById('accountDropdown');
     const title = document.getElementById('profileStatusTitle');
     const desc = document.getElementById('profileStatusDesc');
     const emailTextEl = document.getElementById('profileEmailText');
-    const identityRow = document.getElementById('profileIdentityRow');
-    const renameForm = document.getElementById('profileRenameForm');
 
     if (state.session) {
         const displayName = getDisplayName(state.session);
@@ -2731,14 +2748,10 @@ function applySessionUI() {
             emailTextEl.style.display = state.session.email ? 'block' : 'none';
         }
         if (desc) desc.textContent = getLastSyncText(state.session);
-        if (identityRow) identityRow.style.display = profileRenameOpen ? 'none' : 'flex';
-        if (renameForm) renameForm.style.display = profileRenameOpen ? 'flex' : 'none';
-        if (dropdown) dropdown.classList.toggle('open', accountMenuOpen);
 
         if (btn) {
             btn.classList.add('is-logged-in');
             btn.setAttribute('aria-haspopup', 'menu');
-            btn.setAttribute('aria-expanded', String(accountMenuOpen));
             btn.title = displayName + (state.session.email ? ' (' + state.session.email + ')' : '');
             btn.textContent = '';
             btn.append(avatar, label, caret);
@@ -2746,7 +2759,6 @@ function applySessionUI() {
     } else {
         accountMenuOpen = false;
         profileRenameOpen = false;
-        if (dropdown) dropdown.classList.remove('open');
 
         const label = document.createElement('span');
         label.className = 'navbar-user-label';
@@ -2758,19 +2770,20 @@ function applySessionUI() {
         if (btn) {
             btn.classList.remove('is-logged-in');
             btn.setAttribute('aria-haspopup', 'dialog');
-            btn.setAttribute('aria-expanded', 'false');
             btn.title = 'Đăng nhập / Đăng ký';
             btn.textContent = '';
             btn.append(label, arrow);
         }
     }
+    syncAccountMenuUI();
     syncDisplayNameAcrossUI();
 }
 
-function startRenameDisplayName() {
+function startRenameDisplayName(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     if (!state.session) return;
     profileRenameOpen = true;
-    applySessionUI();
+    syncAccountMenuUI();
     const inp = document.getElementById('profileNameInput');
     if (inp) {
         inp.value = getDisplayName(state.session);
@@ -2778,9 +2791,10 @@ function startRenameDisplayName() {
     }
 }
 
-function cancelRenameDisplayName() {
+function cancelRenameDisplayName(event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
     profileRenameOpen = false;
-    applySessionUI();
+    syncAccountMenuUI();
 }
 
 async function saveDisplayName(e) {
