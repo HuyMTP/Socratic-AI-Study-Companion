@@ -2526,11 +2526,22 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            overflow: hidden;
             font-size: 0.78rem;
             font-weight: 800;
             background: var(--primary-soft);
             color: var(--primary);
             border: 1px solid var(--primary-soft-border);
+        }
+        .navbar-user-avatar.has-image {
+            background: transparent;
+        }
+        .navbar-user-avatar-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            border-radius: 50%;
+            display: block;
         }
         #navbarUserBtn .navbar-user-label {
             overflow: hidden;
@@ -2597,7 +2608,14 @@
             line-height: 1.3;
             overflow-wrap: anywhere;
             word-break: break-word;
+            flex: 1 1 auto;
             min-width: 0;
+        }
+        .account-name-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
         }
         .account-edit-icon-btn {
             width: 30px;
@@ -2613,10 +2631,14 @@
             flex-shrink: 0;
             transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
         }
-        .account-edit-icon-btn:hover {
+        .account-edit-icon-btn:hover:not(:disabled) {
             background: var(--bg-elevated);
             color: var(--primary);
             border-color: var(--border-subtle);
+        }
+        .account-edit-icon-btn:disabled {
+            opacity: 0.5;
+            cursor: wait;
         }
         .account-rename-form {
             display: flex;
@@ -3286,10 +3308,16 @@
 
                             <div id="profileIdentityRow" class="account-name-row">
                                 <span id="profileStatusTitle" class="account-display-name">Tài khoản</span>
-                                <button type="button" id="profileEditNameBtn" class="account-edit-icon-btn" onclick="startRenameDisplayName()" title="Đổi tên hiển thị" aria-label="Đổi tên hiển thị">
-                                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                                </button>
+                                <span class="account-name-actions">
+                                    <button type="button" id="profileEditNameBtn" class="account-edit-icon-btn" onclick="startRenameDisplayName()" title="Đổi tên hiển thị" aria-label="Đổi tên hiển thị">
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                                    </button>
+                                    <button type="button" id="profileEditAvatarBtn" class="account-edit-icon-btn" onclick="triggerAvatarUpload()" title="Đổi ảnh đại diện" aria-label="Đổi ảnh đại diện">
+                                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                                    </button>
+                                </span>
                             </div>
+                            <input type="file" id="profileAvatarInput" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/avif,image/svg+xml,image/*" style="display:none;" onchange="handleAvatarFileChange(event)">
 
                             <form id="profileRenameForm" class="account-rename-form" style="display:none;" onsubmit="saveDisplayName(event)">
                                 <input id="profileNameInput" type="text" class="finto-input account-rename-input" minlength="2" maxlength="24" placeholder="Tên hiển thị (2–24 ký tự)" autocomplete="off">

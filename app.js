@@ -128,6 +128,7 @@ const STORE = {
     focusMusicVolume: 'aistudy.focusMusicVolume',
     userSettings: 'aistudy.userSettings',
     displayNames: 'aistudy.displayNames',
+    avatars: 'aistudy.avatars',
     lastSync: 'aistudy.lastSync',
     localOwner: 'aistudy.localOwner'
 };
@@ -469,6 +470,7 @@ function exportLocalBackupJson() {
         userSettings,
         theme: getSavedTheme(),
         fontSize: getSavedFontSize(),
+        avatar: state.session ? (getAvatarUrl(state.session) || null) : null,
         focusTasks: focusTasksState
     };
     try {
@@ -2397,7 +2399,13 @@ function renderFocusTasks() {
 let accountMenuOpen = false;
 let profileRenameOpen = false;
 let renameBusy = false;
+let avatarUploadBusy = false;
 let deleteAccountBusy = false;
+
+const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
+const AVATAR_SIZE = 160;
+const AVATAR_SYNC_MAX_CHARS = 6000;
+const ALLOWED_AVATAR_EXTS = ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.avif', '.svg'];
 
 function getAccountStorageKey(session) {
     if (!session || typeof session !== 'object') return '';
@@ -2426,6 +2434,183 @@ function saveLocalDisplayName(session, name) {
     const next = (map && typeof map === 'object' && !Array.isArray(map)) ? { ...map } : {};
     next[key] = name;
     storageSet(localStorage, STORE.displayNames, next);
+}
+
+function isValidAvatarUrl(url) {
+    if (typeof url !== 'string') return false;
+    const val = url.trim();
+    if (!val) return false;
+    return /^data:image\/(webp|jpeg|png|gif|bmp|avif|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(val) || /^https:\/\/\S+$/i.test(val);
+}
+
+function getAvatarUrl(session) {
+    if (!session || typeof session !== 'object') return '';
+    const key = getAccountStorageKey(session);
+    const storedMap = storageGet(localStorage, STORE.avatars);
+    if (key && storedMap && isValidAvatarUrl(storedMap[key])) {
+        return storedMap[key].trim();
+    }
+    const metaAvatar = session.user_metadata && typeof session.user_metadata.avatar_url === 'string'
+        ? session.user_metadata.avatar_url.trim()
+        : '';
+    return isValidAvatarUrl(metaAvatar) ? metaAvatar : '';
+}
+
+function saveLocalAvatar(session, dataUrl) {
+    const key = getAccountStorageKey(session);
+    if (!key) return;
+    const map = storageGet(localStorage, STORE.avatars);
+    const next = (map && typeof map === 'object' && !Array.isArray(map)) ? { ...map } : {};
+    next[key] = dataUrl;
+    storageSet(localStorage, STORE.avatars, next);
+}
+
+function isSupportedAvatarFile(file) {
+    if (!file || typeof file !== 'object') return false;
+    const mime = String(file.type || '').trim().toLowerCase();
+    if (mime.startsWith('image/')) return true;
+    const name = String(file.name || '').trim().toLowerCase();
+    return ALLOWED_AVATAR_EXTS.some(ext => name.endsWith(ext));
+}
+
+function encodeSquareAvatarCanvas(img, size, quality) {
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Trình duyệt không hỗ trợ xử lý ảnh Canvas.');
+
+    const rawW = img.naturalWidth || img.width || size;
+    const rawH = img.naturalHeight || img.height || size;
+    const side = Math.max(1, Math.min(rawW, rawH));
+    const sx = Math.max(0, (rawW - side) / 2);
+    const sy = Math.max(0, (rawH - side) / 2);
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+
+    const webpUrl = canvas.toDataURL('image/webp', quality);
+    if (typeof webpUrl === 'string' && webpUrl.startsWith('data:image/webp')) {
+        return webpUrl;
+    }
+
+    const jpegCanvas = document.createElement('canvas');
+    jpegCanvas.width = size;
+    jpegCanvas.height = size;
+    const jCtx = jpegCanvas.getContext('2d');
+    jCtx.fillStyle = '#FFFFFF';
+    jCtx.fillRect(0, 0, size, size);
+    jCtx.drawImage(canvas, 0, 0);
+    return jpegCanvas.toDataURL('image/jpeg', quality);
+}
+
+function processAvatarImageFile(file) {
+    return new Promise((resolve, reject) => {
+        if (!window.URL || typeof URL.createObjectURL !== 'function') {
+            reject(new Error('Trình duyệt không hỗ trợ đọc ảnh cục bộ.'));
+            return;
+        }
+        const objUrl = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+            try {
+                const localDataUrl = encodeSquareAvatarCanvas(img, AVATAR_SIZE, 0.85);
+                let syncDataUrl = localDataUrl;
+                if (syncDataUrl.length > AVATAR_SYNC_MAX_CHARS) {
+                    const steps = [
+                        [160, 0.72],
+                        [128, 0.72],
+                        [112, 0.65],
+                        [96, 0.60],
+                        [80, 0.55]
+                    ];
+                    for (const [dim, q] of steps) {
+                        const candidate = encodeSquareAvatarCanvas(img, dim, q);
+                        syncDataUrl = candidate;
+                        if (candidate.length <= AVATAR_SYNC_MAX_CHARS) break;
+                    }
+                }
+                resolve({ localDataUrl, syncDataUrl });
+            } catch (err) {
+                reject(err);
+            } finally {
+                URL.revokeObjectURL(objUrl);
+            }
+        };
+        img.onerror = () => {
+            URL.revokeObjectURL(objUrl);
+            reject(new Error('Không thể đọc tệp ảnh này. Vui lòng thử ảnh khác.'));
+        };
+        img.src = objUrl;
+    });
+}
+
+function triggerAvatarUpload() {
+    if (!state.session || avatarUploadBusy) return;
+    const inp = document.getElementById('profileAvatarInput');
+    if (inp) inp.click();
+}
+
+async function handleAvatarFileChange(event) {
+    const inp = (event && event.target) || document.getElementById('profileAvatarInput');
+    const file = inp && inp.files && inp.files[0];
+    if (inp) inp.value = '';
+    if (!file || !state.session || avatarUploadBusy) return;
+
+    if (!isSupportedAvatarFile(file)) {
+        showToast('Vui lòng chọn tệp hình ảnh hợp lệ (JPG, PNG, WebP, GIF, BMP, AVIF, SVG).', 'error');
+        return;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+        showToast('Ảnh đại diện vượt quá giới hạn 10MB. Vui lòng chọn ảnh nhỏ hơn.', 'error');
+        return;
+    }
+
+    const avatarBtn = document.getElementById('profileEditAvatarBtn');
+    avatarUploadBusy = true;
+    if (avatarBtn) avatarBtn.disabled = true;
+
+    try {
+        const { localDataUrl, syncDataUrl } = await processAvatarImageFile(file);
+        if (!state.session) return;
+
+        saveLocalAvatar(state.session, localDataUrl);
+        state.session = {
+            ...state.session,
+            user_metadata: { ...(state.session.user_metadata || {}), avatar_url: syncDataUrl }
+        };
+        storageSet(sessionStorage, STORE.session, state.session);
+        applySessionUI();
+
+        if (window.supabase && window.supabase.auth && typeof window.supabase.auth.updateUser === 'function') {
+            const sbRes = await window.supabase.auth.updateUser({ data: { avatar_url: syncDataUrl } });
+            if (sbRes && sbRes.error) {
+                showToast('Đã cập nhật ảnh trên thiết bị này, nhưng chưa đồng bộ được lên tài khoản: ' + sbRes.error.message, 'warning');
+                return;
+            }
+        }
+
+        const data = await postJSON('/api/auth/avatar', {
+            session: state.session,
+            avatar_url: syncDataUrl
+        });
+        if (handleSessionReply(data)) return;
+        if (!data.ok) {
+            showToast('Đã cập nhật ảnh trên thiết bị này, nhưng chưa đồng bộ được lên tài khoản: ' + (data.error || 'Lỗi không xác định'), 'warning');
+            return;
+        }
+        if (data.session) {
+            state.session = data.session;
+            storageSet(sessionStorage, STORE.session, state.session);
+        }
+        applySessionUI();
+        showToast('Đã cập nhật ảnh đại diện!', 'success');
+    } catch (err) {
+        showToast(err && err.message ? err.message : 'Không thể xử lý ảnh đại diện.', 'error');
+    } finally {
+        avatarUploadBusy = false;
+        if (avatarBtn) avatarBtn.disabled = false;
+    }
 }
 
 function formatSyncTimestamp(ts) {
@@ -2503,10 +2688,25 @@ function applySessionUI() {
 
     if (state.session) {
         const displayName = getDisplayName(state.session);
+        const initial = (displayName.trim().charAt(0) || 'U').toUpperCase();
+        const avatarUrl = getAvatarUrl(state.session);
         const avatar = document.createElement('span');
         avatar.className = 'navbar-user-avatar';
         avatar.setAttribute('aria-hidden', 'true');
-        avatar.textContent = (displayName.trim().charAt(0) || 'U').toUpperCase();
+        if (avatarUrl) {
+            avatar.classList.add('has-image');
+            const img = document.createElement('img');
+            img.className = 'navbar-user-avatar-img';
+            img.src = avatarUrl;
+            img.alt = '';
+            img.onerror = () => {
+                avatar.classList.remove('has-image');
+                avatar.textContent = initial;
+            };
+            avatar.appendChild(img);
+        } else {
+            avatar.textContent = initial;
+        }
 
         const label = document.createElement('span');
         label.className = 'navbar-user-label';
@@ -2697,6 +2897,7 @@ function resetWorkspaceForAccountSwitch() {
     storageRemove(localStorage, STORE.chat);
     storageRemove(localStorage, STORE.docs);
     storageRemove(localStorage, STORE.focusTasks);
+    storageRemove(localStorage, STORE.avatars);
     storageRemove(localStorage, STORE.localOwner);
     storageRemove(localStorage, 'aistudy.schedule');
     storageRemove(localStorage, 'aistudy.progress');
@@ -2883,6 +3084,7 @@ function clearPersonalData(message, wipeAll = false) {
     storageRemove(localStorage, STORE.chat);
     storageRemove(localStorage, STORE.docs);
     storageRemove(localStorage, STORE.focusTasks);
+    storageRemove(localStorage, STORE.avatars);
     storageRemove(localStorage, STORE.localOwner);
     storageRemove(localStorage, 'aistudy.schedule');
     storageRemove(localStorage, 'aistudy.progress');

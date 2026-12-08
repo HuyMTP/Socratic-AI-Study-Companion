@@ -802,6 +802,31 @@ def sb_update_display_name(session, display_name):
     out_sess["user_metadata"] = meta
     return name, "", out_sess
 
+AVATAR_DATA_URL_RE = re.compile(r"^data:image/(webp|jpeg|png);base64,[A-Za-z0-9+/=]+$")
+AVATAR_MAX_SYNC_CHARS = 8000
+
+def sb_update_avatar(session, avatar_url):
+    """Cập nhật user_metadata.avatar_url lên Supabase Auth cho user đã xác thực."""
+    val = str(avatar_url or "").strip()
+    if not val or len(val) > AVATAR_MAX_SYNC_CHARS or not AVATAR_DATA_URL_RE.match(val):
+        return None, "Ảnh đại diện không hợp lệ hoặc vượt quá giới hạn đồng bộ.", None
+    uid, err, active_sess, new_session = sb_verify_user(session)
+    if err:
+        return None, err, None
+    try:
+        r, refreshed = _supabase_request(active_sess, "PUT", "/auth/v1/user", json={"data": {"avatar_url": val}})
+    except requests.RequestException as e:
+        return None, f"Không kết nối được tới Supabase: {e}", new_session
+    if r.status_code != 200:
+        return None, _data_error(r), (refreshed or new_session)
+    out_sess = dict(refreshed or active_sess)
+    out_sess["user_id"] = uid
+    out_sess["email"] = active_sess.get("email", out_sess.get("email", ""))
+    meta = dict(out_sess.get("user_metadata") or {})
+    meta["avatar_url"] = val
+    out_sess["user_metadata"] = meta
+    return val, "", out_sess
+
 
 # ============================================================
 # 6b. TIẾN ĐỘ HỌC (XP, chuỗi ngày, hàng đợi ôn tập): kiểm tra dữ liệu và đồng bộ Supabase
@@ -925,6 +950,10 @@ class DisplayNamePayload(BaseModel):
     session: Dict[str, Any]
     display_name: str
 
+class AvatarPayload(BaseModel):
+    session: Dict[str, Any]
+    avatar_url: str
+
 class SavePayload(BaseModel):
     session: Dict[str, Any]
     timetable: List[List[str]]
@@ -1021,6 +1050,19 @@ def api_update_display_name(req: DisplayNamePayload):
         "expired": err == SESSION_EXPIRED,
         "error": err,
         "display_name": name,
+        "session": updated_sess,
+    }
+
+@app.post("/api/auth/avatar")
+def api_update_avatar(req: AvatarPayload):
+    if not _valid_session(req.session):
+        return _expired_reply()
+    avatar_url, err, updated_sess = sb_update_avatar(req.session, req.avatar_url)
+    return {
+        "ok": not err,
+        "expired": err == SESSION_EXPIRED,
+        "error": err,
+        "avatar_url": avatar_url,
         "session": updated_sess,
     }
 
