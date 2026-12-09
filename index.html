@@ -3210,6 +3210,402 @@
             .account-footer-actions { grid-template-columns: 1fr; }
         }
 
+        /* ==================== BỘ 1B: LỊCH TƯƠNG TÁC, TẬP TRUNG & TIẾN ĐỘ DEADLINE ==================== */
+        .week-block {
+            position: absolute;
+            left: 3px;
+            right: 3px;
+            overflow: hidden;
+            border-radius: 8px;
+            padding: 4px 7px;
+            font-size: 0.74rem;
+            line-height: 1.3;
+        }
+        .week-block-class {
+            background: var(--week-class-bg);
+            border: 1px solid var(--week-class-border);
+            color: var(--week-class-text);
+        }
+        .week-block-study {
+            background: var(--week-study-bg);
+            border: 1px solid var(--week-study-border);
+            color: var(--week-study-text);
+            cursor: pointer;
+            transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+        }
+        @media (hover: hover) {
+            .week-block-study:hover {
+                transform: translateY(-1px);
+                box-shadow: var(--shadow-sm);
+            }
+        }
+        .week-block-study:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 1px;
+        }
+        .week-block-study.is-completed {
+            background: var(--success-soft);
+            border-color: var(--success);
+            color: var(--success-text);
+        }
+        .week-block-study.is-inprogress {
+            border-width: 1.5px;
+            border-color: var(--primary);
+        }
+        .week-block-compact {
+            padding: 2px 6px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+        .week-block-compact-line {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            font-weight: 700;
+            width: 100%;
+        }
+
+        /* Modal chi tiết buổi học */
+        .modal-box.session-detail-modal {
+            max-width: 460px;
+            padding: 24px;
+        }
+        .session-detail-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        .session-detail-subject {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-top: 2px;
+        }
+        .session-meta-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+        .session-meta-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border-radius: var(--radius-pill);
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            font-variant-numeric: tabular-nums;
+        }
+        .session-status-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border-radius: var(--radius-pill);
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+        }
+        .session-status-badge.is-done {
+            background: var(--success-soft);
+            border-color: var(--success);
+            color: var(--success-text);
+        }
+        .session-status-badge.is-progress {
+            background: var(--primary-soft);
+            border-color: var(--primary-soft-border);
+            color: var(--primary);
+        }
+        .session-action-card {
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-lg);
+            padding: 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .session-mode-switch {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+            padding: 4px;
+            background: var(--bg-base);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-pill);
+        }
+        .session-mode-btn {
+            min-height: 40px;
+            border: none;
+            border-radius: var(--radius-pill);
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 0.82rem;
+            font-weight: 600;
+            padding: 6px 10px;
+            cursor: pointer;
+            transition: background-color 0.15s ease, color 0.15s ease;
+        }
+        .session-mode-btn.active {
+            background: var(--bg-surface);
+            color: var(--primary);
+            box-shadow: var(--shadow-sm);
+        }
+        .session-start-btn {
+            width: 100%;
+            min-height: 44px;
+            font-size: 0.94rem;
+        }
+        .session-edit-slot {
+            margin-top: 16px;
+            padding-top: 14px;
+            border-top: 1px solid var(--border-subtle);
+        }
+
+        /* Banner buổi tập trung & chuyển ca kế tiếp */
+        .focus-session-banner {
+            max-width: 520px;
+            width: 100%;
+            margin: 0 auto 18px;
+            padding: 12px 16px;
+            border-radius: var(--radius-md);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            box-shadow: var(--shadow-sm);
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            text-align: left;
+        }
+        .focus-session-banner.open { display: flex; }
+        .focus-session-banner-info {
+            min-width: 0;
+            flex: 1 1 200px;
+        }
+        .focus-session-banner-title {
+            font-family: var(--font-heading);
+            font-size: 0.94rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            word-break: break-word;
+        }
+        .focus-session-banner-meta {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-top: 2px;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .focus-next-banner {
+            max-width: 560px;
+            width: 100%;
+            margin: 18px auto 0;
+            padding: 14px 16px;
+            border-radius: var(--radius-lg);
+            background: var(--primary-soft);
+            border: 1px solid var(--primary-soft-border);
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+            text-align: left;
+        }
+        .focus-next-banner.open { display: flex; }
+        .focus-next-title {
+            font-family: var(--font-heading);
+            font-size: 0.94rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+        .focus-next-sub {
+            font-size: 0.84rem;
+            color: var(--text-secondary);
+            line-height: 1.45;
+        }
+        .focus-next-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .focus-next-actions button {
+            min-height: 40px;
+        }
+
+        .focus-overlay-session-badge {
+            max-width: min(440px, calc(100vw - 32px));
+            padding: 8px 14px;
+            border-radius: var(--radius-pill);
+            background: var(--focus-overlay-surface);
+            border: 1px solid var(--focus-overlay-border);
+            color: var(--focus-overlay-fg);
+            font-size: 0.82rem;
+            font-weight: 600;
+            text-align: center;
+            margin-bottom: 14px;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .focus-overlay-session-badge.open { display: inline-flex; }
+        .focus-overlay-next-banner {
+            max-width: min(460px, calc(100vw - 32px));
+            margin-top: 16px;
+            padding: 12px 14px;
+            border-radius: var(--radius-lg);
+            background: var(--focus-overlay-surface);
+            border: 1px solid var(--focus-overlay-border);
+            color: var(--focus-overlay-fg);
+            display: none;
+            flex-direction: column;
+            gap: 8px;
+            text-align: left;
+        }
+        .focus-overlay-next-banner.open { display: flex; }
+        .focus-overlay-next-banner .focus-next-title,
+        .focus-overlay-next-banner .focus-next-sub {
+            color: var(--focus-overlay-fg);
+        }
+
+        /* Tiến độ hoàn thành Deadline & dòng hôm nay */
+        .deadline-progress-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .deadline-progress-item {
+            padding: 12px 14px;
+            border-radius: var(--radius-md);
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .deadline-progress-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .deadline-progress-title {
+            font-family: var(--font-heading);
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            min-width: 0;
+            word-break: break-word;
+        }
+        .deadline-progress-meta {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+            font-variant-numeric: tabular-nums;
+        }
+        .deadline-progress-track {
+            width: 100%;
+            height: 8px;
+            border-radius: 999px;
+            background: var(--track-bg);
+            overflow: hidden;
+        }
+        .deadline-progress-fill {
+            height: 100%;
+            border-radius: 999px;
+            background: var(--primary);
+            transition: width 0.25s ease;
+        }
+        .deadline-progress-fill.is-done {
+            background: var(--success);
+        }
+        .deadline-progress-btn {
+            min-height: 36px;
+            padding: 6px 12px;
+            font-size: 0.8rem;
+        }
+
+        .today-session-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 8px 0;
+            border-bottom: 1px solid var(--border-subtle);
+            flex-wrap: wrap;
+        }
+        .today-session-text {
+            font-size: 0.9rem;
+            color: var(--text-primary);
+            flex: 1 1 180px;
+            min-width: 0;
+            word-break: break-word;
+        }
+        .today-session-text.is-done {
+            color: var(--text-muted);
+            text-decoration: line-through;
+        }
+        .today-session-done {
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--success-text);
+            background: var(--success-soft);
+            border: 1px solid var(--success);
+            padding: 3px 10px;
+            border-radius: var(--radius-pill);
+            white-space: nowrap;
+        }
+        .today-session-btn {
+            min-height: 36px;
+            padding: 6px 12px;
+            font-size: 0.8rem;
+        }
+        .settings-toggle-sub {
+            display: block;
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            margin-top: 2px;
+            line-height: 1.4;
+        }
+
+        @media (max-width: 430px) {
+            .modal-box.session-detail-modal {
+                padding: 20px 16px;
+                max-width: calc(100vw - 24px);
+            }
+            .session-mode-switch {
+                grid-template-columns: 1fr;
+            }
+            .today-session-btn,
+            .deadline-progress-btn {
+                min-height: 40px;
+            }
+            .focus-next-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .focus-next-actions button {
+                width: 100%;
+            }
+        }
+
         @media (prefers-reduced-motion: reduce) {
             *, *::before, *::after {
                 animation-duration: 0.01ms !important;
@@ -3589,6 +3985,8 @@
                 </div>
 
                 <div class="focus-stage">
+                    <div id="focusActiveSessionCard" class="focus-session-banner"></div>
+
                     <div class="focus-ring-wrap">
                         <svg class="focus-ring-svg" viewBox="0 0 240 240" aria-hidden="true">
                             <circle class="focus-ring-track" cx="120" cy="120" r="108"/>
@@ -3605,6 +4003,8 @@
                         <button type="button" class="btn-dark-pill" onclick="resetPomodoro()">Đặt lại</button>
                         <button type="button" id="pomoSwitchPhaseBtn" class="btn-dark-pill" onclick="switchPomodoroPhase()">Nghỉ ngắn (5p)</button>
                     </div>
+
+                    <div id="focusNextSessionBanner" class="focus-next-banner" role="status"></div>
 
                     <div id="focusOutsidePinned" class="focus-outside-pinned"></div>
                 </div>
@@ -3628,12 +4028,12 @@
                     <div class="stat-card">
                         <div class="stat-label">Bài tập</div>
                         <div id="anaTotalHours" class="stat-value">0.0h</div>
-                        <div class="card-caption" style="margin:0;">Tổng thời lượng dự kiến</div>
+                        <div id="anaHoursSub" class="card-caption" style="margin:0;">Tổng thời lượng dự kiến</div>
                     </div>
                     <div class="stat-card">
                         <div class="stat-label">Lịch tự học</div>
                         <div id="anaScheduledCount" class="stat-value">0 phiên</div>
-                        <div class="card-caption" style="margin:0;">Số buổi đã lên lịch</div>
+                        <div id="anaScheduledSub" class="card-caption" style="margin:0;">Số buổi đã lên lịch</div>
                     </div>
                 </div>
             </section>
@@ -3672,6 +4072,15 @@
                                 <div class="settings-toggle-row">
                                     <span class="settings-toggle-text">Tự động chuyển sang phiên nghỉ</span>
                                     <button type="button" id="pomoAutoBreakToggle" class="toggle-switch on" role="switch" aria-checked="true" aria-label="Tự động chuyển sang phiên nghỉ" onclick="toggleUserSetting('pomoAutoBreak')">
+                                        <span class="toggle-switch-knob"></span>
+                                    </button>
+                                </div>
+                                <div class="settings-toggle-row">
+                                    <span class="settings-toggle-text">
+                                        Chế độ nghiêm ngặt (tạm dừng khi rời tab)
+                                        <span class="settings-toggle-sub">Mặc định tắt; khi bật sẽ tạm dừng đồng hồ nếu chuyển sang tab khác.</span>
+                                    </span>
+                                    <button type="button" id="pomoStrictModeToggle" class="toggle-switch" role="switch" aria-checked="false" aria-label="Chế độ nghiêm ngặt tạm dừng khi rời tab" onclick="toggleUserSetting('pomoStrictMode')">
                                         <span class="toggle-switch-knob"></span>
                                     </button>
                                 </div>
@@ -3797,14 +4206,16 @@
                     <div class="finto-card">
                         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
                             <h3 id="weekTitle" class="card-title"></h3>
-                            <div style="display:flex; gap:16px; font-size:0.84rem; color:var(--text-secondary); align-items:center;">
+                            <div style="display:flex; gap:16px; font-size:0.84rem; color:var(--text-secondary); align-items:center; flex-wrap:wrap;">
                                 <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--week-class-bg); border:1px solid var(--week-class-border); display:inline-block;"></span>Giờ học trên trường</span>
                                 <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--week-study-bg); border:1px solid var(--week-study-border); display:inline-block;"></span>Buổi tự học</span>
+                                <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--success-soft); border:1px solid var(--success); display:inline-block;"></span>Đã hoàn thành</span>
                             </div>
                         </div>
                         <div style="overflow-x:auto; -webkit-overflow-scrolling: touch;"><div id="weekGrid"></div></div>
                         <p id="weekEmptyHint" class="card-caption" style="margin-top:14px; margin-bottom:0;">Chưa có buổi tự học nào. Vào <button type="button" style="background:none;border:none;color:var(--primary);font-weight:600;cursor:pointer;padding:0;text-decoration:underline;font-family:inherit;font-size:inherit;" onclick="navigateTo('ai-scheduler')">Tạo lịch tự học</button> để xếp lịch ngay.</p>
                     </div>
+                    <div id="weekDeadlineProgressSummary" class="finto-card week-progress-strip" style="margin-top:16px; display:none;"></div>
                 </div>
 
                 <div id="planPanel-study-calendar" class="plan-tab-panel" role="tabpanel">
@@ -3829,6 +4240,7 @@
                 </div>
 
                 <div id="planPanel-tasks-deadlines" class="plan-tab-panel" role="tabpanel">
+                    <div id="deadlineProgressCard" class="finto-card" style="margin-bottom:16px; display:none;"></div>
                     <div class="finto-card">
                         <p class="card-caption">Hỗ trợ dán nhiều dòng từ Excel bằng <strong>Ctrl + V</strong>.</p>
                         <div class="table-wrap">
@@ -3998,11 +4410,39 @@
     </div>
 </div>
 
+<!-- ==================== MODAL CHI TIẾT BUỔI TỰ HỌC ==================== -->
+<div id="sessionDetailModal" class="modal-backdrop" onclick="if(event.target===this) closeSessionDetailModal()">
+    <div class="modal-box session-detail-modal" role="dialog" aria-modal="true" aria-labelledby="sessionModalTitle">
+        <div class="session-detail-header">
+            <div style="min-width:0;">
+                <h2 id="sessionModalTitle" class="card-title" style="font-size:1.18rem; word-break:break-word;">Chi tiết buổi học</h2>
+                <div id="sessionModalSubject" class="session-detail-subject"></div>
+            </div>
+            <button type="button" class="drawer-close-btn" onclick="closeSessionDetailModal()" aria-label="Đóng chi tiết buổi học">×</button>
+        </div>
+
+        <div class="session-meta-row" id="sessionModalMeta"></div>
+
+        <div id="sessionModalActionWrap" class="session-action-card">
+            <div class="session-mode-switch" role="group" aria-label="Chọn kiểu chạy đồng hồ">
+                <button type="button" id="sessionRunModeBlockBtn" class="session-mode-btn active" aria-pressed="true" onclick="setSessionRunMode('block')">Trọn khối này</button>
+                <button type="button" id="sessionRunModePomoBtn" class="session-mode-btn" aria-pressed="false" onclick="setSessionRunMode('pomo')">Chia chặng Pomodoro</button>
+            </div>
+            <button type="button" id="sessionModalStartBtn" class="btn-white-pill session-start-btn" onclick="startSessionFromModal()">▶ Bắt đầu tập trung</button>
+        </div>
+
+        <!-- Vùng dự phòng cho Bộ 3.2: chỉnh Ngày/Giờ/Thời lượng & công tắc Ghim (locked) -->
+        <div id="sessionDetailEditSlot" class="session-edit-slot" hidden></div>
+    </div>
+</div>
+
 <!-- ==================== LỚP PHỦ TẬP TRUNG TOÀN MÀN HÌNH ==================== -->
 <div id="focusOverlay" class="focus-overlay" role="dialog" aria-modal="true" aria-label="Chế độ tập trung toàn màn hình">
     <button type="button" id="focusOverlayCloseBtn" class="focus-overlay-close" onclick="exitFocusOverlay()" aria-label="Thoát chế độ toàn màn hình">×</button>
 
     <div class="focus-overlay-center">
+        <div id="focusOverlaySessionBadge" class="focus-overlay-session-badge"></div>
+
         <div class="focus-ring-wrap is-overlay">
             <svg class="focus-ring-svg" viewBox="0 0 240 240" aria-hidden="true">
                 <circle class="focus-ring-track" cx="120" cy="120" r="108"/>
@@ -4031,6 +4471,7 @@
         </button>
 
         <div id="focusPinnedGoal" class="focus-pinned-goal"></div>
+        <div id="focusOverlayNextBanner" class="focus-overlay-next-banner" role="status"></div>
     </div>
 
     <section id="focusMusicPanel" class="focus-music-panel" aria-label="Tìm và phát nhạc nền">

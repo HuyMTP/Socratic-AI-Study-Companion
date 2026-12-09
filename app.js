@@ -55,6 +55,7 @@ let state = {
     messages: [],
     scheduleResult: [],
     scheduleConstraints: { lockedSessions: [], blockedSlots: [], completedSessions: [] },
+    sessionLoggedMins: {},
     timetable: DEFAULT_TIMETABLE.map(r => r.slice()),
     deadlines: DEFAULT_DEADLINES.map(r => r.slice())
 };
@@ -76,13 +77,24 @@ const DEFAULT_USER_SETTINGS = {
     pomoPreset: '25-5',
     pomoSound: true,
     pomoAutoBreak: true,
+    pomoStrictMode: false,
     weekRange: 'standard',
     deadlineAlertHours: 48
 };
 let userSettings = { ...DEFAULT_USER_SETTINGS };
 
 const POMO_RING_CIRC = 2 * Math.PI * 108;
-let pomo = { phase: 'focus', running: false, remain: 1500, total: 1500, endAt: 0, timerId: null };
+let pomo = {
+    phase: 'focus',
+    running: false,
+    remain: 1500,
+    total: 1500,
+    endAt: 0,
+    timerId: null,
+    activeSessionId: null,
+    sessionRunMode: 'block',
+    pausedByStrictMode: false
+};
 let focusTasksState = { items: [], pinnedId: null };
 let focusOverlayOpen = false;
 let focusMusicState = {
@@ -123,6 +135,7 @@ const STORE = {
     session: 'aistudy.session',
     schedulerPrefs: 'aistudy.schedulerPrefs',
     scheduleConstraints: 'aistudy.scheduleConstraints',
+    sessionProgress: 'aistudy.sessionProgress',
     theme: 'aistudy.theme',
     fontSize: 'aistudy.fontSize',
     focusTasks: 'aistudy.focusTasks',
@@ -260,6 +273,29 @@ function restoreLocalState() {
     }
 
     state.scheduleConstraints = normalizeScheduleConstraints(storageGet(localStorage, STORE.scheduleConstraints));
+    state.sessionLoggedMins = normalizeSessionLoggedMins(storageGet(localStorage, STORE.sessionProgress));
+}
+
+function normalizeSessionLoggedMins(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    const out = {};
+    Object.keys(raw).forEach(k => {
+        const v = Number(raw[k]);
+        if (k && Number.isFinite(v) && v > 0) out[k] = Math.round(v);
+    });
+    return out;
+}
+
+function saveScheduleConstraints() {
+    storageSet(localStorage, STORE.scheduleConstraints, state.scheduleConstraints);
+}
+
+function saveSessionProgress() {
+    storageSet(localStorage, STORE.sessionProgress, state.sessionLoggedMins);
+}
+
+function saveScheduleResultLocal() {
+    storageSet(localStorage, 'aistudy.schedule', state.scheduleResult);
 }
 
 function normalizeScheduleConstraints(raw) {
@@ -342,6 +378,7 @@ function normalizeUserSettings(raw) {
         pomoPreset,
         pomoSound: raw.pomoSound !== undefined ? Boolean(raw.pomoSound) : DEFAULT_USER_SETTINGS.pomoSound,
         pomoAutoBreak: raw.pomoAutoBreak !== undefined ? Boolean(raw.pomoAutoBreak) : DEFAULT_USER_SETTINGS.pomoAutoBreak,
+        pomoStrictMode: raw.pomoStrictMode !== undefined ? Boolean(raw.pomoStrictMode) : DEFAULT_USER_SETTINGS.pomoStrictMode,
         weekRange,
         deadlineAlertHours
     };
@@ -403,6 +440,11 @@ function applySettingsUI() {
         autoToggle.classList.toggle('on', Boolean(userSettings.pomoAutoBreak));
         autoToggle.setAttribute('aria-checked', String(Boolean(userSettings.pomoAutoBreak)));
     }
+    const strictToggle = document.getElementById('pomoStrictModeToggle');
+    if (strictToggle) {
+        strictToggle.classList.toggle('on', Boolean(userSettings.pomoStrictMode));
+        strictToggle.setAttribute('aria-checked', String(Boolean(userSettings.pomoStrictMode)));
+    }
 
     const isStd = userSettings.weekRange !== 'extended';
     const wStd = document.getElementById('weekRangeStdBtn');
@@ -440,11 +482,15 @@ function setPomoPreset(preset) {
 }
 
 function toggleUserSetting(key) {
-    if (key !== 'pomoSound' && key !== 'pomoAutoBreak') return;
+    if (key !== 'pomoSound' && key !== 'pomoAutoBreak' && key !== 'pomoStrictMode') return;
     userSettings[key] = !userSettings[key];
     saveUserSettings();
     applySettingsUI();
-    const label = key === 'pomoSound' ? 'Âm chuông báo hết giờ' : 'Tự động chuyển sang phiên nghỉ';
+    const label = key === 'pomoSound'
+        ? 'Âm chuông báo hết giờ'
+        : key === 'pomoStrictMode'
+            ? 'Chế độ nghiêm ngặt (tạm dừng khi rời tab)'
+            : 'Tự động chuyển sang phiên nghỉ';
     showToast(`${label}: ${userSettings[key] ? 'Đã bật' : 'Đã tắt'}.`, 'success');
 }
 
@@ -684,6 +730,10 @@ window.addEventListener('DOMContentLoaded', () => {
     safeInitStep(() => applyDeadlineAlertHighlights());
     safeInitStep(() => initFocusMusicIframeEvents());
     safeInitStep(() => updateFocusMusicVolumeUI());
+    safeInitStep(() => syncScheduleCompletionState());
+    safeInitStep(() => renderDeadlineProgress());
+
+    document.addEventListener('visibilitychange', handleFocusVisibilityChange);
 
     document.addEventListener('click', e => {
         if (!accountMenuOpen) return;
@@ -727,6 +777,11 @@ window.addEventListener('DOMContentLoaded', () => {
             const topicModal = document.getElementById('topicModal');
             if (topicModal && topicModal.classList.contains('open')) {
                 closeTopicModal();
+                return;
+            }
+            const sessionModal = document.getElementById('sessionDetailModal');
+            if (sessionModal && sessionModal.classList.contains('open')) {
+                closeSessionDetailModal();
                 return;
             }
             const drawer = document.getElementById('materialsDrawer');
@@ -951,6 +1006,276 @@ function addTopicToSchedule() {
     showToast('✅ Đã thêm vào danh sách Bài tập & Hạn nộp!');
 }
 
+function parseTimeMinSafe(s) {
+    const m = String(s || '').match(/(\d{1,2})\s*[:hH]\s*(\d{0,2})/);
+    if (!m) return null;
+    const h = parseInt(m[1], 10);
+    const mi = parseInt(m[2] || '0', 10);
+    return ((h < 24 && mi < 60) || (h === 24 && mi === 0)) ? h * 60 + mi : null;
+}
+
+function fmtHMFromMin(mins) {
+    const m = Math.max(0, Math.round(Number(mins) || 0));
+    const p = n => String(n).padStart(2, '0');
+    return `${p(Math.floor(m / 60))}:${p(m % 60)}`;
+}
+
+function normalizeScheduleSession(row, idx = 0) {
+    if (!row || typeof row !== 'object') return null;
+    const parts = String(row['Khung giờ'] || '').split(/[–-]/);
+    const sMin = Number.isFinite(Number(row.start_min)) ? Number(row.start_min) : parseTimeMinSafe(parts[0]);
+    const eMin = Number.isFinite(Number(row.end_min)) ? Number(row.end_min) : parseTimeMinSafe(parts[1]);
+    const durMin = Number.isFinite(Number(row.duration_min)) && Number(row.duration_min) > 0
+        ? Number(row.duration_min)
+        : (sMin !== null && eMin !== null && eMin > sMin ? eMin - sMin : 0);
+    const dateIso = typeof row.date_iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.date_iso)
+        ? row.date_iso
+        : '';
+    const taskIndex = (row.task_index !== undefined && row.task_index !== null && !isNaN(Number(row.task_index)))
+        ? Number(row.task_index)
+        : null;
+    const contentText = String(row['Nội dung'] || '').trim();
+    const taskTitle = String(row.task_title || contentText).trim();
+    const subject = String(row.subject || '').trim();
+    const fallbackId = `s_${dateIso || String(row['Ngày'] || idx).replace(/\s+/g, '_')}_${sMin ?? 0}_${eMin ?? 0}_i${taskIndex ?? idx}`;
+    const sessionId = String(row.session_id || fallbackId);
+    const completedList = (state.scheduleConstraints && Array.isArray(state.scheduleConstraints.completedSessions))
+        ? state.scheduleConstraints.completedSessions
+        : [];
+    const inCompleted = completedList.some(c => c && c.session_id === sessionId);
+    const isCompleted = Boolean(row.completed) || inCompleted;
+
+    return {
+        ...row,
+        session_id: sessionId,
+        task_index: taskIndex,
+        task_title: taskTitle,
+        subject: subject,
+        date_iso: dateIso,
+        start_min: sMin,
+        end_min: eMin,
+        duration_min: durMin,
+        locked: Boolean(row.locked),
+        completed: isCompleted
+    };
+}
+
+function syncScheduleCompletionState() {
+    if (!Array.isArray(state.scheduleResult)) {
+        state.scheduleResult = [];
+        return;
+    }
+    state.scheduleResult = state.scheduleResult
+        .map((r, i) => normalizeScheduleSession(r, i))
+        .filter(Boolean);
+}
+
+function findScheduleSessionById(sessionId) {
+    if (!sessionId || !Array.isArray(state.scheduleResult)) return null;
+    for (let i = 0; i < state.scheduleResult.length; i++) {
+        const norm = normalizeScheduleSession(state.scheduleResult[i], i);
+        if (norm && norm.session_id === sessionId) {
+            state.scheduleResult[i] = norm;
+            return norm;
+        }
+    }
+    return null;
+}
+
+function getSessionLoggedMins(session) {
+    if (!session) return 0;
+    if (session.completed) return Math.max(0, Number(session.duration_min) || 0);
+    const logged = Number(state.sessionLoggedMins && state.sessionLoggedMins[session.session_id]) || 0;
+    return Math.max(0, Math.min(Number(session.duration_min) || logged, logged));
+}
+
+function matchDeadlineRowIndex(item, dlRows) {
+    if (!item || !Array.isArray(dlRows) || !dlRows.length) return -1;
+    const tIdx = item.task_index;
+    const itemTitle = String(item.task_title || '').trim().toLowerCase();
+    const itemSubj = String(item.subject || '').trim().toLowerCase();
+    if (tIdx !== null && tIdx !== undefined && Number.isInteger(Number(tIdx)) && dlRows[Number(tIdx)]) {
+        const rowTitle = String(dlRows[Number(tIdx)][0] || '').trim().toLowerCase();
+        if (!itemTitle || rowTitle === itemTitle) return Number(tIdx);
+    }
+    const contentLow = String(item['Nội dung'] || '').trim().toLowerCase();
+    for (let i = 0; i < dlRows.length; i++) {
+        const rTitle = String(dlRows[i][0] || '').trim().toLowerCase();
+        const rSubj = String(dlRows[i][1] || '').trim().toLowerCase();
+        if (itemTitle && rTitle === itemTitle && (!itemSubj || rSubj === itemSubj)) return i;
+        const formatted = rSubj ? `${rTitle} (${rSubj})` : rTitle;
+        if (contentLow && formatted === contentLow) return i;
+    }
+    return -1;
+}
+
+function getDeadlineProgressList() {
+    const dlRows = collectTable('dlBody');
+    const doneMinsByIdx = dlRows.map(() => 0);
+    const completedSet = new Set();
+
+    const completedList = (state.scheduleConstraints && Array.isArray(state.scheduleConstraints.completedSessions))
+        ? state.scheduleConstraints.completedSessions
+        : [];
+    completedList.forEach(c => {
+        if (!c || typeof c !== 'object') return;
+        if (c.session_id) completedSet.add(c.session_id);
+        const idx = matchDeadlineRowIndex(c, dlRows);
+        const dur = Number(c.duration_min) || 0;
+        if (idx >= 0 && dur > 0) doneMinsByIdx[idx] += dur;
+    });
+
+    const nextSessionByIdx = dlRows.map(() => null);
+    (state.scheduleResult || []).forEach((raw, i) => {
+        const s = normalizeScheduleSession(raw, i);
+        if (!s) return;
+        const idx = matchDeadlineRowIndex(s, dlRows);
+        if (idx < 0) return;
+        if (s.completed) {
+            if (!completedSet.has(s.session_id) && s.duration_min > 0) {
+                doneMinsByIdx[idx] += s.duration_min;
+            }
+            return;
+        }
+        const partial = Number(state.sessionLoggedMins && state.sessionLoggedMins[s.session_id]) || 0;
+        if (partial > 0) doneMinsByIdx[idx] += partial;
+        const curNext = nextSessionByIdx[idx];
+        if (!curNext) {
+            nextSessionByIdx[idx] = s;
+        } else {
+            const cmpDate = String(s.date_iso || '').localeCompare(String(curNext.date_iso || ''));
+            if (cmpDate < 0 || (cmpDate === 0 && (s.start_min ?? 0) < (curNext.start_min ?? 0))) {
+                nextSessionByIdx[idx] = s;
+            }
+        }
+    });
+
+    return dlRows.map((r, idx) => {
+        const title = String(r[0] || '').trim();
+        const subject = String(r[1] || '').trim();
+        const due = String(r[2] || '').trim();
+        const totalHours = Math.max(0, parseFloat(String(r[3] || '0').replace(',', '.')) || 0);
+        const totalMins = Math.round(totalHours * 60);
+        const doneMins = Math.max(0, doneMinsByIdx[idx]);
+        const doneHours = doneMins / 60;
+        const pct = totalMins > 0 ? Math.min(100, Math.round((doneMins / totalMins) * 100)) : 0;
+        const isDone = totalMins > 0 && doneMins >= totalMins;
+        return {
+            index: idx,
+            title,
+            subject,
+            due,
+            totalHours,
+            doneHours,
+            doneMins,
+            totalMins,
+            pct,
+            isDone,
+            nextSession: nextSessionByIdx[idx]
+        };
+    });
+}
+
+function buildDeadlineProgressItemEl(item, compact = false) {
+    const row = document.createElement('div');
+    row.className = 'deadline-progress-item';
+
+    const top = document.createElement('div');
+    top.className = 'deadline-progress-top';
+
+    const title = document.createElement('div');
+    title.className = 'deadline-progress-title';
+    title.textContent = item.title + (item.subject ? ` (${item.subject})` : '');
+
+    const meta = document.createElement('div');
+    meta.className = 'deadline-progress-meta';
+    const hrsText = `${item.doneHours.toFixed(1)}h / ${item.totalHours.toFixed(1)}h · ${item.pct}%`;
+    const duePart = item.due ? ` · Hạn ${item.due}` : '';
+    meta.appendChild(document.createTextNode(hrsText + (compact ? '' : duePart)));
+
+    if (!compact && item.nextSession) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-dark-pill btn-sm deadline-progress-btn';
+        btn.textContent = '▶ Học tiếp';
+        btn.onclick = () => openSessionDetailModal(item.nextSession.session_id);
+        meta.appendChild(btn);
+    } else if (item.isDone) {
+        const badge = document.createElement('span');
+        badge.className = 'today-session-done';
+        badge.textContent = '✓ Đủ giờ';
+        meta.appendChild(badge);
+    }
+
+    top.append(title, meta);
+
+    const track = document.createElement('div');
+    track.className = 'deadline-progress-track';
+    const fill = document.createElement('div');
+    fill.className = 'deadline-progress-fill' + (item.isDone ? ' is-done' : '');
+    fill.style.width = `${item.pct}%`;
+    track.appendChild(fill);
+
+    row.append(top, track);
+    return row;
+}
+
+function renderDeadlineProgress() {
+    const items = getDeadlineProgressList();
+    const card = document.getElementById('deadlineProgressCard');
+    if (card) {
+        card.innerHTML = '';
+        if (!items.length) {
+            card.style.display = 'none';
+        } else {
+            card.style.display = 'block';
+            const head = document.createElement('div');
+            head.className = 'card-header';
+            const h3 = document.createElement('h3');
+            h3.className = 'card-title';
+            h3.textContent = 'Tiến độ hoàn thành Deadline';
+            const totalDone = items.reduce((acc, it) => acc + it.doneHours, 0);
+            const totalPlan = items.reduce((acc, it) => acc + it.totalHours, 0);
+            const sumBadge = document.createElement('span');
+            sumBadge.className = 'session-meta-chip';
+            sumBadge.textContent = `Tổng ${totalDone.toFixed(1)}h / ${totalPlan.toFixed(1)}h`;
+            head.append(h3, sumBadge);
+
+            const list = document.createElement('div');
+            list.className = 'deadline-progress-list';
+            items.forEach(it => list.appendChild(buildDeadlineProgressItemEl(it, false)));
+            card.append(head, list);
+        }
+    }
+
+    const weekCard = document.getElementById('weekDeadlineProgressSummary');
+    if (weekCard) {
+        weekCard.innerHTML = '';
+        if (!items.length) {
+            weekCard.style.display = 'none';
+        } else {
+            weekCard.style.display = 'block';
+            const head = document.createElement('div');
+            head.className = 'card-header';
+            const h3 = document.createElement('h3');
+            h3.className = 'card-title';
+            h3.textContent = 'Tiến độ bài tập theo lịch học';
+            const totalDone = items.reduce((acc, it) => acc + it.doneHours, 0);
+            const totalPlan = items.reduce((acc, it) => acc + it.totalHours, 0);
+            const pctAll = totalPlan > 0 ? Math.min(100, Math.round((totalDone / totalPlan) * 100)) : 0;
+            const summaryChip = document.createElement('span');
+            summaryChip.className = 'session-meta-chip';
+            summaryChip.textContent = `${totalDone.toFixed(1)}h / ${totalPlan.toFixed(1)}h (${pctAll}%)`;
+            head.append(h3, summaryChip);
+
+            const list = document.createElement('div');
+            list.className = 'deadline-progress-list';
+            items.slice(0, 4).forEach(it => list.appendChild(buildDeadlineProgressItemEl(it, true)));
+            weekCard.append(head, list);
+        }
+    }
+}
+
 function refreshDashboardAndAnalytics() {
     const tt = collectTable('ttBody');
     const dl = collectTable('dlBody');
@@ -967,9 +1292,30 @@ function refreshDashboardAndAnalytics() {
     });
     const anaHoursEl = document.getElementById('anaTotalHours');
     if (anaHoursEl) anaHoursEl.textContent = totalHrs.toFixed(1) + 'h';
-    const anaSchedEl = document.getElementById('anaScheduledCount');
-    if (anaSchedEl) anaSchedEl.textContent = state.scheduleResult.length + ' phiên';
+    const progressItems = getDeadlineProgressList();
+    const doneHrs = progressItems.reduce((acc, it) => acc + it.doneHours, 0);
+    const anaHoursSub = document.getElementById('anaHoursSub');
+    if (anaHoursSub) {
+        anaHoursSub.textContent = doneHrs > 0
+            ? `Đã hoàn thành ${doneHrs.toFixed(1)}h / ${totalHrs.toFixed(1)}h`
+            : 'Tổng thời lượng dự kiến';
+    }
 
+    const totalSched = state.scheduleResult.length;
+    const completedSched = state.scheduleResult.filter((r, i) => {
+        const norm = normalizeScheduleSession(r, i);
+        return norm && norm.completed;
+    }).length;
+    const anaSchedEl = document.getElementById('anaScheduledCount');
+    if (anaSchedEl) anaSchedEl.textContent = totalSched + ' phiên';
+    const anaSchedSub = document.getElementById('anaScheduledSub');
+    if (anaSchedSub) {
+        anaSchedSub.textContent = totalSched > 0
+            ? `Đã điểm danh ${completedSched} / ${totalSched} phiên`
+            : 'Số buổi đã lên lịch';
+    }
+
+    renderDeadlineProgress();
     syncSubjectPriorityFromTables();
     saveLocalSoon();
     emit('dataChanged');
@@ -1827,6 +2173,12 @@ async function runScheduleAlgorithm() {
     }
 
     state.scheduleResult = data.schedule || [];
+    syncScheduleCompletionState();
+    const activeIds = new Set(state.scheduleResult.map(r => r.session_id));
+    Object.keys(state.sessionLoggedMins || {}).forEach(sid => {
+        if (!activeIds.has(sid)) delete state.sessionLoggedMins[sid];
+    });
+    saveSessionProgress();
     const warnings = Array.isArray(data.warnings) ? data.warnings.filter(Boolean) : [];
 
     if (state.scheduleResult.length > 0) {
@@ -1845,6 +2197,381 @@ async function runScheduleAlgorithm() {
         } else {
             showToast('Chưa xếp được buổi tự học nào. Hãy kiểm tra lại hạn nộp và giờ trống.', 'warning');
         }
+    }
+}
+
+// ============================================================
+// MODAL CHI TIẾT BUỔI HỌC & GÓC TẬP TRUNG GẮN LỊCH
+// ============================================================
+let activeModalSessionId = null;
+let modalRunMode = 'block';
+let pendingNextSessionId = null;
+let lastNextBannerState = null;
+
+function openSessionDetailModal(sessionId) {
+    const s = findScheduleSessionById(sessionId);
+    if (!s) {
+        showToast('Không tìm thấy thông tin buổi tự học này.', 'warning');
+        return;
+    }
+    activeModalSessionId = s.session_id;
+    modalRunMode = 'block';
+
+    const titleEl = document.getElementById('sessionModalTitle');
+    const subjEl = document.getElementById('sessionModalSubject');
+    const metaEl = document.getElementById('sessionModalMeta');
+    const actionWrap = document.getElementById('sessionModalActionWrap');
+
+    if (titleEl) titleEl.textContent = s.task_title || s['Nội dung'] || 'Buổi tự học';
+    if (subjEl) {
+        subjEl.textContent = s.subject ? `Môn: ${s.subject}` : '';
+        subjEl.style.display = s.subject ? 'block' : 'none';
+    }
+
+    const logged = getSessionLoggedMins(s);
+    if (metaEl) {
+        metaEl.innerHTML = '';
+        const makeChip = (txt, cls) => {
+            const sp = document.createElement('span');
+            sp.className = cls || 'session-meta-chip';
+            sp.textContent = txt;
+            return sp;
+        };
+        if (s['Ngày']) metaEl.appendChild(makeChip(s['Ngày']));
+        if (s['Khung giờ']) metaEl.appendChild(makeChip(s['Khung giờ']));
+        if (s.duration_min > 0) metaEl.appendChild(makeChip(`${s.duration_min} phút`));
+        if (s.locked) metaEl.appendChild(makeChip('📌 Đã ghim'));
+
+        if (s.completed) {
+            metaEl.appendChild(makeChip('✓ Đã hoàn thành', 'session-status-badge is-done'));
+        } else if (logged > 0) {
+            metaEl.appendChild(makeChip(`Đang học ${logged}/${s.duration_min}p`, 'session-status-badge is-progress'));
+        } else {
+            metaEl.appendChild(makeChip('Chưa học', 'session-status-badge'));
+        }
+    }
+
+    if (actionWrap) {
+        const startBtn = document.getElementById('sessionModalStartBtn');
+        const modeBox = actionWrap.querySelector('.session-mode-switch');
+        if (s.completed) {
+            if (modeBox) modeBox.style.display = 'none';
+            if (startBtn) {
+                startBtn.disabled = true;
+                startBtn.textContent = '✓ Buổi này đã được điểm danh hoàn thành';
+            }
+        } else {
+            if (modeBox) modeBox.style.display = 'grid';
+            if (startBtn) startBtn.disabled = false;
+            setSessionRunMode('block');
+        }
+    }
+
+    const modal = document.getElementById('sessionDetailModal');
+    if (modal) modal.classList.add('open');
+}
+
+function closeSessionDetailModal() {
+    const modal = document.getElementById('sessionDetailModal');
+    if (modal) modal.classList.remove('open');
+    activeModalSessionId = null;
+}
+
+function setSessionRunMode(mode) {
+    modalRunMode = mode === 'pomo' ? 'pomo' : 'block';
+    const bBlock = document.getElementById('sessionRunModeBlockBtn');
+    const bPomo = document.getElementById('sessionRunModePomoBtn');
+    if (bBlock) {
+        bBlock.classList.toggle('active', modalRunMode === 'block');
+        bBlock.setAttribute('aria-pressed', String(modalRunMode === 'block'));
+    }
+    if (bPomo) {
+        bPomo.classList.toggle('active', modalRunMode === 'pomo');
+        bPomo.setAttribute('aria-pressed', String(modalRunMode === 'pomo'));
+    }
+
+    const startBtn = document.getElementById('sessionModalStartBtn');
+    const s = activeModalSessionId ? findScheduleSessionById(activeModalSessionId) : null;
+    if (startBtn && s && !s.completed) {
+        const remMin = Math.max(1, s.duration_min - getSessionLoggedMins(s));
+        const chunkMin = Math.min(getPomoDurations().focusMin, remMin);
+        startBtn.textContent = modalRunMode === 'pomo'
+            ? `▶ Bắt đầu chặng ${chunkMin} phút (còn ${remMin}p)`
+            : `▶ Bắt đầu tập trung (${remMin} phút)`;
+    }
+}
+
+function startSessionFromModal() {
+    const sid = activeModalSessionId;
+    const mode = modalRunMode;
+    closeSessionDetailModal();
+    if (sid) startScheduledFocusSession(sid, mode);
+}
+
+function startScheduledFocusSession(sessionId, mode = 'block') {
+    const s = findScheduleSessionById(sessionId);
+    if (!s) {
+        showToast('Không tìm thấy buổi học để bắt đầu.', 'warning');
+        return;
+    }
+    if (s.completed) {
+        showToast('Buổi học này đã được điểm danh hoàn thành rồi.', 'info');
+        return;
+    }
+    clearInterval(pomo.timerId);
+    pomo.running = false;
+    pomo.pausedByStrictMode = false;
+
+    const remMin = Math.max(1, (Number(s.duration_min) || 30) - getSessionLoggedMins(s));
+    pomo.activeSessionId = s.session_id;
+    pomo.sessionRunMode = mode === 'pomo' ? 'pomo' : 'block';
+    pomo.phase = 'focus';
+    const durMin = pomo.sessionRunMode === 'pomo'
+        ? Math.min(getPomoDurations().focusMin, remMin)
+        : remMin;
+    pomo.total = durMin * 60;
+    pomo.remain = durMin * 60;
+    pomo.endAt = 0;
+
+    dismissNextSessionBanner();
+    navigateTo('focus-mode');
+    updatePomoUI();
+    startFocusSession();
+}
+
+function detachFocusSession() {
+    clearInterval(pomo.timerId);
+    pomo.running = false;
+    pomo.activeSessionId = null;
+    pomo.sessionRunMode = 'block';
+    pomo.pausedByStrictMode = false;
+    pomo.phase = 'focus';
+    const d = getPomoDurations();
+    pomo.total = d.focusSec;
+    pomo.remain = d.focusSec;
+    pomo.endAt = 0;
+    updatePomoUI();
+    showToast('Đã chuyển về đồng hồ Pomodoro tự do.', 'info');
+}
+
+function findNextUncompletedSession(completedSession) {
+    if (!completedSession || !Array.isArray(state.scheduleResult)) return null;
+    const targetIso = completedSession.date_iso || '';
+    const targetDayLabel = String(completedSession['Ngày'] || '');
+    const candidates = state.scheduleResult
+        .map((r, i) => normalizeScheduleSession(r, i))
+        .filter(s => {
+            if (!s || s.completed || s.session_id === completedSession.session_id) return false;
+            if (targetIso && s.date_iso) return s.date_iso === targetIso;
+            return targetDayLabel && String(s['Ngày'] || '') === targetDayLabel;
+        })
+        .sort((a, b) => (a.start_min ?? 0) - (b.start_min ?? 0));
+
+    if (!candidates.length) return null;
+    const after = candidates.find(s => (s.start_min ?? 0) >= (completedSession.end_min ?? 0));
+    return after || candidates[0];
+}
+
+function recordCompletedFocusChunk(completedSec) {
+    if (!pomo.activeSessionId) return null;
+    const s = findScheduleSessionById(pomo.activeSessionId);
+    if (!s) {
+        pomo.activeSessionId = null;
+        return null;
+    }
+
+    const totalBlockMin = Math.max(1, Number(s.duration_min) || Math.round(completedSec / 60));
+    const chunkMin = Math.max(1, Math.round(completedSec / 60));
+    const prevLogged = getSessionLoggedMins(s);
+    const nextLogged = Math.min(totalBlockMin, prevLogged + chunkMin);
+
+    const finishedWholeBlock = (pomo.sessionRunMode === 'block') || (nextLogged >= totalBlockMin);
+    if (finishedWholeBlock) {
+        for (let i = 0; i < state.scheduleResult.length; i++) {
+            const norm = normalizeScheduleSession(state.scheduleResult[i], i);
+            if (norm && norm.session_id === s.session_id) {
+                state.scheduleResult[i] = { ...norm, completed: true };
+                break;
+            }
+        }
+        delete state.sessionLoggedMins[s.session_id];
+        saveSessionProgress();
+        saveScheduleResultLocal();
+
+        if (!state.scheduleConstraints || typeof state.scheduleConstraints !== 'object') {
+            state.scheduleConstraints = { lockedSessions: [], blockedSlots: [], completedSessions: [] };
+        }
+        const compList = Array.isArray(state.scheduleConstraints.completedSessions)
+            ? state.scheduleConstraints.completedSessions
+            : [];
+        const record = {
+            session_id: s.session_id,
+            task_index: s.task_index,
+            task_title: s.task_title || s['Nội dung'] || '',
+            subject: s.subject || '',
+            date_iso: s.date_iso || '',
+            start_min: s.start_min,
+            end_min: s.end_min,
+            duration_min: totalBlockMin,
+            completed_at: Date.now()
+        };
+        const existingIdx = compList.findIndex(c => c && c.session_id === s.session_id);
+        if (existingIdx >= 0) compList[existingIdx] = record;
+        else compList.push(record);
+        state.scheduleConstraints.completedSessions = compList;
+        saveScheduleConstraints();
+
+        const nextSession = findNextUncompletedSession(s);
+        pomo.activeSessionId = null;
+        refreshDashboardAndAnalytics();
+        emit('scheduleUpdated');
+        showNextSessionBanner(s, nextSession);
+        return { sessionCompleted: true, session: s, durationMin: totalBlockMin, nextSession };
+    }
+
+    state.sessionLoggedMins[s.session_id] = nextLogged;
+    saveSessionProgress();
+    refreshDashboardAndAnalytics();
+    emit('scheduleUpdated');
+    return { sessionCompleted: false, session: s, durationMin: chunkMin, nextSession: null };
+}
+
+function renderNextBannerInto(container, completedSession, nextSession) {
+    if (!container) return;
+    container.innerHTML = '';
+    if (!completedSession) {
+        container.classList.remove('open');
+        container.style.display = 'none';
+        return;
+    }
+
+    const title = document.createElement('div');
+    title.className = 'focus-next-title';
+    title.textContent = `✓ Đã hoàn thành: ${completedSession.task_title || completedSession['Nội dung']} (${completedSession.duration_min} phút)`;
+
+    const sub = document.createElement('div');
+    sub.className = 'focus-next-sub';
+    const actions = document.createElement('div');
+    actions.className = 'focus-next-actions';
+
+    if (nextSession) {
+        const nextTitle = nextSession.task_title || nextSession['Nội dung'] || 'Buổi tiếp theo';
+        const nextSlot = nextSession['Khung giờ'] ? `${nextSession['Khung giờ']} · ` : '';
+        sub.textContent = `Buổi kế tiếp hôm nay: ${nextSlot}${nextTitle} (${nextSession.duration_min} phút)`;
+
+        const goBtn = document.createElement('button');
+        goBtn.type = 'button';
+        goBtn.className = 'btn-white-pill btn-sm';
+        goBtn.textContent = '▶ Bắt đầu buổi kế tiếp';
+        goBtn.onclick = () => startNextSuggestedSession();
+
+        const laterBtn = document.createElement('button');
+        laterBtn.type = 'button';
+        laterBtn.className = 'btn-dark-pill btn-sm';
+        laterBtn.textContent = 'Để sau';
+        laterBtn.onclick = () => dismissNextSessionBanner();
+
+        actions.append(goBtn, laterBtn);
+    } else {
+        sub.textContent = '🎉 Bạn đã hoàn thành toàn bộ buổi tự học trong ngày hôm nay!';
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'btn-dark-pill btn-sm';
+        closeBtn.textContent = 'Đóng';
+        closeBtn.onclick = () => dismissNextSessionBanner();
+        actions.appendChild(closeBtn);
+    }
+
+    container.append(title, sub, actions);
+    container.style.display = 'flex';
+    container.classList.add('open');
+}
+
+function showNextSessionBanner(completedSession, nextSession) {
+    pendingNextSessionId = nextSession ? nextSession.session_id : null;
+    lastNextBannerState = { completedSession, nextSession };
+    renderNextBannerInto(document.getElementById('focusNextSessionBanner'), completedSession, nextSession);
+    renderNextBannerInto(document.getElementById('focusOverlayNextBanner'), completedSession, nextSession);
+}
+
+function dismissNextSessionBanner() {
+    pendingNextSessionId = null;
+    lastNextBannerState = null;
+    ['focusNextSessionBanner', 'focusOverlayNextBanner'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.innerHTML = '';
+            el.classList.remove('open');
+            el.style.display = 'none';
+        }
+    });
+}
+
+function startNextSuggestedSession() {
+    const sid = pendingNextSessionId;
+    dismissNextSessionBanner();
+    if (sid) startScheduledFocusSession(sid, 'block');
+}
+
+function renderActiveFocusSessionBanner() {
+    const active = pomo.activeSessionId ? findScheduleSessionById(pomo.activeSessionId) : null;
+    const card = document.getElementById('focusActiveSessionCard');
+    if (card) {
+        card.innerHTML = '';
+        if (active) {
+            const info = document.createElement('div');
+            info.className = 'focus-session-banner-info';
+            const t = document.createElement('div');
+            t.className = 'focus-session-banner-title';
+            t.textContent = `Đang tập trung: ${active.task_title || active['Nội dung']}`;
+            const logged = getSessionLoggedMins(active);
+            const m = document.createElement('div');
+            m.className = 'focus-session-banner-meta';
+            m.textContent = `${active['Ngày'] || ''} · ${active['Khung giờ'] || ''} · Tiến độ ${logged}/${active.duration_min} phút`;
+            info.append(t, m);
+
+            const detachBtn = document.createElement('button');
+            detachBtn.type = 'button';
+            detachBtn.className = 'btn-dark-pill btn-sm';
+            detachBtn.style.minHeight = '36px';
+            detachBtn.textContent = 'Về Pomodoro tự do';
+            detachBtn.onclick = () => detachFocusSession();
+            card.append(info, detachBtn);
+            card.classList.add('open');
+        } else {
+            card.classList.remove('open');
+        }
+    }
+
+    const badge = document.getElementById('focusOverlaySessionBadge');
+    if (badge) {
+        badge.innerHTML = '';
+        if (active) {
+            const logged = getSessionLoggedMins(active);
+            const txt = document.createElement('span');
+            txt.textContent = `${active.task_title || active['Nội dung']} · ${logged}/${active.duration_min}p`;
+            badge.appendChild(txt);
+            badge.style.display = 'inline-flex';
+            badge.classList.add('open');
+        } else {
+            badge.style.display = 'none';
+            badge.classList.remove('open');
+        }
+    }
+}
+
+function handleFocusVisibilityChange() {
+    if (document.hidden) {
+        if (userSettings.pomoStrictMode && pomo.running && pomo.phase === 'focus') {
+            tickPomodoro();
+            clearInterval(pomo.timerId);
+            pomo.running = false;
+            pomo.pausedByStrictMode = true;
+            updatePomoUI();
+        }
+    } else if (pomo.pausedByStrictMode) {
+        pomo.pausedByStrictMode = false;
+        showToast('⏸️ Chế độ nghiêm ngặt đã tạm dừng đồng hồ khi bạn rời tab. Bấm Tiếp tục để học tiếp.', 'warning');
     }
 }
 
@@ -1905,6 +2632,8 @@ function updatePomoUI() {
             ? '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>'
             : '<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="7 4 20 12 7 20 7 4"/></svg>';
     }
+
+    renderActiveFocusSessionBanner();
 }
 
 function tickPomodoro() {
@@ -1913,18 +2642,31 @@ function tickPomodoro() {
         const d = getPomoDurations();
         if (pomo.phase === 'focus') {
             playPomoChime();
-            pomo.phase = 'break';
-            pomo.total = d.breakSec;
-            pomo.remain = d.breakSec;
-            emit('focusDone');
-            if (userSettings.pomoAutoBreak) {
-                pomo.endAt = Date.now() + d.breakSec * 1000;
-                showToast(`🎉 Tuyệt vời! Bạn đã xong ${d.focusMin} phút tập trung, đang chuyển sang ${d.breakMin} phút nghỉ.`);
-            } else {
+            const completedSec = pomo.total;
+            const sessOutcome = recordCompletedFocusChunk(completedSec);
+            emit('focusDone', sessOutcome || { sessionCompleted: false, durationMin: d.focusMin });
+
+            if (sessOutcome && sessOutcome.sessionCompleted) {
                 clearInterval(pomo.timerId);
                 pomo.running = false;
+                pomo.phase = 'focus';
+                pomo.total = d.focusSec;
+                pomo.remain = d.focusSec;
                 pomo.endAt = 0;
-                showToast(`🎉 Tuyệt vời! Bạn đã xong ${d.focusMin} phút tập trung. Bấm tiếp tục để nghỉ ${d.breakMin} phút nhé.`);
+                if (window.confetti) confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+            } else {
+                pomo.phase = 'break';
+                pomo.total = d.breakSec;
+                pomo.remain = d.breakSec;
+                if (userSettings.pomoAutoBreak) {
+                    pomo.endAt = Date.now() + d.breakSec * 1000;
+                    showToast(`🎉 Tuyệt vời! Bạn đã xong ${Math.round(completedSec / 60)} phút tập trung, đang chuyển sang ${d.breakMin} phút nghỉ.`);
+                } else {
+                    clearInterval(pomo.timerId);
+                    pomo.running = false;
+                    pomo.endAt = 0;
+                    showToast(`🎉 Tuyệt vời! Bạn đã xong ${Math.round(completedSec / 60)} phút tập trung. Bấm tiếp tục để nghỉ ${d.breakMin} phút nhé.`);
+                }
             }
         } else {
             playPomoChime();
@@ -2448,11 +3190,25 @@ function startFocusSession() {
     }
 }
 
+function getActiveFocusTargetSec() {
+    const d = getPomoDurations();
+    if (pomo.phase === 'break') return d.breakSec;
+    if (pomo.activeSessionId) {
+        const s = findScheduleSessionById(pomo.activeSessionId);
+        if (s && !s.completed) {
+            const remMin = Math.max(1, (Number(s.duration_min) || 30) - getSessionLoggedMins(s));
+            const durMin = pomo.sessionRunMode === 'pomo' ? Math.min(d.focusMin, remMin) : remMin;
+            return durMin * 60;
+        }
+    }
+    return d.focusSec;
+}
+
 function resetPomodoro() {
     clearInterval(pomo.timerId);
     pomo.running = false;
-    const d = getPomoDurations();
-    const dur = pomo.phase === 'break' ? d.breakSec : d.focusSec;
+    pomo.pausedByStrictMode = false;
+    const dur = getActiveFocusTargetSec();
     pomo.total = dur;
     pomo.remain = dur;
     pomo.endAt = 0;
@@ -2462,9 +3218,9 @@ function resetPomodoro() {
 function switchPomodoroPhase() {
     clearInterval(pomo.timerId);
     pomo.running = false;
+    pomo.pausedByStrictMode = false;
     pomo.phase = pomo.phase === 'break' ? 'focus' : 'break';
-    const d = getPomoDurations();
-    const dur = pomo.phase === 'break' ? d.breakSec : d.focusSec;
+    const dur = getActiveFocusTargetSec();
     pomo.total = dur;
     pomo.remain = dur;
     pomo.endAt = 0;
@@ -3141,6 +3897,13 @@ function resetWorkspaceForAccountSwitch() {
     selectedDocIndex = -1;
     state.scheduleResult = [];
     state.scheduleConstraints = { lockedSessions: [], blockedSlots: [], completedSessions: [] };
+    state.sessionLoggedMins = {};
+    clearInterval(pomo.timerId);
+    pomo.running = false;
+    pomo.activeSessionId = null;
+    pomo.pausedByStrictMode = false;
+    dismissNextSessionBanner();
+    closeSessionDetailModal();
     focusTasksState = { items: [], pinnedId: null };
     storageRemove(localStorage, STORE.tables);
     storageRemove(localStorage, STORE.chat);
@@ -3149,6 +3912,7 @@ function resetWorkspaceForAccountSwitch() {
     storageRemove(localStorage, STORE.avatars);
     storageRemove(localStorage, STORE.localOwner);
     storageRemove(localStorage, STORE.scheduleConstraints);
+    storageRemove(localStorage, STORE.sessionProgress);
     storageRemove(localStorage, 'aistudy.schedule');
     storageRemove(localStorage, 'aistudy.progress');
     renderTable('ttBody', [], 5);
@@ -3330,6 +4094,13 @@ function clearPersonalData(message, wipeAll = false) {
     selectedDocIndex = -1;
     state.scheduleResult = [];
     state.scheduleConstraints = { lockedSessions: [], blockedSlots: [], completedSessions: [] };
+    state.sessionLoggedMins = {};
+    clearInterval(pomo.timerId);
+    pomo.running = false;
+    pomo.activeSessionId = null;
+    pomo.pausedByStrictMode = false;
+    dismissNextSessionBanner();
+    closeSessionDetailModal();
     focusTasksState = { items: [], pinnedId: null };
     storageRemove(localStorage, STORE.tables);
     storageRemove(localStorage, STORE.chat);
@@ -3338,6 +4109,7 @@ function clearPersonalData(message, wipeAll = false) {
     storageRemove(localStorage, STORE.avatars);
     storageRemove(localStorage, STORE.localOwner);
     storageRemove(localStorage, STORE.scheduleConstraints);
+    storageRemove(localStorage, STORE.sessionProgress);
     storageRemove(localStorage, 'aistudy.schedule');
     storageRemove(localStorage, 'aistudy.progress');
     renderTable('ttBody', DEFAULT_TIMETABLE, 5);

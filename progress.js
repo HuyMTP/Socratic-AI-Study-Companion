@@ -227,10 +227,14 @@ onEvent('dataCleared', () => {
     resetProgress(true);
     emit('progressChanged');
 });
-onEvent('focusDone', () => {
+onEvent('focusDone', payload => {
     const gained = awardXp(XP.focus);
     recordActivity();
     touchProgress();
-    showToast(`🧠 Xong phiên tập trung! +${gained} XP. Vào mục Quiz để tự kiểm tra nhé.`);
+    if (payload && payload.sessionCompleted) {
+        showToast(`🧠 Đã điểm danh hoàn thành buổi học! +${gained} XP.`);
+    } else {
+        showToast(`🧠 Xong phiên tập trung! +${gained} XP. Vào mục Quiz để tự kiểm tra nhé.`);
+    }
 });
 window.addEventListener('DOMContentLoaded', () => { if (cloudReady()) syncDown(); });

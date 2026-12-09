@@ -54,7 +54,11 @@ function shiftWeek(delta) {
     renderWeek();
 }
 
-// Trả về các khối cần vẽ cho mỗi cột ngày: [{start, end, title, sub, kind}]
+function fmtYMD(d) {
+    return `${d.getFullYear()}-${_weekPad2(d.getMonth() + 1)}-${_weekPad2(d.getDate())}`;
+}
+
+// Trả về các khối cần vẽ cho mỗi cột ngày: [{start, end, title, sub, kind, ...}]
 function weekBlocks(monday) {
     const cols = WEEK_NAMES.map(() => []);
     const ttRows = typeof collectTable === 'function' ? collectTable('ttBody') : [];
@@ -62,12 +66,32 @@ function weekBlocks(monday) {
         const wd = parseWeekdayIndex(r[1]), s = parseHM(r[2]), e = parseHM(r[3]);
         if (wd !== null && s !== null && e !== null && s < e) cols[wd].push({ start: s, end: e, title: r[0], sub: r[4] || '', kind: 'class' });
     });
-    const labels = WEEK_NAMES.map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return fmtDM(d); });
-    (state.scheduleResult || []).forEach(row => {
-        const idx = labels.findIndex(l => String(row['Ngày']).endsWith(l));
-        const parts = String(row['Khung giờ']).split(/[–-]/);
-        const s = parseHM(parts[0]), e = parseHM(parts[1]);
-        if (idx >= 0 && s !== null && e !== null && s < e) cols[idx].push({ start: s, end: e, title: row['Nội dung'], sub: '', kind: 'study' });
+    const dmLabels = WEEK_NAMES.map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return fmtDM(d); });
+    const isoLabels = WEEK_NAMES.map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return fmtYMD(d); });
+    (state.scheduleResult || []).forEach((raw, rowIdx) => {
+        const norm = typeof normalizeScheduleSession === 'function' ? normalizeScheduleSession(raw, rowIdx) : null;
+        const row = norm || raw;
+        const idx = (row.date_iso && isoLabels.indexOf(row.date_iso) >= 0)
+            ? isoLabels.indexOf(row.date_iso)
+            : dmLabels.findIndex(l => String(row['Ngày'] || '').endsWith(l));
+        const parts = String(row['Khung giờ'] || '').split(/[–-]/);
+        const s = Number.isFinite(row.start_min) ? row.start_min : parseHM(parts[0]);
+        const e = Number.isFinite(row.end_min) ? row.end_min : parseHM(parts[1]);
+        if (idx >= 0 && s !== null && e !== null && s < e) {
+            const loggedMin = (norm && typeof getSessionLoggedMins === 'function') ? getSessionLoggedMins(norm) : 0;
+            cols[idx].push({
+                start: s,
+                end: e,
+                title: row['Nội dung'] || row.task_title || 'Buổi tự học',
+                sub: row.subject || '',
+                kind: 'study',
+                sessionId: row.session_id || '',
+                completed: Boolean(row.completed),
+                locked: Boolean(row.locked),
+                loggedMin: loggedMin,
+                durationMin: Number(row.duration_min) || (e - s)
+            });
+        }
     });
     return cols;
 }
@@ -128,19 +152,47 @@ function renderWeek() {
             const h = Math.max(20, (clampedEnd - clampedStart) * PX_PER_MIN - 2);
             const div = document.createElement('div');
             const study = b.kind === 'study';
-            div.style.cssText = `position:absolute; left:3px; right:3px; top:${top}px; height:${h}px; overflow:hidden; border-radius:8px; padding:4px 7px; font-size:0.74rem; line-height:1.3;`
-                + (study
-                    ? ' background:var(--week-study-bg); border:1px solid var(--week-study-border); color:var(--week-study-text);'
-                    : ' background:var(--week-class-bg); border:1px solid var(--week-class-border); color:var(--week-class-text);');
-            const t = document.createElement('div');
-            t.style.fontWeight = '700';
-            t.textContent = b.title;
-            div.appendChild(t);
-            const s = document.createElement('div');
-            s.style.cssText = 'opacity:0.85; font-variant-numeric:tabular-nums;';
-            s.textContent = `${fmtHM(b.start)}–${fmtHM(b.end)}` + (b.sub ? ' · ' + b.sub : '');
-            div.appendChild(s);
-            div.title = `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)})`;
+            const isCompact = study && (clampedEnd - clampedStart) <= 45;
+            div.className = 'week-block ' + (study ? 'week-block-study' : 'week-block-class')
+                + (study && b.completed ? ' is-completed' : (study && b.loggedMin > 0 ? ' is-inprogress' : ''))
+                + (isCompact ? ' week-block-compact' : '');
+            div.style.top = `${top}px`;
+            div.style.height = `${h}px`;
+
+            if (study) {
+                div.setAttribute('role', 'button');
+                div.setAttribute('tabindex', '0');
+                div.setAttribute('aria-label', `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)})`);
+                div.onclick = () => {
+                    if (b.sessionId && typeof openSessionDetailModal === 'function') openSessionDetailModal(b.sessionId);
+                };
+                div.onkeydown = e => {
+                    if ((e.key === 'Enter' || e.key === ' ') && b.sessionId && typeof openSessionDetailModal === 'function') {
+                        e.preventDefault();
+                        openSessionDetailModal(b.sessionId);
+                    }
+                };
+            }
+
+            if (isCompact) {
+                const line = document.createElement('div');
+                line.className = 'week-block-compact-line';
+                line.textContent = `${b.completed ? '✓ ' : ''}${b.title} · ${fmtHM(b.start)}–${fmtHM(b.end)}`;
+                div.appendChild(line);
+            } else {
+                const t = document.createElement('div');
+                t.style.fontWeight = '700';
+                t.textContent = (study && b.completed ? '✓ ' : (study && b.locked ? '📌 ' : '')) + b.title;
+                div.appendChild(t);
+                const s = document.createElement('div');
+                s.style.cssText = 'opacity:0.85; font-variant-numeric:tabular-nums;';
+                const progressSuffix = study
+                    ? (b.completed ? ' · Đã xong' : (b.loggedMin > 0 ? ` · ${b.loggedMin}/${b.durationMin}p` : ''))
+                    : (b.sub ? ' · ' + b.sub : '');
+                s.textContent = `${fmtHM(b.start)}–${fmtHM(b.end)}${progressSuffix}`;
+                div.appendChild(s);
+            }
+            div.title = `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)})` + (study ? ' — Bấm để xem & tập trung' : '');
             col.appendChild(div);
         });
         grid.appendChild(col);
@@ -150,8 +202,11 @@ function renderWeek() {
     if (emptyHint) {
         emptyHint.style.display = (state.scheduleResult && state.scheduleResult.length > 0) ? 'none' : 'block';
     }
+    if (typeof renderDeadlineProgress === 'function') renderDeadlineProgress();
 }
 
 onEvent('pageShown', pageId => { if (pageId === 'week') renderWeek(); });
 onEvent('dataChanged', renderWeek);
+onEvent('scheduleUpdated', renderWeek);
+onEvent('focusDone', renderWeek);
 onEvent('dataCleared', renderWeek);

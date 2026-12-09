@@ -148,9 +148,39 @@ function renderToday() {
     // Cột trái: Buổi tự học hôm nay
     const s1 = todaySection('Buổi tự học');
     const label = todayLabel();
-    const sessions = (state.scheduleResult || []).filter(r => String(r['Ngày']).endsWith(label));
+    const nowDate = new Date();
+    const todayIso = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
+    const sessions = (state.scheduleResult || [])
+        .map((r, idx) => (typeof normalizeScheduleSession === 'function' ? normalizeScheduleSession(r, idx) : r))
+        .filter(r => r && ((r.date_iso && r.date_iso === todayIso) || String(r['Ngày'] || '').endsWith(label)));
     if (sessions.length) {
-        sessions.forEach(r => s1.appendChild(todayLine(`${r['Khung giờ']}  ·  ${r['Nội dung']}`)));
+        sessions.forEach(r => {
+            const row = document.createElement('div');
+            row.className = 'today-session-row';
+
+            const txt = document.createElement('span');
+            txt.className = 'today-session-text' + (r.completed ? ' is-done' : '');
+            txt.textContent = `${r['Khung giờ']}  ·  ${r['Nội dung']}`;
+            row.appendChild(txt);
+
+            if (r.completed) {
+                const doneBadge = document.createElement('span');
+                doneBadge.className = 'today-session-done';
+                doneBadge.textContent = '✓ Đã xong';
+                row.appendChild(doneBadge);
+            } else if (r.session_id) {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn-dark-pill btn-sm today-session-btn';
+                btn.textContent = '▶ Tập trung';
+                btn.onclick = () => {
+                    if (typeof openSessionDetailModal === 'function') openSessionDetailModal(r.session_id);
+                    else if (typeof startScheduledFocusSession === 'function') startScheduledFocusSession(r.session_id);
+                };
+                row.appendChild(btn);
+            }
+            s1.appendChild(row);
+        });
     } else {
         s1.appendChild(todayLine('Chưa có buổi tự học nào cho hôm nay.', true));
         const b = makeEl('button', 'Tạo lịch tự học', 'margin-top:10px;');
@@ -585,6 +615,7 @@ onEvent('scheduleGenerated', () => {
     storageSet(localStorage, SCHEDULE_KEY, state.scheduleResult);
     renderToday();
 });
+onEvent('scheduleUpdated', renderToday);
 onEvent('focusDone', renderToday);
 onEvent('loggedIn', () => {
     quiz = newQuizState();
@@ -601,6 +632,9 @@ onEvent('dataCleared', () => {
 
 window.addEventListener('DOMContentLoaded', () => {
     const saved = storageGet(localStorage, SCHEDULE_KEY);
-    if (Array.isArray(saved)) state.scheduleResult = saved;
+    if (Array.isArray(saved)) {
+        state.scheduleResult = saved;
+        if (typeof syncScheduleCompletionState === 'function') syncScheduleCompletionState();
+    }
     renderToday();
 });
