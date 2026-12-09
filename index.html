@@ -1565,6 +1565,322 @@
             min-height: 40px;
         }
 
+        /* ==================== BỘ 3: FLOATING CHAT, CHỈNH TAY LỊCH & DIFF PREVIEW ==================== */
+        .floating-chat-fab {
+            position: fixed;
+            right: 24px;
+            bottom: 24px;
+            width: 54px;
+            height: 54px;
+            border-radius: 50%;
+            border: 1px solid var(--primary);
+            background: var(--primary);
+            color: var(--primary-fg);
+            box-shadow: var(--shadow-lg);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 90;
+            transition: transform 0.16s ease, filter 0.16s ease, box-shadow 0.16s ease;
+        }
+        @media (hover: hover) {
+            .floating-chat-fab:hover {
+                transform: translateY(-2px);
+                filter: brightness(1.06);
+            }
+        }
+        .floating-chat-fab.is-hidden {
+            display: none !important;
+        }
+
+        .floating-chat-panel {
+            position: fixed;
+            right: 24px;
+            bottom: 88px;
+            width: 392px;
+            max-width: calc(100vw - 32px);
+            height: min(560px, calc(100dvh - 116px));
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-lg);
+            z-index: 95;
+            display: none;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .floating-chat-panel.open {
+            display: flex;
+            animation: dropdownFadeIn 0.16s ease;
+        }
+        .floating-chat-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 12px 14px;
+            background: var(--bg-elevated);
+            border-bottom: 1px solid var(--border-subtle);
+            flex-shrink: 0;
+        }
+        .floating-chat-title-wrap {
+            min-width: 0;
+        }
+        .floating-chat-title {
+            font-family: var(--font-heading);
+            font-size: 0.94rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            line-height: 1.25;
+        }
+        .floating-chat-sub {
+            font-size: 0.74rem;
+            color: var(--text-secondary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .floating-chat-head-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            flex-shrink: 0;
+        }
+        .floating-chat-icon-btn {
+            min-width: 34px;
+            height: 34px;
+            padding: 0 8px;
+            border-radius: var(--radius-pill);
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-surface);
+            color: var(--text-secondary);
+            font-size: 0.76rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+        }
+        @media (hover: hover) {
+            .floating-chat-icon-btn:hover {
+                background: var(--primary-soft);
+                border-color: var(--primary-soft-border);
+                color: var(--primary);
+            }
+        }
+        .floating-chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            overscroll-behavior: contain;
+        }
+        .floating-chat-messages .msg-bubble {
+            max-width: 90%;
+            padding: 10px 13px;
+            font-size: 0.87rem;
+            line-height: 1.5;
+            border-radius: 14px;
+        }
+        .floating-chat-chips {
+            display: flex;
+            gap: 6px;
+            padding: 8px 12px 4px;
+            overflow-x: auto;
+            scrollbar-width: none;
+            border-top: 1px solid var(--border-subtle);
+            flex-shrink: 0;
+        }
+        .floating-chat-chips::-webkit-scrollbar { display: none; }
+        .floating-chat-form {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px 12px;
+            background: var(--bg-surface);
+            flex-shrink: 0;
+        }
+        .floating-chat-form .finto-input {
+            flex: 1;
+            min-width: 0;
+            min-height: 40px;
+            padding: 8px 12px;
+            font-size: 0.88rem;
+        }
+        .floating-chat-form button {
+            min-height: 40px;
+            padding: 8px 15px;
+            flex-shrink: 0;
+        }
+
+        /* Chỉnh tay & Ghim buổi học (3.2) */
+        .session-edit-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+        .session-edit-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+        }
+        .session-edit-field label {
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--text-secondary);
+        }
+        .session-edit-field .finto-input,
+        .session-edit-field .finto-select {
+            min-height: 40px;
+            padding: 8px 10px;
+            font-size: 0.88rem;
+        }
+        .session-edit-lock-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-top: 12px;
+            padding: 10px 12px;
+            border-radius: var(--radius-md);
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+        }
+        .session-edit-lock-label {
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            line-height: 1.35;
+        }
+        .session-edit-lock-sub {
+            display: block;
+            font-size: 0.75rem;
+            font-weight: 400;
+            color: var(--text-muted);
+        }
+        .session-edit-error {
+            margin-top: 10px;
+            padding: 9px 11px;
+            border-radius: var(--radius-md);
+            background: var(--danger-soft);
+            border: 1px solid var(--danger-border);
+            color: var(--danger-text);
+            font-size: 0.82rem;
+            font-weight: 600;
+            line-height: 1.4;
+        }
+        .session-edit-save-btn {
+            width: 100%;
+            min-height: 42px;
+            margin-top: 12px;
+        }
+        .week-reschedule-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            flex-wrap: wrap;
+            padding: 10px 14px;
+            margin-bottom: 12px;
+            border-radius: var(--radius-md);
+            background: var(--primary-soft);
+            border: 1px solid var(--primary-soft-border);
+            color: var(--text-primary);
+            font-size: 0.86rem;
+        }
+        .week-reschedule-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .week-reschedule-actions button {
+            min-height: 40px;
+        }
+        .week-block-study.is-locked {
+            border-width: 1.5px;
+            border-color: var(--primary);
+        }
+
+        /* Thẻ Diff Preview & Undo (3.3) */
+        .chat-diff-card {
+            align-self: flex-start;
+            width: 100%;
+            max-width: 92%;
+            background: var(--bg-surface);
+            border: 1px solid var(--primary-soft-border);
+            border-radius: var(--radius-lg);
+            padding: 13px 15px;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+        .chat-diff-title {
+            font-family: var(--font-heading);
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: var(--primary);
+        }
+        .chat-diff-summary,
+        .chat-diff-list {
+            margin: 0;
+            padding-left: 18px;
+            font-size: 0.83rem;
+            color: var(--text-primary);
+            line-height: 1.45;
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+        }
+        .chat-diff-conflicts {
+            padding: 8px 10px;
+            border-radius: var(--radius-md);
+            background: var(--danger-soft);
+            border: 1px solid var(--danger-border);
+            color: var(--danger-text);
+            font-size: 0.81rem;
+            line-height: 1.4;
+        }
+        .chat-diff-warnings {
+            padding: 8px 10px;
+            border-radius: var(--radius-md);
+            background: var(--warning-soft);
+            color: var(--warning-text);
+            font-size: 0.8rem;
+            line-height: 1.4;
+        }
+        .chat-diff-item.is-removed {
+            color: var(--danger-text);
+            text-decoration: line-through;
+        }
+        .chat-diff-item.is-added {
+            color: var(--success-text);
+            font-weight: 600;
+        }
+        .chat-diff-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .chat-diff-actions button {
+            min-height: 40px;
+        }
+        .chat-diff-status {
+            font-size: 0.81rem;
+            font-weight: 600;
+            color: var(--text-secondary);
+        }
+        .chat-diff-status.is-applied {
+            color: var(--success-text);
+        }
+
         /* ==================== TABLES ==================== */
         .table-wrap {
             overflow-x: auto;
@@ -3727,6 +4043,46 @@
                 align-items: flex-start;
                 min-height: 44px;
             }
+            .floating-chat-fab {
+                right: 16px;
+                bottom: calc(16px + env(safe-area-inset-bottom));
+                width: 50px;
+                height: 50px;
+            }
+            .floating-chat-panel {
+                left: 10px;
+                right: 10px;
+                bottom: calc(10px + env(safe-area-inset-bottom));
+                width: auto;
+                max-width: none;
+                height: min(80dvh, 540px);
+            }
+            .floating-chat-form .finto-input {
+                font-size: 16px;
+            }
+            .session-edit-grid {
+                grid-template-columns: 1fr;
+            }
+            .week-reschedule-bar,
+            .week-reschedule-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .week-reschedule-actions button {
+                width: 100%;
+            }
+            .chat-diff-card {
+                max-width: 100%;
+                padding: 12px 13px;
+            }
+            .chat-diff-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .chat-diff-actions button {
+                width: 100%;
+                min-height: 42px;
+            }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -4340,6 +4696,7 @@
                                 <span style="display:inline-flex; align-items:center; gap:6px;"><span style="width:12px; height:12px; border-radius:3px; background:var(--success-soft); border:1px solid var(--success); display:inline-block;"></span>Đã hoàn thành</span>
                             </div>
                         </div>
+                        <div id="weekRescheduleBar" class="week-reschedule-bar" style="display:none;" role="status" aria-live="polite"></div>
                         <div style="overflow-x:auto; -webkit-overflow-scrolling: touch;"><div id="weekGrid"></div></div>
                         <p id="weekEmptyHint" class="card-caption" style="margin-top:14px; margin-bottom:0;">Chưa có buổi tự học nào. Vào <button type="button" style="background:none;border:none;color:var(--primary);font-weight:600;cursor:pointer;padding:0;text-decoration:underline;font-family:inherit;font-size:inherit;" onclick="navigateTo('ai-scheduler')">Tạo lịch tự học</button> để xếp lịch ngay.</p>
                     </div>
@@ -4655,6 +5012,31 @@
 </div>
 
 <div id="focusFloatingNextBar" class="focus-floating-next" role="status" aria-live="polite"></div>
+
+<!-- ==================== FLOATING CHAT WIDGET (3.1) ==================== -->
+<button type="button" id="floatingChatFab" class="floating-chat-fab" onclick="toggleFloatingChat()" aria-label="Mở Gia sư AI" aria-expanded="false" aria-controls="floatingChatPanel">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+</button>
+
+<section id="floatingChatPanel" class="floating-chat-panel" role="dialog" aria-label="Gia sư AI nhanh" aria-modal="false">
+    <div class="floating-chat-head">
+        <div class="floating-chat-title-wrap">
+            <div class="floating-chat-title">Gia sư AI</div>
+            <div id="floatingChatSub" class="floating-chat-sub">Hỏi nhanh hoặc yêu cầu chỉnh lịch</div>
+        </div>
+        <div class="floating-chat-head-actions">
+            <button type="button" class="floating-chat-icon-btn" onclick="openFullTutorPageFromFloating()" title="Mở trang Gia sư AI đầy đủ">Mở rộng</button>
+            <button type="button" class="floating-chat-icon-btn" onclick="clearChat()" title="Tạo chat mới">Mới</button>
+            <button type="button" class="drawer-close-btn" style="width:34px; height:34px; font-size:1.1rem;" onclick="closeFloatingChat()" aria-label="Đóng khung chat nhanh">×</button>
+        </div>
+    </div>
+    <div id="floatingChatBox" class="floating-chat-messages"></div>
+    <div id="floatingChatChips" class="floating-chat-chips" aria-label="Gợi ý nhanh"></div>
+    <form id="floatingChatForm" class="floating-chat-form" onsubmit="sendFloatingChatMessage(event)">
+        <input id="floatingChatInput" class="finto-input" placeholder="Hỏi bài hoặc nhờ dời lịch học..." autocomplete="off">
+        <button type="submit" class="btn-white-pill btn-sm">Gửi</button>
+    </form>
+</section>
 
 <div id="toastBox" class="toast-container" aria-live="polite"></div>
 

@@ -155,6 +155,7 @@ function renderWeek() {
             const isCompact = study && (clampedEnd - clampedStart) <= 45;
             div.className = 'week-block ' + (study ? 'week-block-study' : 'week-block-class')
                 + (study && b.completed ? ' is-completed' : (study && b.loggedMin > 0 ? ' is-inprogress' : ''))
+                + (study && b.locked && !b.completed ? ' is-locked' : '')
                 + (isCompact ? ' week-block-compact' : '');
             div.style.top = `${top}px`;
             div.style.height = `${h}px`;
@@ -177,7 +178,7 @@ function renderWeek() {
             if (isCompact) {
                 const line = document.createElement('div');
                 line.className = 'week-block-compact-line';
-                line.textContent = `${b.completed ? '✓ ' : ''}${b.title} · ${fmtHM(b.start)}–${fmtHM(b.end)}`;
+                line.textContent = `${b.completed ? '✓ ' : (b.locked ? '📌 ' : '')}${b.title} · ${fmtHM(b.start)}–${fmtHM(b.end)}`;
                 div.appendChild(line);
             } else {
                 const t = document.createElement('div');
@@ -202,6 +203,7 @@ function renderWeek() {
     if (emptyHint) {
         emptyHint.style.display = (state.scheduleResult && state.scheduleResult.length > 0) ? 'none' : 'block';
     }
+    if (typeof renderWeekRescheduleBar === 'function') renderWeekRescheduleBar();
     if (typeof renderDeadlineProgress === 'function') renderDeadlineProgress();
 }
 

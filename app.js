@@ -66,6 +66,7 @@ let state = {
     scheduleConstraints: { lockedSessions: [], blockedSlots: [], completedSessions: [] },
     sessionLoggedMins: {},
     freeFocusTarget: '',
+    lastScheduleSnapshot: null,
     timetable: DEFAULT_TIMETABLE.map(r => r.slice()),
     deadlines: DEFAULT_DEADLINES.map(r => r.slice())
 };
@@ -122,6 +123,10 @@ let focusMusicState = {
 let selectedDocIndex = -1;
 
 let chatBusy = false;
+let currentActivePage = 'dashboard';
+let floatingChatOpen = false;
+let pendingManualEdits = 0;
+let isApplyingCloudState = false;
 
 // ============================================================
 // SỰ KIỆN NỘI BỘ: các file JS khác đăng ký lắng nghe bằng onEvent(tên, hàm)
@@ -223,6 +228,86 @@ function saveLocalNow() {
 
 function saveSchedulerPrefs() {
     storageSet(localStorage, STORE.schedulerPrefs, schedulerPrefs);
+    notifyCloudStateChanged();
+}
+
+function notifyCloudStateChanged() {
+    if (isApplyingCloudState) return;
+    if (typeof cloudReady === 'function' && cloudReady() && typeof touchProgress === 'function') {
+        touchProgress();
+    }
+}
+
+function collectCloudExtraState() {
+    const c = normalizeScheduleConstraints(state.scheduleConstraints);
+    return {
+        scheduleConstraints: {
+            lockedSessions: c.lockedSessions.slice(0, 100),
+            blockedSlots: c.blockedSlots.slice(0, 100),
+            completedSessions: c.completedSessions.slice(0, 200)
+        },
+        tutorState: normalizeTutorState(state.tutorState),
+        scheduleResult: Array.isArray(state.scheduleResult) ? state.scheduleResult.slice(0, 200) : [],
+        schedulerPrefs: normalizeSchedulerPrefs(schedulerPrefs),
+        userSettings: normalizeUserSettings(userSettings),
+        focusTasks: {
+            items: (focusTasksState && Array.isArray(focusTasksState.items)) ? focusTasksState.items.slice(0, 50) : [],
+            pinnedId: (focusTasksState && focusTasksState.pinnedId) ? focusTasksState.pinnedId : null
+        },
+        recentChat: (state.messages || []).slice(-20).map(m => ({
+            role: m.role === 'user' ? 'user' : 'assistant',
+            content: String(m.content || '').slice(0, 2000)
+        }))
+    };
+}
+
+function applyCloudExtraState(cloud) {
+    if (!cloud || typeof cloud !== 'object') return;
+    isApplyingCloudState = true;
+    try {
+        if (cloud.scheduleConstraints && typeof cloud.scheduleConstraints === 'object') {
+            state.scheduleConstraints = normalizeScheduleConstraints(cloud.scheduleConstraints);
+            storageSet(localStorage, STORE.scheduleConstraints, state.scheduleConstraints);
+        }
+        if (cloud.tutorState && typeof cloud.tutorState === 'object') {
+            state.tutorState = normalizeTutorState(cloud.tutorState);
+            storageSet(localStorage, STORE.tutorState, state.tutorState);
+        }
+        if (Array.isArray(cloud.scheduleResult)) {
+            state.scheduleResult = cloud.scheduleResult;
+            syncScheduleCompletionState();
+            storageSet(localStorage, 'aistudy.schedule', state.scheduleResult);
+        }
+        if (cloud.schedulerPrefs && typeof cloud.schedulerPrefs === 'object') {
+            schedulerPrefs = normalizeSchedulerPrefs(cloud.schedulerPrefs);
+            storageSet(localStorage, STORE.schedulerPrefs, schedulerPrefs);
+            renderSchedulerUI();
+        }
+        if (cloud.userSettings && typeof cloud.userSettings === 'object') {
+            userSettings = normalizeUserSettings(cloud.userSettings);
+            storageSet(localStorage, STORE.userSettings, userSettings);
+            applySettingsUI();
+        }
+        if (cloud.focusTasks && Array.isArray(cloud.focusTasks.items)) {
+            focusTasksState = {
+                items: cloud.focusTasks.items,
+                pinnedId: cloud.focusTasks.pinnedId || null
+            };
+            storageSet(localStorage, STORE.focusTasks, focusTasksState);
+            renderFocusTasks();
+        }
+        if (Array.isArray(cloud.recentChat) && cloud.recentChat.length > 0 && state.messages.length === 0) {
+            state.messages = cloud.recentChat
+                .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+                .map(m => ({ role: m.role, content: m.content }));
+            storageSet(localStorage, STORE.chat, state.messages.slice(-40));
+            renderChatFromState();
+        }
+        refreshDashboardAndAnalytics();
+        if (typeof renderWeek === 'function') renderWeek();
+    } finally {
+        isApplyingCloudState = false;
+    }
 }
 
 function normalizeSchedulerPrefs(raw) {
@@ -265,7 +350,17 @@ function restoreLocalState() {
     if (Array.isArray(chat)) {
         state.messages = chat
             .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-            .map(m => (m.cta && typeof m.cta === 'object' ? { role: m.role, content: m.content, cta: m.cta } : { role: m.role, content: m.content }));
+            .map(m => {
+                const msg = { role: m.role, content: m.content };
+                if (m.cta && typeof m.cta === 'object') msg.cta = m.cta;
+                if (m.proposal && typeof m.proposal === 'object') {
+                    msg.proposal = {
+                        ...m.proposal,
+                        status: m.proposal.status === 'applied' ? 'applied_locked' : m.proposal.status
+                    };
+                }
+                return msg;
+            });
     }
     state.tutorState = normalizeTutorState(storageGet(localStorage, STORE.tutorState));
     const docs = storageGet(localStorage, STORE.docs);
@@ -335,6 +430,7 @@ function normalizeSessionLoggedMins(raw) {
 
 function saveScheduleConstraints() {
     storageSet(localStorage, STORE.scheduleConstraints, state.scheduleConstraints);
+    notifyCloudStateChanged();
 }
 
 function saveSessionProgress() {
@@ -343,6 +439,7 @@ function saveSessionProgress() {
 
 function saveScheduleResultLocal() {
     storageSet(localStorage, 'aistudy.schedule', state.scheduleResult);
+    notifyCloudStateChanged();
 }
 
 function normalizeScheduleConstraints(raw) {
@@ -433,6 +530,7 @@ function normalizeUserSettings(raw) {
 
 function saveUserSettings() {
     storageSet(localStorage, STORE.userSettings, userSettings);
+    notifyCloudStateChanged();
 }
 
 function getPomoDurations() {
@@ -779,6 +877,7 @@ window.addEventListener('DOMContentLoaded', () => {
     safeInitStep(() => updateFocusMusicVolumeUI());
     safeInitStep(() => syncScheduleCompletionState());
     safeInitStep(() => renderDeadlineProgress());
+    safeInitStep(() => syncFloatingChatVisibility(currentActivePage));
 
     document.addEventListener('visibilitychange', handleFocusVisibilityChange);
 
@@ -841,6 +940,10 @@ window.addEventListener('DOMContentLoaded', () => {
             const topicModal = document.getElementById('topicModal');
             if (topicModal && topicModal.classList.contains('open')) {
                 closeTopicModal();
+                return;
+            }
+            if (floatingChatOpen) {
+                closeFloatingChat();
                 return;
             }
             const sessionModal = document.getElementById('sessionDetailModal');
@@ -932,6 +1035,7 @@ function navigateTo(pageId, pushUrl = true) {
     }
 
     if (!PAGE_META[pageId]) pageId = 'dashboard';
+    currentActivePage = pageId;
 
     const isPlanHub = PLAN_HUB_TABS.includes(pageId);
     document.querySelectorAll('.page-view').forEach(p => p.classList.remove('active'));
@@ -971,6 +1075,7 @@ function navigateTo(pageId, pushUrl = true) {
     if (pageId === 'socratic-ai') {
         updatePromptSuggestionsVisibility();
     }
+    syncFloatingChatVisibility(pageId);
     emit('pageShown', pageId);
     window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1634,19 +1739,25 @@ function updatePromptSuggestionsVisibility() {
 }
 
 function renderChatFromState() {
-    const box = document.getElementById('chatBox');
-    if (box) {
+    ['chatBox', 'floatingChatBox'].forEach(boxId => {
+        const box = document.getElementById(boxId);
+        if (!box) return;
         box.innerHTML = '';
-        if (state.messages.length === 0) appendTutorGreetingBubble(box);
-        else {
+        if (state.messages.length === 0) {
+            if (boxId === 'chatBox') appendTutorGreetingBubble(box);
+            else appendBubble('floatingChatBox', 'assistant', 'Xin chào! Bạn có thể hỏi bài nhanh hoặc nhờ mình chỉnh lịch tự học ngay tại đây.');
+        } else {
             state.messages.forEach((m, idx) => {
-                appendBubble('chatBox', m.role, m.content);
+                appendBubble(boxId, m.role, m.content);
+                if (m.role === 'assistant' && m.proposal && typeof m.proposal === 'object') {
+                    renderScheduleProposalInBox(boxId, m.proposal);
+                }
                 if (idx === state.messages.length - 1 && m.role === 'assistant' && m.cta && m.cta.show) {
-                    appendChatQuizCta(m.cta);
+                    renderChatQuizCtaInBox(boxId, m.cta);
                 }
             });
         }
-    }
+    });
     updatePromptSuggestionsVisibility();
 }
 
@@ -1654,14 +1765,17 @@ function clearChat() {
     state.messages = [];
     storageRemove(localStorage, STORE.chat);
     resetTutorState(true);
-    const box = document.getElementById('chatBox');
-    if (box) box.innerHTML = '';
-    appendBubble('chatBox', 'assistant', 'Đã làm mới cuộc trò chuyện. Bạn muốn hỏi phần kiến thức nào tiếp theo?');
+    notifyCloudStateChanged();
+    ['chatBox', 'floatingChatBox'].forEach(boxId => {
+        const box = document.getElementById(boxId);
+        if (box) box.innerHTML = '';
+        appendBubble(boxId, 'assistant', 'Đã làm mới cuộc trò chuyện. Bạn muốn hỏi phần kiến thức nào tiếp theo?');
+    });
     updatePromptSuggestionsVisibility();
 }
 
-function appendChatQuizCta(suggestQuiz) {
-    const box = document.getElementById('chatBox');
+function renderChatQuizCtaInBox(boxId, suggestQuiz) {
+    const box = document.getElementById(boxId);
     if (!box || !suggestQuiz || !suggestQuiz.show) return;
     box.querySelectorAll('.chat-quiz-cta').forEach(el => el.remove());
 
@@ -1696,7 +1810,7 @@ function appendChatQuizCta(suggestQuiz) {
     closeBtn.setAttribute('aria-label', 'Ẩn gợi ý Quiz');
     closeBtn.textContent = '×';
     closeBtn.onclick = () => {
-        card.remove();
+        document.querySelectorAll('.chat-quiz-cta').forEach(el => el.remove());
         const lastMsg = state.messages[state.messages.length - 1];
         if (lastMsg && lastMsg.cta) {
             delete lastMsg.cta;
@@ -1712,6 +1826,7 @@ function appendChatQuizCta(suggestQuiz) {
     startBtn.className = 'btn-white-pill btn-sm';
     startBtn.textContent = 'Làm Quiz 5 câu ngay';
     startBtn.onclick = () => {
+        closeFloatingChat();
         if (typeof openQuizFromTutor === 'function') {
             openQuizFromTutor({
                 topic: topicStr,
@@ -1726,7 +1841,378 @@ function appendChatQuizCta(suggestQuiz) {
 
     card.append(head, actions);
     box.appendChild(card);
-    scrollChatToBottom('chatBox');
+    scrollChatToBottom(boxId);
+}
+
+function appendChatQuizCta(suggestQuiz) {
+    ['chatBox', 'floatingChatBox'].forEach(boxId => renderChatQuizCtaInBox(boxId, suggestQuiz));
+}
+
+function isScheduleContextPage(pageId = currentActivePage) {
+    return ['week', 'study-calendar', 'tasks-deadlines', 'ai-scheduler'].includes(pageId);
+}
+
+function syncFloatingChatVisibility(pageId = currentActivePage) {
+    const fab = document.getElementById('floatingChatFab');
+    const panel = document.getElementById('floatingChatPanel');
+    const shouldHide = pageId === 'socratic-ai' || Boolean(focusOverlayOpen);
+
+    if (shouldHide) {
+        if (fab) fab.classList.add('is-hidden');
+        closeFloatingChat();
+    } else if (fab) {
+        fab.classList.remove('is-hidden');
+    }
+
+    const sub = document.getElementById('floatingChatSub');
+    if (sub) {
+        sub.textContent = isScheduleContextPage(pageId)
+            ? 'Nhờ AI dời lịch, chặn giờ bận hoặc hỏi bài'
+            : 'Hỏi nhanh Gia sư hoặc chỉnh lịch tự học';
+    }
+    const inp = document.getElementById('floatingChatInput');
+    if (inp) {
+        inp.placeholder = isScheduleContextPage(pageId)
+            ? 'VD: Chặn tối T5 hoặc dời buổi học...'
+            : 'Hỏi bài hoặc nhờ chỉnh lịch...';
+    }
+    renderFloatingChatChips(pageId);
+    if (panel) panel.classList.toggle('open', floatingChatOpen && !shouldHide);
+}
+
+function renderFloatingChatChips(pageId = currentActivePage) {
+    const box = document.getElementById('floatingChatChips');
+    if (!box) return;
+    box.innerHTML = '';
+    const chips = isScheduleContextPage(pageId)
+        ? [
+            { label: 'Chặn tối T5', text: 'Tối thứ 5 tuần này mình bận từ 18:00 đến 22:30, hãy xếp lại lịch giúp mình.' },
+            { label: 'Ưu tiên buổi sáng', text: 'Đổi khung giờ ưu tiên sang buổi Sáng và sắp xếp lại lịch giúp mình.' },
+            { label: 'Giảm giờ bài đầu', text: 'Cập nhật lại số giờ học cho bài đầu tiên giúp mình nhé.' }
+        ]
+        : [
+            { label: 'Giải thích ý chính', text: 'Giải thích ngắn gọn giúp mình ý chính đang học nhé.' },
+            { label: 'Ví dụ minh họa', text: 'Cho mình một ví dụ dễ hiểu để áp dụng khái niệm này.' },
+            { label: 'Chỉnh lịch học', text: 'Tối mai mình bận, nhờ bạn chặn tối mai và xếp lại lịch tự học giúp mình.' }
+        ];
+    chips.forEach(ch => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'prompt-chip';
+        b.textContent = ch.label;
+        b.onclick = () => {
+            const inp = document.getElementById('floatingChatInput');
+            if (inp) {
+                inp.value = ch.text;
+                inp.focus();
+            }
+        };
+        box.appendChild(b);
+    });
+}
+
+function openFloatingChat() {
+    if (currentActivePage === 'socratic-ai' || focusOverlayOpen) return;
+    floatingChatOpen = true;
+    const panel = document.getElementById('floatingChatPanel');
+    const fab = document.getElementById('floatingChatFab');
+    if (panel) panel.classList.add('open');
+    if (fab) fab.setAttribute('aria-expanded', 'true');
+    scrollChatToBottom('floatingChatBox');
+    const inp = document.getElementById('floatingChatInput');
+    if (inp) setTimeout(() => inp.focus(), 40);
+}
+
+function closeFloatingChat() {
+    floatingChatOpen = false;
+    const panel = document.getElementById('floatingChatPanel');
+    const fab = document.getElementById('floatingChatFab');
+    if (panel) panel.classList.remove('open');
+    if (fab) fab.setAttribute('aria-expanded', 'false');
+}
+
+function toggleFloatingChat() {
+    if (floatingChatOpen) closeFloatingChat();
+    else openFloatingChat();
+}
+
+function openFullTutorPageFromFloating() {
+    closeFloatingChat();
+    navigateTo('socratic-ai');
+}
+
+async function sendFloatingChatMessage(e) {
+    e.preventDefault();
+    if (chatBusy) return;
+    const inp = document.getElementById('floatingChatInput');
+    const prompt = inp ? inp.value.trim() : '';
+    if (!prompt) return;
+    const sendBtn = e.target.querySelector('button[type="submit"]');
+    inp.value = '';
+    await submitChatPrompt(prompt, {
+        sendBtn,
+        preferTools: isScheduleContextPage(currentActivePage)
+    });
+}
+
+function buildChatScheduleContext(preferTools = false) {
+    const c = normalizeScheduleConstraints(state.scheduleConstraints);
+    const activeSlots = Array.isArray(schedulerPrefs.preferredSlots) && schedulerPrefs.preferredSlots.length
+        ? schedulerPrefs.preferredSlots.slice()
+        : ['Tối'];
+    return {
+        timetable: collectTable('ttBody'),
+        deadlines: collectTable('dlBody'),
+        hours_per_day: Number(schedulerPrefs.hoursPerDay) || 3.0,
+        break_minutes: Number(schedulerPrefs.breakMinutes) || 15,
+        preferred_slots: activeSlots,
+        subject_priority: Array.isArray(schedulerPrefs.subjectPriority) ? schedulerPrefs.subjectPriority.slice() : [],
+        locked_sessions: c.lockedSessions.slice(),
+        blocked_slots: c.blockedSlots.slice(),
+        completed_sessions: c.completedSessions.slice(),
+        current_schedule: Array.isArray(state.scheduleResult) ? state.scheduleResult.slice(0, 60) : [],
+        prefer_tools: Boolean(preferTools)
+    };
+}
+
+function findProposalMessage(proposalId) {
+    for (let i = state.messages.length - 1; i >= 0; i--) {
+        const m = state.messages[i];
+        if (m && m.proposal && m.proposal.proposal_id === proposalId) return m.proposal;
+    }
+    return null;
+}
+
+function buildScheduleDiffCardElement(proposal) {
+    const status = proposal.status || 'pending';
+    const card = document.createElement('div');
+    card.className = 'chat-diff-card';
+    card.setAttribute('data-proposal-id', proposal.proposal_id || '');
+
+    const title = document.createElement('div');
+    title.className = 'chat-diff-title';
+    title.textContent = proposal.can_apply ? 'Đề xuất điều chỉnh lịch học' : 'Không thể áp dụng trực tiếp';
+    card.appendChild(title);
+
+    const summary = Array.isArray(proposal.summary) ? proposal.summary : [];
+    if (summary.length) {
+        const ul = document.createElement('ul');
+        ul.className = 'chat-diff-summary';
+        summary.forEach(line => {
+            const li = document.createElement('li');
+            li.textContent = line;
+            ul.appendChild(li);
+        });
+        card.appendChild(ul);
+    }
+
+    const conflicts = Array.isArray(proposal.conflicts) ? proposal.conflicts.filter(Boolean) : [];
+    if (conflicts.length) {
+        const cBox = document.createElement('div');
+        cBox.className = 'chat-diff-conflicts';
+        cBox.textContent = '⚠️ Xung đột: ' + conflicts.join(' · ');
+        card.appendChild(cBox);
+    }
+
+    const warns = Array.isArray(proposal.warnings) ? proposal.warnings.filter(Boolean) : [];
+    if (warns.length) {
+        const wBox = document.createElement('div');
+        wBox.className = 'chat-diff-warnings';
+        wBox.textContent = warns[0];
+        card.appendChild(wBox);
+    }
+
+    const diff = proposal.diff || {};
+    const removed = Array.isArray(diff.removed) ? diff.removed : [];
+    const added = Array.isArray(diff.added) ? diff.added : [];
+    if (removed.length || added.length) {
+        const diffList = document.createElement('ul');
+        diffList.className = 'chat-diff-list';
+        removed.slice(0, 4).forEach(r => {
+            const li = document.createElement('li');
+            li.className = 'chat-diff-item is-removed';
+            li.textContent = `− Bỏ: ${r['Ngày'] || ''} ${r['Khung giờ'] || ''} · ${r['Nội dung'] || ''}`;
+            diffList.appendChild(li);
+        });
+        added.slice(0, 5).forEach(a => {
+            const li = document.createElement('li');
+            li.className = 'chat-diff-item is-added';
+            li.textContent = `+ Thêm: ${a['Ngày'] || ''} ${a['Khung giờ'] || ''} · ${a['Nội dung'] || ''}${a.locked ? ' 📌' : ''}`;
+            diffList.appendChild(li);
+        });
+        card.appendChild(diffList);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'chat-diff-actions';
+
+    if (status === 'pending') {
+        if (proposal.can_apply) {
+            const applyBtn = document.createElement('button');
+            applyBtn.type = 'button';
+            applyBtn.className = 'btn-white-pill btn-sm';
+            applyBtn.textContent = 'Xác nhận áp dụng';
+            applyBtn.onclick = () => applyScheduleProposal(proposal.proposal_id);
+            actions.appendChild(applyBtn);
+        }
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn-dark-pill btn-sm';
+        cancelBtn.textContent = proposal.can_apply ? 'Hủy' : 'Đóng';
+        cancelBtn.onclick = () => cancelScheduleProposal(proposal.proposal_id);
+        actions.appendChild(cancelBtn);
+    } else if (status === 'applied') {
+        const stEl = document.createElement('span');
+        stEl.className = 'chat-diff-status is-applied';
+        stEl.textContent = '✓ Đã áp dụng lên lịch';
+        const undoBtn = document.createElement('button');
+        undoBtn.type = 'button';
+        undoBtn.className = 'btn-dark-pill btn-sm chat-diff-undo-btn';
+        undoBtn.textContent = '↩ Hoàn tác';
+        undoBtn.onclick = () => undoLastScheduleProposal(proposal.proposal_id);
+        actions.append(stEl, undoBtn);
+    } else if (status === 'applied_locked') {
+        const stEl = document.createElement('span');
+        stEl.className = 'chat-diff-status is-applied';
+        stEl.textContent = '✓ Đã áp dụng (đã có thay đổi mới hơn)';
+        actions.appendChild(stEl);
+    } else if (status === 'undone') {
+        const stEl = document.createElement('span');
+        stEl.className = 'chat-diff-status';
+        stEl.textContent = '↩ Đã hoàn tác về lịch trước đó';
+        actions.appendChild(stEl);
+    } else {
+        const stEl = document.createElement('span');
+        stEl.className = 'chat-diff-status';
+        stEl.textContent = 'Đã hủy đề xuất này';
+        actions.appendChild(stEl);
+    }
+
+    card.appendChild(actions);
+    return card;
+}
+
+function renderScheduleProposalInBox(boxId, proposal) {
+    const box = document.getElementById(boxId);
+    if (!box || !proposal || !proposal.proposal_id) return;
+    const existing = box.querySelector(`.chat-diff-card[data-proposal-id="${proposal.proposal_id}"]`);
+    const card = buildScheduleDiffCardElement(proposal);
+    if (existing) existing.replaceWith(card);
+    else {
+        box.appendChild(card);
+        scrollChatToBottom(boxId);
+    }
+}
+
+function syncScheduleProposalCards(proposal) {
+    if (!proposal || !proposal.proposal_id) return;
+    ['chatBox', 'floatingChatBox'].forEach(boxId => renderScheduleProposalInBox(boxId, proposal));
+}
+
+function invalidateAllUndoButtons() {
+    state.lastScheduleSnapshot = null;
+    (state.messages || []).forEach(m => {
+        if (m && m.proposal && m.proposal.status === 'applied') {
+            m.proposal.status = 'applied_locked';
+            syncScheduleProposalCards(m.proposal);
+        }
+    });
+}
+
+function applyScheduleProposal(proposalId) {
+    const proposal = findProposalMessage(proposalId);
+    if (!proposal || proposal.status !== 'pending' || !proposal.can_apply) return;
+
+    invalidateAllUndoButtons();
+
+    state.lastScheduleSnapshot = {
+        proposalId,
+        takenAt: Date.now(),
+        scheduleResult: JSON.parse(JSON.stringify(state.scheduleResult || [])),
+        deadlines: JSON.parse(JSON.stringify(collectTable('dlBody'))),
+        schedulerPrefs: JSON.parse(JSON.stringify(schedulerPrefs)),
+        scheduleConstraints: JSON.parse(JSON.stringify(normalizeScheduleConstraints(state.scheduleConstraints))),
+        sessionLoggedMins: JSON.parse(JSON.stringify(state.sessionLoggedMins || {}))
+    };
+
+    if (Array.isArray(proposal.proposed_deadlines)) {
+        renderTable('dlBody', proposal.proposed_deadlines, 4);
+    }
+    if (Array.isArray(proposal.proposed_preferred_slots) && proposal.proposed_preferred_slots.length) {
+        schedulerPrefs.preferredSlots = proposal.proposed_preferred_slots.slice();
+        saveSchedulerPrefs();
+        renderSchedulerUI();
+    }
+    if (proposal.proposed_constraints && typeof proposal.proposed_constraints === 'object') {
+        state.scheduleConstraints = normalizeScheduleConstraints(proposal.proposed_constraints);
+        saveScheduleConstraints();
+    }
+    if (Array.isArray(proposal.proposed_schedule)) {
+        state.scheduleResult = proposal.proposed_schedule.map(r => ({ ...r }));
+        syncScheduleCompletionState();
+        saveScheduleResultLocal();
+    }
+
+    pendingManualEdits = 0;
+    renderWeekRescheduleBar();
+    proposal.status = 'applied';
+    syncScheduleProposalCards(proposal);
+    saveLocalNow();
+    emit('scheduleGenerated');
+    emit('scheduleUpdated');
+    refreshDashboardAndAnalytics();
+    if (typeof renderWeek === 'function') renderWeek();
+    showToast('✅ Đã áp dụng điều chỉnh lịch mới! Bạn có thể bấm Hoàn tác nếu muốn quay lại.', 'success');
+}
+
+function cancelScheduleProposal(proposalId) {
+    const proposal = findProposalMessage(proposalId);
+    if (!proposal || proposal.status !== 'pending') return;
+    proposal.status = 'cancelled';
+    syncScheduleProposalCards(proposal);
+    saveLocalSoon();
+}
+
+function undoLastScheduleProposal(proposalId) {
+    const snap = state.lastScheduleSnapshot;
+    const proposal = findProposalMessage(proposalId);
+    if (!snap || snap.proposalId !== proposalId) {
+        if (proposal && proposal.status === 'applied') {
+            proposal.status = 'applied_locked';
+            syncScheduleProposalCards(proposal);
+        }
+        showToast('Chỉ có thể hoàn tác thay đổi gần nhất.', 'info');
+        return;
+    }
+
+    renderTable('dlBody', Array.isArray(snap.deadlines) ? snap.deadlines : [], 4);
+    schedulerPrefs = normalizeSchedulerPrefs(snap.schedulerPrefs);
+    saveSchedulerPrefs();
+    renderSchedulerUI();
+
+    state.scheduleConstraints = normalizeScheduleConstraints(snap.scheduleConstraints);
+    saveScheduleConstraints();
+
+    state.sessionLoggedMins = normalizeSessionLoggedMins(snap.sessionLoggedMins);
+    saveSessionProgress();
+
+    state.scheduleResult = Array.isArray(snap.scheduleResult) ? snap.scheduleResult.map(r => ({ ...r })) : [];
+    syncScheduleCompletionState();
+    saveScheduleResultLocal();
+
+    state.lastScheduleSnapshot = null;
+    if (proposal) {
+        proposal.status = 'undone';
+        syncScheduleProposalCards(proposal);
+    }
+    pendingManualEdits = 0;
+    renderWeekRescheduleBar();
+    saveLocalNow();
+    emit('scheduleGenerated');
+    emit('scheduleUpdated');
+    refreshDashboardAndAnalytics();
+    if (typeof renderWeek === 'function') renderWeek();
+    showToast('↩ Đã hoàn tác lịch học về trạng thái trước đó.', 'success');
 }
 
 function fillChatPrompt(text, triggerBtn) {
@@ -1806,7 +2292,8 @@ async function streamChatReply(payload, onDelta) {
                 return {
                     reply: d.reply,
                     tutorState: (d.tutor_state && typeof d.tutor_state === 'object') ? normalizeTutorState(d.tutor_state) : null,
-                    suggestQuiz: (d.suggest_quiz && typeof d.suggest_quiz === 'object') ? d.suggest_quiz : null
+                    suggestQuiz: (d.suggest_quiz && typeof d.suggest_quiz === 'object') ? d.suggest_quiz : null,
+                    scheduleProposal: (d.schedule_proposal && typeof d.schedule_proposal === 'object') ? d.schedule_proposal : null
                 };
             }
         }
@@ -1824,6 +2311,7 @@ async function streamChatReply(payload, onDelta) {
     let streamError = '';
     let nextTutorState = null;
     let suggestQuiz = null;
+    let scheduleProposal = null;
 
     const processEventBlock = (block) => {
         const dataLines = [];
@@ -1847,6 +2335,9 @@ async function streamChatReply(payload, onDelta) {
         }
         if (evt.suggest_quiz && typeof evt.suggest_quiz === 'object') {
             suggestQuiz = evt.suggest_quiz;
+        }
+        if (evt.schedule_proposal && typeof evt.schedule_proposal === 'object') {
+            scheduleProposal = evt.schedule_proposal;
         }
         if (typeof evt.delta === 'string' && evt.delta) {
             fullText += evt.delta;
@@ -1887,7 +2378,7 @@ async function streamChatReply(payload, onDelta) {
     if (!fullText.trim()) {
         return { reply: '⚠️ AI không trả về nội dung. Hãy thử hỏi lại.', hasError: true };
     }
-    return { reply: fullText, tutorState: nextTutorState, suggestQuiz };
+    return { reply: fullText, tutorState: nextTutorState, suggestQuiz, scheduleProposal };
 }
 
 async function submitChatPrompt(promptText, opts = {}) {
@@ -1903,19 +2394,22 @@ async function submitChatPrompt(promptText, opts = {}) {
     state.messages.push({ role: 'user', content: prompt });
     updatePromptSuggestionsVisibility();
     appendBubble('chatBox', 'user', prompt);
+    appendBubble('floatingChatBox', 'user', prompt);
 
     const modeEl = document.querySelector('input[name="ai_mode"]:checked');
     const levelEl = document.getElementById('aiLevel');
     const mode = opts.modeOverride || (modeEl ? modeEl.value : 'Giải thích khái niệm');
     const level = levelEl ? levelEl.value : 'Vừa phải';
-    const loadingBubble = appendBubble('chatBox', 'assistant', '*Gia sư đang suy nghĩ...*');
+    const loadingMain = appendBubble('chatBox', 'assistant', '*Gia sư đang suy nghĩ...*');
+    const loadingFloat = appendBubble('floatingChatBox', 'assistant', '*Gia sư đang suy nghĩ...*');
 
     const payload = {
         mode: mode,
         level: level,
         context_text: state.contextText,
         messages: state.messages.slice(-60).map(m => ({ role: m.role, content: m.content })),
-        tutor_state: normalizeTutorState(state.tutorState)
+        tutor_state: normalizeTutorState(state.tutorState),
+        schedule_context: buildChatScheduleContext(Boolean(opts.preferTools))
     };
 
     let renderTimer = null;
@@ -1925,8 +2419,10 @@ async function submitChatPrompt(promptText, opts = {}) {
         clearTimeout(renderTimer);
         renderTimer = null;
         lastRenderAt = Date.now();
-        setAssistantContent(loadingBubble, latestText);
+        if (loadingMain) setAssistantContent(loadingMain, latestText);
+        if (loadingFloat) setAssistantContent(loadingFloat, latestText);
         scrollChatToBottom('chatBox');
+        scrollChatToBottom('floatingChatBox');
     };
     const scheduleStreamRender = (text) => {
         latestText = text;
@@ -1942,6 +2438,7 @@ async function submitChatPrompt(promptText, opts = {}) {
         let replyText = '';
         let nextTutorState = null;
         let suggestQuiz = null;
+        let scheduleProposal = null;
         const streamRes = await streamChatReply(payload, scheduleStreamRender);
         clearTimeout(renderTimer);
         renderTimer = null;
@@ -1955,25 +2452,37 @@ async function submitChatPrompt(promptText, opts = {}) {
             if (data.suggest_quiz && typeof data.suggest_quiz === 'object') {
                 suggestQuiz = data.suggest_quiz;
             }
+            if (data.schedule_proposal && typeof data.schedule_proposal === 'object') {
+                scheduleProposal = data.schedule_proposal;
+            }
         } else {
             replyText = streamRes.reply;
             nextTutorState = streamRes.tutorState || null;
             suggestQuiz = streamRes.suggestQuiz || null;
+            scheduleProposal = streamRes.scheduleProposal || null;
         }
 
-        setAssistantContent(loadingBubble, replyText);
+        if (loadingMain) setAssistantContent(loadingMain, replyText);
+        if (loadingFloat) setAssistantContent(loadingFloat, replyText);
         if (replyText.startsWith('⚠️') || (streamRes && (streamRes.rateLimited || streamRes.hasError))) {
             state.messages.pop();
         } else {
             if (nextTutorState) {
                 state.tutorState = normalizeTutorState(nextTutorState);
                 storageSet(localStorage, STORE.tutorState, state.tutorState);
+                notifyCloudStateChanged();
             }
             const assistantMsg = { role: 'assistant', content: replyText };
             if (suggestQuiz && suggestQuiz.show) {
                 assistantMsg.cta = suggestQuiz;
             }
+            if (scheduleProposal && scheduleProposal.proposal_id) {
+                assistantMsg.proposal = { ...scheduleProposal, status: 'pending' };
+            }
             state.messages.push(assistantMsg);
+            if (assistantMsg.proposal) {
+                syncScheduleProposalCards(assistantMsg.proposal);
+            }
             if (suggestQuiz && suggestQuiz.show) {
                 appendChatQuizCta(suggestQuiz);
             }
@@ -1982,12 +2491,15 @@ async function submitChatPrompt(promptText, opts = {}) {
         clearTimeout(renderTimer);
         state.messages.pop();
         const msg = String(err && err.message ? err.message : err);
-        loadingBubble.textContent = msg.startsWith('⚠️') ? msg : ('⚠️ Lỗi kết nối máy chủ: ' + msg);
+        const errText = msg.startsWith('⚠️') ? msg : ('⚠️ Lỗi kết nối máy chủ: ' + msg);
+        if (loadingMain) loadingMain.textContent = errText;
+        if (loadingFloat) loadingFloat.textContent = errText;
     } finally {
         chatBusy = false;
         if (sendBtn) sendBtn.disabled = false;
         updatePromptSuggestionsVisibility();
         scrollChatToBottom('chatBox');
+        scrollChatToBottom('floatingChatBox');
         saveLocalSoon();
     }
     return true;
@@ -2290,7 +2802,7 @@ function resetScheduleView() {
     if (typeof renderWeek === 'function') renderWeek();
 }
 
-async function runScheduleAlgorithm() {
+async function runScheduleAlgorithm(opts = {}) {
     const uiState = getSchedulerUiState();
     const { apiPayload } = buildSchedulePayload(uiState);
 
@@ -2319,8 +2831,12 @@ async function runScheduleAlgorithm() {
         }
     }
 
+    invalidateAllUndoButtons();
+    pendingManualEdits = 0;
+    renderWeekRescheduleBar();
     state.scheduleResult = data.schedule || [];
     syncScheduleCompletionState();
+    saveScheduleResultLocal();
     const activeIds = new Set(state.scheduleResult.map(r => r.session_id));
     Object.keys(state.sessionLoggedMins || {}).forEach(sid => {
         if (!activeIds.has(sid)) delete state.sessionLoggedMins[sid];
@@ -2335,7 +2851,7 @@ async function runScheduleAlgorithm() {
         if (warnings.length > 0) {
             showToast(warnings[0], 'warning');
         }
-        navigateTo('week');
+        if (!opts.stayOnWeek) navigateTo('week');
         if (typeof renderWeek === 'function') renderWeek();
     } else {
         refreshDashboardAndAnalytics();
@@ -2345,6 +2861,45 @@ async function runScheduleAlgorithm() {
             showToast('Chưa xếp được buổi tự học nào. Hãy kiểm tra lại hạn nộp và giờ trống.', 'warning');
         }
     }
+}
+
+function renderWeekRescheduleBar() {
+    const bar = document.getElementById('weekRescheduleBar');
+    if (!bar) return;
+    bar.innerHTML = '';
+    if (pendingManualEdits <= 0) {
+        bar.style.display = 'none';
+        return;
+    }
+    bar.style.display = 'flex';
+    const txt = document.createElement('span');
+    txt.innerHTML = `Đã chỉnh tay <strong>${pendingManualEdits}</strong> buổi tự học (giữ nguyên các buổi đã ghim).`;
+    const actions = document.createElement('div');
+    actions.className = 'week-reschedule-actions';
+
+    const btnRun = document.createElement('button');
+    btnRun.type = 'button';
+    btnRun.className = 'btn-white-pill btn-sm';
+    btnRun.textContent = 'Xếp lại phần còn lại';
+    btnRun.onclick = () => rescheduleRemainingSessions();
+
+    const btnDismiss = document.createElement('button');
+    btnDismiss.type = 'button';
+    btnDismiss.className = 'btn-dark-pill btn-sm';
+    btnDismiss.textContent = 'Để sau';
+    btnDismiss.onclick = () => dismissWeekRescheduleBar();
+
+    actions.append(btnRun, btnDismiss);
+    bar.append(txt, actions);
+}
+
+function dismissWeekRescheduleBar() {
+    pendingManualEdits = 0;
+    renderWeekRescheduleBar();
+}
+
+async function rescheduleRemainingSessions() {
+    await runScheduleAlgorithm({ stayOnWeek: true });
 }
 
 // ============================================================
@@ -2397,9 +2952,294 @@ function openSessionDetailModal(sessionId) {
             startBtn.textContent = `▶ Bắt đầu tập trung (${remMin}p)`;
         }
     }
+    renderSessionEditSlot(s);
 
     const modal = document.getElementById('sessionDetailModal');
     if (modal) modal.classList.add('open');
+}
+
+function renderSessionEditSlot(s) {
+    const slot = document.getElementById('sessionDetailEditSlot');
+    if (!slot) return;
+    if (!s || s.completed) {
+        slot.hidden = true;
+        slot.innerHTML = '';
+        return;
+    }
+
+    slot.hidden = false;
+    slot.innerHTML = '';
+
+    const todayStr = todayIsoLocal();
+    const curDate = s.date_iso || todayStr;
+    const curStart = Number.isFinite(s.start_min) ? s.start_min : 19 * 60;
+    const curDur = [30, 60, 90, 120].includes(Number(s.duration_min)) ? Number(s.duration_min) : 60;
+    let lockState = Boolean(s.locked);
+
+    const title = document.createElement('div');
+    title.style.cssText = 'font-family:var(--font-heading); font-size:0.84rem; font-weight:700; color:var(--text-primary); margin-bottom:10px;';
+    title.textContent = 'Chỉnh giờ & Ghim buổi học';
+    slot.appendChild(title);
+
+    const grid = document.createElement('div');
+    grid.className = 'session-edit-grid';
+
+    const fDate = document.createElement('div');
+    fDate.className = 'session-edit-field';
+    fDate.style.gridColumn = '1 / -1';
+    const lDate = document.createElement('label');
+    lDate.setAttribute('for', 'sessionEditDate');
+    lDate.textContent = 'Ngày học';
+    const iDate = document.createElement('input');
+    iDate.type = 'date';
+    iDate.id = 'sessionEditDate';
+    iDate.className = 'finto-input';
+    iDate.min = todayStr;
+    iDate.value = curDate;
+    fDate.append(lDate, iDate);
+
+    const fStart = document.createElement('div');
+    fStart.className = 'session-edit-field';
+    const lStart = document.createElement('label');
+    lStart.setAttribute('for', 'sessionEditStart');
+    lStart.textContent = 'Giờ bắt đầu';
+    const iStart = document.createElement('select');
+    iStart.id = 'sessionEditStart';
+    iStart.className = 'finto-select';
+    for (let m = 7 * 60; m <= 22 * 60; m += 30) {
+        const opt = document.createElement('option');
+        opt.value = String(m);
+        opt.textContent = fmtHMFromMin(m);
+        iStart.appendChild(opt);
+    }
+    iStart.value = String(curStart);
+    fStart.append(lStart, iStart);
+
+    const fDur = document.createElement('div');
+    fDur.className = 'session-edit-field';
+    const lDur = document.createElement('label');
+    lDur.setAttribute('for', 'sessionEditDuration');
+    lDur.textContent = 'Thời lượng';
+    const iDur = document.createElement('select');
+    iDur.id = 'sessionEditDuration';
+    iDur.className = 'finto-select';
+    [30, 60, 90, 120].forEach(dMin => {
+        const opt = document.createElement('option');
+        opt.value = String(dMin);
+        opt.textContent = `${dMin} phút`;
+        iDur.appendChild(opt);
+    });
+    iDur.value = String(curDur);
+    fDur.append(lDur, iDur);
+
+    grid.append(fDate, fStart, fDur);
+    slot.appendChild(grid);
+
+    const lockRow = document.createElement('div');
+    lockRow.className = 'session-edit-lock-row';
+    const lockTxt = document.createElement('div');
+    lockTxt.className = 'session-edit-lock-label';
+    lockTxt.innerHTML = '📌 Ghim buổi học này<span class="session-edit-lock-sub">Giữ nguyên khung giờ khi Xếp lại phần còn lại</span>';
+
+    const lockBtn = document.createElement('button');
+    lockBtn.type = 'button';
+    lockBtn.id = 'sessionEditLockToggle';
+    lockBtn.className = 'toggle-switch' + (lockState ? ' on' : '');
+    lockBtn.setAttribute('role', 'switch');
+    lockBtn.setAttribute('aria-checked', String(lockState));
+    lockBtn.setAttribute('aria-label', 'Ghim buổi học này');
+    const knob = document.createElement('span');
+    knob.className = 'toggle-switch-knob';
+    lockBtn.appendChild(knob);
+
+    const setLockVisual = (on) => {
+        lockState = Boolean(on);
+        lockBtn.classList.toggle('on', lockState);
+        lockBtn.setAttribute('aria-checked', String(lockState));
+    };
+    lockBtn.onclick = () => setLockVisual(!lockState);
+
+    [iDate, iStart, iDur].forEach(el => {
+        el.addEventListener('change', () => {
+            if (!lockState) setLockVisual(true);
+            const errEl = document.getElementById('sessionEditError');
+            if (errEl) errEl.style.display = 'none';
+        });
+    });
+
+    lockRow.append(lockTxt, lockBtn);
+    slot.appendChild(lockRow);
+
+    const errBox = document.createElement('div');
+    errBox.id = 'sessionEditError';
+    errBox.className = 'session-edit-error';
+    errBox.style.display = 'none';
+    slot.appendChild(errBox);
+
+    const saveBtn = document.createElement('button');
+    saveBtn.type = 'button';
+    saveBtn.className = 'btn-dark-pill session-edit-save-btn';
+    saveBtn.textContent = 'Lưu thay đổi buổi học';
+    saveBtn.onclick = () => saveSessionManualEdit();
+    slot.appendChild(saveBtn);
+}
+
+function weekdayFromIso(dateIso) {
+    const m = String(dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return null;
+    const d = new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10));
+    return (d.getDay() + 6) % 7; // 0=T2 .. 6=CN
+}
+
+function dayDisplayFromIso(dateIso) {
+    const names = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+    const m = String(dateIso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    const wd = weekdayFromIso(dateIso);
+    return `${names[wd]} ${m[3]}/${m[2]}`;
+}
+
+function validateManualSessionEdit(session, dateIso, startMin, durationMin) {
+    if (!dateIso || !/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+        return { ok: false, error: 'Ngày học không hợp lệ.' };
+    }
+    if (dateIso < todayIsoLocal()) {
+        return { ok: false, error: 'Không thể dời buổi học sang ngày đã qua.' };
+    }
+    if (durationMin < 30 || durationMin > 120 || durationMin % 30 !== 0) {
+        return { ok: false, error: 'Thời lượng phải là bội số 30 phút (30–120 phút).' };
+    }
+    const endMin = startMin + durationMin;
+    if (startMin < 7 * 60 || endMin > 22 * 60 + 30) {
+        return { ok: false, error: 'Khung giờ học phải nằm trong 07:00–22:30.' };
+    }
+
+    const wd = weekdayFromIso(dateIso);
+    const overlap = (a1, b1, a2, b2) => a1 < b2 && a2 < b1;
+
+    // 1. Trùng TKB trên trường (+/- 15p đệm)
+    const ttRows = collectTable('ttBody');
+    for (const r of ttRows) {
+        const rWd = typeof parseWeekdayIndex === 'function' ? parseWeekdayIndex(r[1]) : null;
+        const rS = parseTimeMinSafe(r[2]);
+        const rE = parseTimeMinSafe(r[3]);
+        if (rWd === wd && rS !== null && rE !== null && rS < rE) {
+            if (overlap(startMin, endMin, rS - 15, rE + 15)) {
+                return { ok: false, error: `Trùng lịch học cố định môn '${r[0] || 'trên lớp'}' (${r[2]}–${r[3]}).` };
+            }
+        }
+    }
+
+    // 2. Trùng buổi tự học đã ghim hoặc đã hoàn thành khác trong cùng ngày
+    const c = normalizeScheduleConstraints(state.scheduleConstraints);
+    for (const lk of c.lockedSessions) {
+        if (!lk || lk.session_id === session.session_id || lk.date_iso !== dateIso) continue;
+        const ls = Number(lk.start_min);
+        const le = Number(lk.end_min);
+        if (Number.isFinite(ls) && Number.isFinite(le) && overlap(startMin, endMin, ls, le)) {
+            return { ok: false, error: `Trùng với buổi đã ghim '${lk.task_title || 'tự học'}' (${fmtHMFromMin(ls)}–${fmtHMFromMin(le)}).` };
+        }
+    }
+    for (const comp of c.completedSessions) {
+        if (!comp || comp.session_id === session.session_id || comp.date_iso !== dateIso) continue;
+        const cs = Number(comp.start_min);
+        const ce = Number(comp.end_min);
+        if (Number.isFinite(cs) && Number.isFinite(ce) && overlap(startMin, endMin, cs, ce)) {
+            return { ok: false, error: `Trùng với buổi đã hoàn thành (${fmtHMFromMin(cs)}–${fmtHMFromMin(ce)}).` };
+        }
+    }
+
+    // 3. Cảnh báo nhẹ nếu đè blocked_slots (vẫn cho phép theo precedence locked > blocked)
+    let warning = '';
+    for (const b of c.blockedSlots) {
+        if (!b) continue;
+        const matchDay = b.date_iso ? (b.date_iso === dateIso) : (Number(b.weekday) === wd);
+        const bs = Number(b.start_min);
+        const be = Number(b.end_min);
+        if (matchDay && Number.isFinite(bs) && Number.isFinite(be) && overlap(startMin, endMin, bs, be)) {
+            warning = 'Buổi ghim nằm trong khung giờ bận đã chặn; hệ thống vẫn ưu tiên giữ buổi đã ghim.';
+            break;
+        }
+    }
+    return { ok: true, error: '', warning };
+}
+
+function saveSessionManualEdit() {
+    const sid = activeModalSessionId;
+    if (!sid) return;
+    const s = findScheduleSessionById(sid);
+    if (!s || s.completed) return;
+
+    const dateIso = document.getElementById('sessionEditDate')?.value || '';
+    const startMin = parseInt(document.getElementById('sessionEditStart')?.value || '0', 10);
+    const durationMin = parseInt(document.getElementById('sessionEditDuration')?.value || '60', 10);
+    const lockBtn = document.getElementById('sessionEditLockToggle');
+    const isLocked = Boolean(lockBtn && lockBtn.classList.contains('on'));
+    const errBox = document.getElementById('sessionEditError');
+
+    const check = validateManualSessionEdit(s, dateIso, startMin, durationMin);
+    if (!check.ok) {
+        if (errBox) {
+            errBox.textContent = check.error;
+            errBox.style.display = 'block';
+        }
+        return;
+    }
+
+    invalidateAllUndoButtons();
+
+    const endMin = startMin + durationMin;
+    const dayLabel = dayDisplayFromIso(dateIso);
+    const slotLabel = `${fmtHMFromMin(startMin)}–${fmtHMFromMin(endMin)}`;
+
+    for (let i = 0; i < state.scheduleResult.length; i++) {
+        const norm = normalizeScheduleSession(state.scheduleResult[i], i);
+        if (norm && norm.session_id === sid) {
+            state.scheduleResult[i] = {
+                ...norm,
+                'Ngày': dayLabel,
+                'Khung giờ': slotLabel,
+                date_iso: dateIso,
+                start_min: startMin,
+                end_min: endMin,
+                duration_min: durationMin,
+                locked: isLocked
+            };
+            break;
+        }
+    }
+
+    const c = normalizeScheduleConstraints(state.scheduleConstraints);
+    const filteredLocked = c.lockedSessions.filter(lk => lk && lk.session_id !== sid);
+    if (isLocked) {
+        filteredLocked.push({
+            session_id: sid,
+            task_index: s.task_index,
+            task_title: s.task_title || s['Nội dung'] || '',
+            subject: s.subject || '',
+            date_iso: dateIso,
+            start_min: startMin,
+            end_min: endMin,
+            duration_min: durationMin,
+            locked: true
+        });
+    }
+    state.scheduleConstraints = {
+        lockedSessions: filteredLocked,
+        blockedSlots: c.blockedSlots,
+        completedSessions: c.completedSessions
+    };
+
+    saveScheduleConstraints();
+    saveScheduleResultLocal();
+    pendingManualEdits += 1;
+    renderWeekRescheduleBar();
+    closeSessionDetailModal();
+    refreshDashboardAndAnalytics();
+    emit('scheduleUpdated');
+    if (typeof renderWeek === 'function') renderWeek();
+    showToast(isLocked ? '📌 Đã cập nhật & ghim buổi tự học!' : '✅ Đã cập nhật buổi tự học!', 'success');
+    if (check.warning) showToast('⚠️ ' + check.warning, 'warning');
 }
 
 function closeSessionDetailModal() {
@@ -2990,8 +3830,10 @@ function openFocusOverlay() {
     const overlay = document.getElementById('focusOverlay');
     if (!overlay) return;
     focusOverlayOpen = true;
+    closeFloatingChat();
     overlay.classList.add('open');
     document.body.classList.add('focus-overlay-open');
+    syncFloatingChatVisibility(currentActivePage);
     updatePomoUI();
     renderFocusTasks();
     updateFocusMusicUI();
@@ -3010,6 +3852,7 @@ function exitFocusOverlay() {
     const overlay = document.getElementById('focusOverlay');
     if (overlay) overlay.classList.remove('open');
     document.body.classList.remove('focus-overlay-open');
+    syncFloatingChatVisibility(currentActivePage);
     updatePomoUI();
 }
 
@@ -3521,6 +4364,7 @@ function switchPomodoroPhase() {
 
 function saveFocusTasks() {
     storageSet(localStorage, STORE.focusTasks, focusTasksState);
+    notifyCloudStateChanged();
 }
 
 function handleAddFocusTask(e) {
@@ -4192,6 +5036,9 @@ function resetWorkspaceForAccountSwitch() {
     state.scheduleConstraints = { lockedSessions: [], blockedSlots: [], completedSessions: [] };
     state.sessionLoggedMins = {};
     state.freeFocusTarget = '';
+    state.lastScheduleSnapshot = null;
+    pendingManualEdits = 0;
+    renderWeekRescheduleBar();
     clearInterval(pomo.timerId);
     pomo.running = false;
     pomo.activeSessionId = null;
@@ -4392,6 +5239,9 @@ function clearPersonalData(message, wipeAll = false) {
     state.scheduleConstraints = { lockedSessions: [], blockedSlots: [], completedSessions: [] };
     state.sessionLoggedMins = {};
     state.freeFocusTarget = '';
+    state.lastScheduleSnapshot = null;
+    pendingManualEdits = 0;
+    renderWeekRescheduleBar();
     clearInterval(pomo.timerId);
     pomo.running = false;
     pomo.activeSessionId = null;

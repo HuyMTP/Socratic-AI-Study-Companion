@@ -385,7 +385,7 @@ function updateWeakPointsNotice(key, docChoice, topic = '') {
     const weak = getWeakPointsForQuiz(key, docChoice, topic);
     if (weak.length > 0) {
         wrap.style.display = 'flex';
-        summary.textContent = `Ưu tiên khắc phục ${weak.length} điểm hay sai gần đây (sinh câu hỏi mới nhắm đúng lỗ hổng)`;
+        summary.textContent = `Ưu tiên khắc phục ${weak.length} điểm hay sai gần đây`;
     } else {
         wrap.style.display = 'none';
         summary.textContent = '';

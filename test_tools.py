@@ -1,0 +1,306 @@
+import copy
+import json
+from datetime import datetime
+
+import app as backend
+from app import (
+    LEVELS,
+    MODES,
+    SCHEDULE_TOOL_DECLARATIONS,
+    TZ,
+    ChatPayload,
+    api_chat,
+    api_chat_stream,
+    apply_schedule_tool_calls,
+    sanitize_progress,
+)
+
+
+def _sample_schedule_ctx():
+    # Thứ 2 07/12/2026 -> hạn 11/12/2026
+    return {
+        "timetable": [["Giải tích 1", "2", "07:00", "11:00", "A101"]],
+        "deadlines": [
+            ["Bài tập lớn Giải tích", "Giải tích 1", "11/12", "3"],
+            ["Ôn tập Cấu trúc dữ liệu", "CTDL", "12/12", "2"],
+        ],
+        "hours_per_day": 4.0,
+        "break_minutes": 15,
+        "preferred_slots": ["Tối"],
+        "subject_priority": ["Giải tích 1", "CTDL"],
+        "locked_sessions": [],
+        "blocked_slots": [],
+        "completed_sessions": [],
+        "current_schedule": [
+            {
+                "Ngày": "T3 08/12",
+                "Khung giờ": "19:00–20:30",
+                "Nội dung": "Bài tập lớn Giải tích (Giải tích 1)",
+                "session_id": "s_2026-12-08_1140_1230_t0",
+                "task_index": 0,
+                "date_iso": "2026-12-08",
+                "start_min": 1140,
+                "end_min": 1230,
+                "duration_min": 90,
+                "locked": False,
+            }
+        ],
+    }
+
+
+def test_schedule_tool_declarations_gemini_openapi_schema():
+    expected_names = {
+        "update_task_hours",
+        "add_blocked_slot",
+        "remove_blocked_slot",
+        "update_preferred_slots",
+        "pin_session",
+    }
+    names = {t["name"] for t in SCHEDULE_TOOL_DECLARATIONS}
+    assert names == expected_names
+
+    allowed_schema_keys = {"type", "properties", "required", "items", "enum"}
+
+    def _walk(node):
+        assert isinstance(node, dict)
+        assert set(node.keys()).issubset(allowed_schema_keys)
+        assert "additionalProperties" not in node
+        assert "$schema" not in node
+        for prop in (node.get("properties") or {}).values():
+            _walk(prop)
+        if isinstance(node.get("items"), dict):
+            _walk(node["items"])
+
+    for decl in SCHEDULE_TOOL_DECLARATIONS:
+        assert set(decl.keys()) == {"name", "description", "parameters"}
+        _walk(decl["parameters"])
+
+
+def test_apply_multi_tool_calls_dry_run_and_diff_preview():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+    orig_snapshot = copy.deepcopy(ctx)
+
+    calls = [
+        {"name": "update_task_hours", "args": {"task_index": 0, "hours": 2.0}},
+        {
+            "name": "add_blocked_slot",
+            "args": {"date_iso": "2026-12-08", "start_min": 18 * 60, "end_min": 22 * 60 + 30, "reason": "Họp nhóm"},
+        },
+        {"name": "update_preferred_slots", "args": {"preferred_slots": ["Chiều", "Tối"]}},
+    ]
+    proposal = apply_schedule_tool_calls(calls, ctx, now=now)
+
+    # Dữ liệu đầu vào gốc không bị mutate (Dry-run)
+    assert ctx == orig_snapshot
+    assert proposal["can_apply"] is True
+    assert proposal["conflicts"] == []
+    assert len(proposal["summary"]) == 3
+    assert proposal["proposed_deadlines"][0][3] == "2"
+    assert proposal["proposed_preferred_slots"] == ["Chiều", "Tối"]
+    assert len(proposal["proposed_constraints"]["blockedSlots"]) == 1
+
+    # Không có buổi nào được xếp vào buổi tối T3 2026-12-08 (đã bị chặn)
+    for r in proposal["proposed_schedule"]:
+        if r["date_iso"] == "2026-12-08":
+            assert r["end_min"] <= 18 * 60
+
+    assert isinstance(proposal["diff"]["removed"], list)
+    assert len(proposal["diff"]["removed"]) >= 1
+    assert len(proposal["diff"]["added"]) >= 1
+
+
+def test_pin_session_validation_rules_and_conflicts():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+
+    # 1) Ghim hợp lệ 60p vào tối T3 2026-12-08 19:00
+    ok_prop = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-08", "start_min": 19 * 60, "duration_min": 60}}],
+        ctx,
+        now=now,
+    )
+    assert ok_prop["can_apply"] is True
+    assert ok_prop["conflicts"] == []
+    locked_rows = [r for r in ok_prop["proposed_schedule"] if r["locked"]]
+    assert len(locked_rows) == 1
+    assert locked_rows[0]["start_min"] == 19 * 60
+    assert locked_rows[0]["end_min"] == 20 * 60
+
+    # 2) Từ chối thời lượng không phải bội số 30p (45p)
+    bad_dur = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-08", "start_min": 19 * 60, "duration_min": 45}}],
+        ctx,
+        now=now,
+    )
+    assert bad_dur["can_apply"] is False
+    assert any("bội số" in c.lower() for c in bad_dur["conflicts"])
+
+    # 3) Từ chối trùng TKB trên trường (T2 2026-12-07 có tiết 07:00-11:00 + 15p đệm -> 09:00 bị chặn)
+    bad_tt = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-07", "start_min": 9 * 60, "duration_min": 60}}],
+        ctx,
+        now=now,
+    )
+    assert bad_tt["can_apply"] is False
+    assert any("cố định" in c.lower() for c in bad_tt["conflicts"])
+
+    # 4) Từ chối trùng với buổi đã ghim khác và vượt quá giờ còn lại
+    ctx_locked = copy.deepcopy(ctx)
+    existing_sid = locked_rows[0]["session_id"]
+    ctx_locked["locked_sessions"] = [dict(ok_prop["proposed_constraints"]["lockedSessions"][0])]
+    bad_overlap = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 1, "date_iso": "2026-12-08", "start_min": 19 * 60, "duration_min": 60}}],
+        ctx_locked,
+        now=now,
+    )
+    assert bad_overlap["can_apply"] is False
+    assert any("đã ghim" in c.lower() for c in bad_overlap["conflicts"])
+
+    # Task 0 có 3h = 180p, đã ghim 60p -> còn 120p; đòi ghim thêm 120p là tối đa, nhưng thêm nữa phải báo vượt giờ
+    ctx_locked_full = copy.deepcopy(ctx)
+    ctx_locked_full["locked_sessions"] = [
+        {"session_id": existing_sid, "task_index": 0, "date_iso": "2026-12-08", "start_min": 19 * 60, "end_min": 21 * 60, "duration_min": 120}
+    ]
+    bad_over_hours = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-09", "start_min": 19 * 60, "duration_min": 90}}],
+        ctx_locked_full,
+        now=now,
+    )
+    assert bad_over_hours["can_apply"] is False
+    assert any("vượt quá" in c.lower() for c in bad_over_hours["conflicts"])
+
+    # 5) Dời buổi ghim hiện có bằng source_session_id thành công ngay cả khi phần giờ cũ chiếm chỗ
+    moved = apply_schedule_tool_calls(
+        [{
+            "name": "pin_session",
+            "args": {
+                "task_index": 0,
+                "date_iso": "2026-12-09",
+                "start_min": 20 * 60,
+                "duration_min": 120,
+                "source_session_id": existing_sid,
+            },
+        }],
+        ctx_locked_full,
+        now=now,
+    )
+    assert moved["can_apply"] is True
+    assert moved["conflicts"] == []
+    assert len(moved["proposed_constraints"]["lockedSessions"]) == 1
+    assert moved["proposed_constraints"]["lockedSessions"][0]["date_iso"] == "2026-12-09"
+
+
+def test_remove_blocked_slot_restores_availability():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+    ctx["blocked_slots"] = [
+        {"date_iso": "2026-12-07", "start_min": 18 * 60, "end_min": 22 * 60 + 30},
+        {"date_iso": "2026-12-08", "start_min": 18 * 60, "end_min": 22 * 60 + 30},
+    ]
+    res = apply_schedule_tool_calls(
+        [{"name": "remove_blocked_slot", "args": {"date_iso": "2026-12-08"}}],
+        ctx,
+        now=now,
+    )
+    assert res["can_apply"] is True
+    assert len(res["proposed_constraints"]["blockedSlots"]) == 1
+    assert res["proposed_constraints"]["blockedSlots"][0]["date_iso"] == "2026-12-07"
+
+
+def test_api_chat_stream_emits_schedule_proposal_on_function_call(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    class _ToolOnlyStreamResp:
+        def __init__(self):
+            self.status_code = 200
+            self.encoding = None
+
+        def iter_lines(self, decode_unicode=True):
+            yield 'data: {"candidates": [{"content": {"parts": [{"functionCall": {"name": "update_task_hours", "args": {"task_index": 0, "hours": 4}}}]}}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    class _FakeSession:
+        def post(self, url, headers=None, json=None, timeout=None, stream=False):
+            # Bảo đảm đã gửi declaration 5 tools lên Gemini
+            assert json["tools"][0]["functionDeclarations"] == SCHEDULE_TOOL_DECLARATIONS
+            return _ToolOnlyStreamResp()
+
+    monkeypatch.setattr(backend, "_get_http_session", lambda: _FakeSession())
+    ctx = _sample_schedule_ctx()
+    req = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": "Chỉnh giúp mình bài Giải tích lên 4 giờ và xếp lại lịch"}],
+        tutor_state={"hint_level": 0, "beg_streak": 0, "topic_key": "", "academic_turns": 0, "quiz_suggested_at": 0},
+        schedule_context=ctx,
+    )
+    resp = api_chat_stream(req)
+    events = [json.loads(c.removeprefix("data:").strip()) for c in resp.content]
+
+    # Khi Gemini chỉ trả functionCall (không trả text), phải tự phát fallback delta lời dẫn
+    assert "delta" in events[0]
+    assert "điều chỉnh lịch" in events[0]["delta"]
+    assert "schedule_proposal" in events[1]
+    assert events[1]["schedule_proposal"]["can_apply"] is True
+    assert events[1]["schedule_proposal"]["proposed_deadlines"][0][3] == "4"
+    assert events[2] == {"done": True}
+
+    # Kiểm tra cả đường fallback không stream (/api/chat)
+    class _SyncResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "candidates": [
+                    {"content": {"parts": [{"functionCall": {"name": "update_preferred_slots", "args": {"preferred_slots": ["Sáng"]}}}]}}
+                ]
+            }
+
+    monkeypatch.setattr(backend, "_get_http_session", lambda: type("_S", (), {"post": lambda *a, **kw: _SyncResp()})())
+    sync_out = api_chat(req)
+    assert "điều chỉnh lịch" in sync_out["reply"]
+    assert sync_out["schedule_proposal"]["proposed_preferred_slots"] == ["Sáng"]
+
+
+def test_sanitize_progress_preserves_and_clamps_cloud_sync_fields():
+    raw = {
+        "v": 1,
+        "updatedAt": 1733760000000,
+        "xp": 120,
+        "levels": {"Đệ quy": 9},
+        "scheduleConstraints": {
+            "lockedSessions": [{"session_id": "s1", "task_index": 0, "date_iso": "2026-12-10", "start_min": 1140, "end_min": 1200, "duration_min": 60, "locked": True}],
+            "blockedSlots": [
+                {"date_iso": "2026-12-11", "start_min": 1080, "end_min": 1350, "weekday": 9},
+                {"date_iso": "2026-12-11", "start_min": 1000, "end_min": 900},  # không hợp lệ -> loại
+            ],
+            "completedSessions": [{"session_id": "c1", "task_index": 0, "duration_min": 60, "source": "manual"}],
+        },
+        "tutorState": {"hint_level": 9, "beg_streak": -2, "topic_key": "  Đệ quy  ", "academic_turns": 100, "quiz_suggested_at": 2},
+        "schedulerPrefs": {"studyPace": "invalid_pace", "hoursPerDay": 25, "breakMinutes": 99, "preferredSlots": ["Sáng", "Đêm"], "subjectPriority": ["Toán"]},
+        "userSettings": {"pomoPreset": "45-10", "pomoStrictMode": True, "weekRange": "extended", "deadlineAlertHours": 999},
+        "focusTasks": {"items": [{"id": "f1", "text": "  Làm bài  ", "done": False}, {"id": "f2", "text": "   "}], "pinnedId": "f1"},
+        "recentChat": [{"role": "user", "content": "Hỏi 1"}, {"role": "assistant", "content": "Đáp 1"}],
+    }
+    clean = sanitize_progress(raw)
+    assert clean["levels"]["Đệ quy"] == 5
+    assert len(clean["scheduleConstraints"]["lockedSessions"]) == 1
+    assert len(clean["scheduleConstraints"]["blockedSlots"]) == 1
+    assert clean["scheduleConstraints"]["blockedSlots"][0]["weekday"] == 6
+    assert clean["tutorState"] == {"hint_level": 4, "beg_streak": 0, "topic_key": "Đệ quy", "academic_turns": 50, "quiz_suggested_at": 2}
+    assert clean["schedulerPrefs"]["studyPace"] == "balanced"
+    assert clean["schedulerPrefs"]["hoursPerDay"] == 8.0
+    assert clean["schedulerPrefs"]["breakMinutes"] == 15
+    assert clean["schedulerPrefs"]["preferredSlots"] == ["Sáng"]
+    assert clean["userSettings"]["pomoPreset"] == "45-10"
+    assert clean["userSettings"]["pomoStrictMode"] is True
+    assert clean["userSettings"]["deadlineAlertHours"] == 48
+    assert clean["focusTasks"]["items"] == [{"id": "f1", "text": "Làm bài", "done": False}]
+    assert len(clean["recentChat"]) == 2

@@ -23,7 +23,7 @@ function emptyProgress() {
 function normalizeProgress(p) {
     const base = emptyProgress();
     if (!p || typeof p !== 'object') return base;
-    return {
+    const out = {
         v: 1,
         owner: typeof p.owner === 'string' ? p.owner : null,
         updatedAt: Number(p.updatedAt) || 0,
@@ -34,6 +34,14 @@ function normalizeProgress(p) {
         review: Array.isArray(p.review) ? p.review : base.review,
         mastered: Number(p.mastered) || 0
     };
+    if (p.scheduleConstraints && typeof p.scheduleConstraints === 'object') out.scheduleConstraints = p.scheduleConstraints;
+    if (p.tutorState && typeof p.tutorState === 'object') out.tutorState = p.tutorState;
+    if (Array.isArray(p.scheduleResult)) out.scheduleResult = p.scheduleResult;
+    if (p.schedulerPrefs && typeof p.schedulerPrefs === 'object') out.schedulerPrefs = p.schedulerPrefs;
+    if (p.userSettings && typeof p.userSettings === 'object') out.userSettings = p.userSettings;
+    if (p.focusTasks && typeof p.focusTasks === 'object') out.focusTasks = p.focusTasks;
+    if (Array.isArray(p.recentChat)) out.recentChat = p.recentChat;
+    return out;
 }
 
 let progress = normalizeProgress(storageGet(localStorage, PROGRESS_KEY));
@@ -156,7 +164,18 @@ function currentStreak(today = ymd()) {
 let syncTimer = null, syncWarned = false;
 
 function cloudReady() { return !!(state.session && state.session.access_token && state.session.user_id); }
-function hasProgressContent(p) { return !!(p.history.length || p.review.length || p.xp); }
+function hasProgressContent(p) {
+    if (!p || typeof p !== 'object') return false;
+    if ((Array.isArray(p.history) && p.history.length) || (Array.isArray(p.review) && p.review.length) || p.xp) return true;
+    if (Array.isArray(p.scheduleResult) && p.scheduleResult.length) return true;
+    if (p.scheduleConstraints && (
+        (p.scheduleConstraints.lockedSessions && p.scheduleConstraints.lockedSessions.length) ||
+        (p.scheduleConstraints.blockedSlots && p.scheduleConstraints.blockedSlots.length) ||
+        (p.scheduleConstraints.completedSessions && p.scheduleConstraints.completedSessions.length)
+    )) return true;
+    if (p.tutorState && (p.tutorState.hint_level > 0 || p.tutorState.beg_streak > 0 || p.tutorState.topic_key)) return true;
+    return false;
+}
 
 function cancelSyncTimer() {
     clearTimeout(syncTimer);
@@ -179,7 +198,9 @@ async function syncUp() {
     if (!cloudReady()) return;
     if (progress.owner !== state.session.user_id) return;
     try {
-        const data = await postJSON('/api/progress/save', { session: state.session, progress: progress });
+        const extra = typeof collectCloudExtraState === 'function' ? collectCloudExtraState() : {};
+        const payloadProgress = { ...progress, ...extra };
+        const data = await postJSON('/api/progress/save', { session: state.session, progress: payloadProgress });
         if (handleSessionReply(data)) return;
         if (!data.ok) warnSync(data.error);
     } catch (err) {
@@ -204,9 +225,10 @@ async function syncDown() {
             progress = cloud;
             progress.owner = uid;
             storageSet(localStorage, PROGRESS_KEY, progress);
+            if (typeof applyCloudExtraState === 'function') applyCloudExtraState(progress);
         } else {
             progress.owner = uid;
-            if (sameOwnerLocal && hasProgressContent(progress)) {
+            if (sameOwnerLocal && (hasProgressContent(progress) || (typeof collectCloudExtraState === 'function' && hasProgressContent(collectCloudExtraState())))) {
                 await syncUp();
             } else {
                 storageSet(localStorage, PROGRESS_KEY, progress);
