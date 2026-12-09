@@ -54,6 +54,7 @@ let state = {
     uploadedDocs: [],
     messages: [],
     scheduleResult: [],
+    scheduleConstraints: { lockedSessions: [], blockedSlots: [], completedSessions: [] },
     timetable: DEFAULT_TIMETABLE.map(r => r.slice()),
     deadlines: DEFAULT_DEADLINES.map(r => r.slice())
 };
@@ -121,6 +122,7 @@ const STORE = {
     docs: 'aistudy.docs',
     session: 'aistudy.session',
     schedulerPrefs: 'aistudy.schedulerPrefs',
+    scheduleConstraints: 'aistudy.scheduleConstraints',
     theme: 'aistudy.theme',
     fontSize: 'aistudy.fontSize',
     focusTasks: 'aistudy.focusTasks',
@@ -256,6 +258,19 @@ function restoreLocalState() {
         focusMusicState.prevVolume = clamped > 0 ? clamped : 50;
         focusMusicState.muted = clamped === 0;
     }
+
+    state.scheduleConstraints = normalizeScheduleConstraints(storageGet(localStorage, STORE.scheduleConstraints));
+}
+
+function normalizeScheduleConstraints(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return { lockedSessions: [], blockedSlots: [], completedSessions: [] };
+    }
+    return {
+        lockedSessions: Array.isArray(raw.lockedSessions) ? raw.lockedSessions : [],
+        blockedSlots: Array.isArray(raw.blockedSlots) ? raw.blockedSlots : [],
+        completedSessions: Array.isArray(raw.completedSessions) ? raw.completedSessions : []
+    };
 }
 
 // ============================================================
@@ -1697,6 +1712,7 @@ function renderSchedulerUI() {
 }
 
 function getSchedulerUiState() {
+    const c = normalizeScheduleConstraints(state.scheduleConstraints);
     return {
         timetable: collectTable('ttBody'),
         deadlines: collectTable('dlBody'),
@@ -1704,7 +1720,10 @@ function getSchedulerUiState() {
         breakMinutes: schedulerPrefs.breakMinutes,
         preferredSlots: schedulerPrefs.preferredSlots.slice(),
         studyPace: schedulerPrefs.studyPace,
-        subjectPriority: schedulerPrefs.subjectPriority.slice()
+        subjectPriority: schedulerPrefs.subjectPriority.slice(),
+        lockedSessions: c.lockedSessions.slice(),
+        blockedSlots: c.blockedSlots.slice(),
+        completedSessions: c.completedSessions.slice()
     };
 }
 
@@ -1733,30 +1752,39 @@ function reorderRowsBySubjectPriority(rows, subjectPriority, subjectColIndex) {
 }
 
 /**
- * Hàm cầu nối tạm thời giữa UI mới và API /api/schedule hiện tại.
- * - apiPayload: Khớp 100% schema SchedulePayload của backend cũ.
- * - futureMeta: Gom sẵn các tùy chọn mới (nghỉ giải lao, đa khung giờ, nhịp độ, thứ tự môn)
- *               để sau này nâng cấp backend chỉ cần sửa tại đúng hàm này.
+ * Chuẩn bị payload gửi lên /api/schedule:
+ * - Giữ nguyên thứ tự bảng deadlines để task_index khớp 1-1 với bảng Bài tập & Hạn nộp.
+ * - Nối thẳng break_minutes, preferred_slots, subject_priority và tập ràng buộc thống nhất.
  */
 function buildSchedulePayload(uiState) {
     const priorityList = Array.isArray(uiState.subjectPriority) ? uiState.subjectPriority : [];
     const selectedSlots = Array.isArray(uiState.preferredSlots) && uiState.preferredSlots.length > 0
         ? uiState.preferredSlots
         : ['Tối'];
-
-    const orderedTimetable = reorderRowsBySubjectPriority(uiState.timetable || [], priorityList, 0);
-    const orderedDeadlines = reorderRowsBySubjectPriority(uiState.deadlines || [], priorityList, 1);
+    const brk = Number(uiState.breakMinutes);
+    const breakMinutes = Number.isFinite(brk) && brk >= 0 ? brk : 15;
+    const rawTimetable = Array.isArray(uiState.timetable) ? uiState.timetable.map(r => r.slice()) : [];
+    const rawDeadlines = Array.isArray(uiState.deadlines) ? uiState.deadlines.map(r => r.slice()) : [];
+    const lockedSessions = Array.isArray(uiState.lockedSessions) ? uiState.lockedSessions.slice() : [];
+    const blockedSlots = Array.isArray(uiState.blockedSlots) ? uiState.blockedSlots.slice() : [];
+    const completedSessions = Array.isArray(uiState.completedSessions) ? uiState.completedSessions.slice() : [];
 
     const apiPayload = {
-        timetable: orderedTimetable,
-        deadlines: orderedDeadlines,
+        timetable: rawTimetable,
+        deadlines: rawDeadlines,
         hours_per_day: Number(uiState.hoursPerDay) || 3.0,
-        preferred: selectedSlots[0]
+        preferred: selectedSlots[0],
+        preferred_slots: selectedSlots,
+        break_minutes: breakMinutes,
+        subject_priority: priorityList,
+        locked_sessions: lockedSessions,
+        blocked_slots: blockedSlots,
+        completed_sessions: completedSessions
     };
 
     const futureMeta = {
         subject_priority: priorityList,
-        break_minutes: Number(uiState.breakMinutes) || 15,
+        break_minutes: breakMinutes,
         preferred_slots: selectedSlots,
         study_pace: uiState.studyPace || 'balanced'
     };
@@ -3112,6 +3140,7 @@ function resetWorkspaceForAccountSwitch() {
     state.uploadedDocs = [];
     selectedDocIndex = -1;
     state.scheduleResult = [];
+    state.scheduleConstraints = { lockedSessions: [], blockedSlots: [], completedSessions: [] };
     focusTasksState = { items: [], pinnedId: null };
     storageRemove(localStorage, STORE.tables);
     storageRemove(localStorage, STORE.chat);
@@ -3119,6 +3148,7 @@ function resetWorkspaceForAccountSwitch() {
     storageRemove(localStorage, STORE.focusTasks);
     storageRemove(localStorage, STORE.avatars);
     storageRemove(localStorage, STORE.localOwner);
+    storageRemove(localStorage, STORE.scheduleConstraints);
     storageRemove(localStorage, 'aistudy.schedule');
     storageRemove(localStorage, 'aistudy.progress');
     renderTable('ttBody', [], 5);
@@ -3299,6 +3329,7 @@ function clearPersonalData(message, wipeAll = false) {
     state.uploadedDocs = [];
     selectedDocIndex = -1;
     state.scheduleResult = [];
+    state.scheduleConstraints = { lockedSessions: [], blockedSlots: [], completedSessions: [] };
     focusTasksState = { items: [], pinnedId: null };
     storageRemove(localStorage, STORE.tables);
     storageRemove(localStorage, STORE.chat);
@@ -3306,6 +3337,7 @@ function clearPersonalData(message, wipeAll = false) {
     storageRemove(localStorage, STORE.focusTasks);
     storageRemove(localStorage, STORE.avatars);
     storageRemove(localStorage, STORE.localOwner);
+    storageRemove(localStorage, STORE.scheduleConstraints);
     storageRemove(localStorage, 'aistudy.schedule');
     storageRemove(localStorage, 'aistudy.progress');
     renderTable('ttBody', DEFAULT_TIMETABLE, 5);

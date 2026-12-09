@@ -1,4 +1,4 @@
-import os, re, sys, math, io, json, html, time, random, logging, threading, unicodedata, requests
+import os, re, sys, math, io, json, html, time, heapq, random, logging, threading, unicodedata, requests
 from collections import Counter, deque
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
@@ -91,6 +91,15 @@ PEDAGOGY_RULES = PEDAGOGY_BY_MODE[MODES[0]]
 DAY_NAMES = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
 WINDOWS = {"Sáng": (7 * 60, 12 * 60), "Chiều": (12 * 60, 18 * 60), "Tối": (18 * 60, 22 * 60 + 30)}
 MAX_SESSION, MIN_SESSION, BUFFER = 90, 30, 15
+UNIT_MIN = 30
+DEFAULT_BREAK_MINUTES = 15
+MAX_BREAK_MINUTES = 60
+SCHEDULE_COLUMNS = [
+    "Ngày", "Khung giờ", "Nội dung",
+    "session_id", "task_index", "task_title", "subject",
+    "date_iso", "start_min", "end_min", "duration_min",
+    "locked", "completed",
+]
 
 TIMETABLE_HEADERS = ["Môn học", "Thứ", "Giờ bắt đầu", "Giờ kết thúc", "Phòng"]
 DEADLINE_HEADERS = ["Công việc", "Môn học", "Hạn (dd/mm)", "Số giờ ước tính"]
@@ -535,7 +544,7 @@ def build_system_prompt(mode, level, context):
     )
 
 # ============================================================
-# 5. THUẬT TOÁN HEURISTIC XẾP LỊCH
+# 5. THUẬT TOÁN XẾP LỊCH MCMF (MIN-COST MAX-FLOW) + INTRA-DAY PACKING
 # ============================================================
 def _s(x):
     return "" if x is None or (isinstance(x, float) and math.isnan(x)) else str(x).strip()
@@ -619,10 +628,490 @@ def take_time(blocks, minutes, preferred):
             break
     return got
 
-def build_schedule(timetable_df, deadlines_df, hours_per_day, preferred, now=None):
+def _parse_iso_date(s):
+    txt = _s(s)
+    if not txt:
+        return None
+    try:
+        return date.fromisoformat(txt[:10])
+    except ValueError:
+        return None
+
+def _fmt_hm(mins):
+    return f"{mins // 60:02d}:{mins % 60:02d}"
+
+def _intervals_overlap(a1, b1, a2, b2):
+    return a1 < b2 and a2 < b1
+
+def _span_for_units(units, break_minutes):
+    if units <= 0:
+        return 0
+    num_sessions = (units + 2) // 3
+    return units * UNIT_MIN + (num_sessions - 1) * break_minutes
+
+def _max_units_for_span(span_min, break_minutes):
+    if span_min < UNIT_MIN:
+        return 0
+    if break_minutes <= 0:
+        return span_min // UNIT_MIN
+    u = span_min // UNIT_MIN
+    while u > 0 and _span_for_units(u, break_minutes) > span_min:
+        u -= 1
+    return u
+
+def _subtract_intervals(base_intervals, busy_intervals):
+    """Trừ các khoảng bận (đã gộp chồng lấn) khỏi danh sách khoảng nền."""
+    if not base_intervals:
+        return []
+    merged_busy = []
+    for bs, be in sorted((int(s), int(e)) for s, e in busy_intervals if e > s):
+        if merged_busy and bs <= merged_busy[-1][1]:
+            if be > merged_busy[-1][1]:
+                merged_busy[-1] = (merged_busy[-1][0], be)
+        else:
+            merged_busy.append((bs, be))
+
+    out = []
+    for a, b in base_intervals:
+        if b <= a:
+            continue
+        cursor = a
+        for bs, be in merged_busy:
+            if be <= cursor:
+                continue
+            if bs >= b:
+                break
+            if bs > cursor:
+                out.append((cursor, min(bs, b)))
+            cursor = max(cursor, be)
+            if cursor >= b:
+                break
+        if cursor < b:
+            out.append((cursor, b))
+    return out
+
+def _dominant_window(start_min, end_min):
+    best_name, best_ov = "Tối", -1
+    for wname, (ws, we) in WINDOWS.items():
+        ov = min(end_min, we) - max(start_min, ws)
+        if ov > best_ov:
+            best_ov = ov
+            best_name = wname
+    return best_name
+
+def _build_day_blocks(day_classes, earliest, break_minutes, day_locked=None, day_blocked=None, day_completed=None):
+    """Tính các khoảng trống liên tục trong ngày mà không cắt vụn qua mốc 12:00/18:00 nếu làm mất sức chứa."""
+    lo, hi = WINDOWS["Sáng"][0], WINDOWS["Tối"][1]
+    start_lo = max(lo, int(earliest))
+    if start_lo >= hi:
+        return []
+
+    busy = [(s - BUFFER, e + BUFFER) for s, e in (day_classes or [])]
+    for s, e in (day_locked or []):
+        busy.append((s - break_minutes, e + break_minutes))
+    for s, e in (day_completed or []):
+        busy.append((s - break_minutes, e + break_minutes))
+    for s, e in (day_blocked or []):
+        busy.append((s, e))
+
+    continuous = _subtract_intervals([(start_lo, hi)], busy)
+    blocks = []
+    for a, b in continuous:
+        whole_cap = _max_units_for_span(b - a, break_minutes)
+        if whole_cap <= 0:
+            continue
+        parts = []
+        for wname, (ws, we) in WINDOWS.items():
+            ps, pe = max(a, ws), min(b, we)
+            if pe > ps:
+                parts.append((ps, pe, wname, _max_units_for_span(pe - ps, break_minutes)))
+
+        if len(parts) > 1 and (b - a) > MAX_SESSION:
+            split_cap = sum(p[3] for p in parts)
+            if split_cap == whole_cap:
+                for ps, pe, wname, pcap in parts:
+                    if pcap > 0:
+                        blocks.append({"start": ps, "end": pe, "window": wname, "cap": pcap})
+                continue
+
+        wname = parts[0][2] if len(parts) == 1 else _dominant_window(a, b)
+        blocks.append({"start": a, "end": b, "window": wname, "cap": whole_cap})
+    return blocks
+
+def _normalize_blocked_slots(blocked_slots):
+    by_date, by_wd = {}, {}
+    for item in (blocked_slots or []):
+        if not isinstance(item, dict):
+            continue
+        try:
+            s = int(item.get("start_min"))
+            e = int(item.get("end_min"))
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= s < e <= 1440):
+            continue
+        d_iso = _parse_iso_date(item.get("date_iso"))
+        if d_iso is not None:
+            by_date.setdefault(d_iso, []).append((s, e))
+            continue
+        wd = item.get("weekday")
+        if wd is None and item.get("day") is not None:
+            wd = parse_weekday(item.get("day"))
+        try:
+            wd_int = int(wd) if wd is not None else None
+        except (TypeError, ValueError):
+            wd_int = parse_weekday(wd)
+        if wd_int is not None and 0 <= wd_int <= 6:
+            by_wd.setdefault(wd_int, []).append((s, e))
+    return by_date, by_wd
+
+def validate_locked_sessions(
+    locked_sessions,
+    classes_by_wd,
+    tasks_by_idx,
+    blocked_by_date,
+    blocked_by_wd,
+    completed_intervals_by_date,
+    today,
+):
+    """Kiểm tra danh sách buổi đã ghim: giữ precedence completed & locked > blocked > MCMF và chặn trùng TKB."""
+    day_lo, day_hi = WINDOWS["Sáng"][0], WINDOWS["Tối"][1]
+    accepted, warnings = [], []
+    locked_intervals_by_date = {}
+
+    for raw in (locked_sessions or []):
+        if not isinstance(raw, dict):
+            continue
+        try:
+            t_idx = int(raw.get("task_index"))
+        except (TypeError, ValueError):
+            warnings.append("Bỏ qua buổi đã ghim: chỉ số công việc không hợp lệ.")
+            continue
+        task = tasks_by_idx.get(t_idx)
+        if task is None:
+            warnings.append(f"Bỏ qua buổi đã ghim (task_index={t_idx}): không tìm thấy công việc tương ứng.")
+            continue
+
+        d_date = _parse_iso_date(raw.get("date_iso"))
+        if d_date is None or d_date < today:
+            warnings.append(f"Bỏ qua buổi đã ghim '{task['name']}': ngày không hợp lệ hoặc đã qua.")
+            continue
+
+        try:
+            s_min = int(raw.get("start_min"))
+            if raw.get("end_min") is not None:
+                e_min = int(raw.get("end_min"))
+            elif raw.get("duration_min") is not None:
+                e_min = s_min + int(raw.get("duration_min"))
+            else:
+                e_min = -1
+        except (TypeError, ValueError):
+            warnings.append(f"Bỏ qua buổi đã ghim '{task['name']}': giờ học không hợp lệ.")
+            continue
+
+        dur = e_min - s_min
+        if not (day_lo <= s_min < e_min <= day_hi) or dur < UNIT_MIN or (dur % UNIT_MIN != 0):
+            warnings.append(
+                f"Bỏ qua buổi đã ghim '{task['name']}' ({d_date:%d/%m}): khung giờ phải thuộc 07:00–22:30 và là bội số 30 phút."
+            )
+            continue
+
+        wd = d_date.weekday()
+        if any(_intervals_overlap(s_min, e_min, cs - BUFFER, ce + BUFFER) for cs, ce in classes_by_wd.get(wd, [])):
+            warnings.append(
+                f"Từ chối buổi đã ghim '{task['name']}' ({d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)}): trùng lịch học cố định."
+            )
+            continue
+
+        if any(_intervals_overlap(s_min, e_min, ls, le) for ls, le in locked_intervals_by_date.get(d_date, [])):
+            warnings.append(
+                f"Từ chối buổi đã ghim '{task['name']}' ({d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)}): trùng với một buổi đã ghim khác."
+            )
+            continue
+
+        if any(_intervals_overlap(s_min, e_min, cs, ce) for cs, ce in completed_intervals_by_date.get(d_date, [])):
+            warnings.append(
+                f"Từ chối buổi đã ghim '{task['name']}' ({d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)}): trùng với buổi đã hoàn thành."
+            )
+            continue
+
+        day_blocked = blocked_by_date.get(d_date, []) + blocked_by_wd.get(wd, [])
+        if any(_intervals_overlap(s_min, e_min, bs, be) for bs, be in day_blocked):
+            warnings.append(
+                f"Buổi đã ghim '{task['name']}' ({d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)}) trùng khung giờ bận, hệ thống vẫn giữ nguyên buổi đã ghim."
+            )
+
+        sid = _s(raw.get("session_id")) or _make_session_id(d_date.isoformat(), s_min, e_min, t_idx, locked=True)
+        locked_intervals_by_date.setdefault(d_date, []).append((s_min, e_min))
+        accepted.append({
+            "session_id": sid,
+            "task_index": t_idx,
+            "date": d_date,
+            "start_min": s_min,
+            "end_min": e_min,
+            "duration_min": dur,
+        })
+    return accepted, warnings
+
+def _daily_load_edge_cost(m):
+    """Chi phí cung bậc lồi (piecewise-linear) cho unit thứ m trong ngày để tạo Spacing Effect."""
+    if m <= 1:
+        return 0
+    if m == 2:
+        return 4
+    if m == 3:
+        return 18
+    k = m - 3
+    return 18 + 22 * k + 4 * k * (k - 1)
+
+class _MinCostMaxFlow:
+    """Bộ giải Min-Cost Max-Flow bằng Successive Shortest Path + Dijkstra + Johnson Potentials."""
+
+    def __init__(self, n_nodes):
+        self.n = n_nodes
+        self.graph = [[] for _ in range(n_nodes)]
+
+    def add_edge(self, u, v, cap, cost):
+        if cap <= 0:
+            return None
+        fwd = [v, len(self.graph[v]), cap, cost]
+        rev = [u, len(self.graph[u]), 0, -cost]
+        self.graph[u].append(fwd)
+        self.graph[v].append(rev)
+        return fwd
+
+    def min_cost_max_flow(self, src, sink, max_flow=None):
+        inf = 10**18
+        pot = [0] * self.n
+        total_flow = 0
+        total_cost = 0
+
+        while max_flow is None or total_flow < max_flow:
+            dist = [inf] * self.n
+            parent_v = [-1] * self.n
+            parent_e = [-1] * self.n
+            dist[src] = 0
+            pq = [(0, src)]
+
+            while pq:
+                d_u, u = heapq.heappop(pq)
+                if d_u != dist[u]:
+                    continue
+                pot_u = pot[u]
+                for e_idx, (v, _, cap, cost) in enumerate(self.graph[u]):
+                    if cap <= 0:
+                        continue
+                    nd = d_u + cost + pot_u - pot[v]
+                    if nd < dist[v]:
+                        dist[v] = nd
+                        parent_v[v] = u
+                        parent_e[v] = e_idx
+                        heapq.heappush(pq, (nd, v))
+
+            if dist[sink] >= inf:
+                break
+
+            for i in range(self.n):
+                if dist[i] < inf:
+                    pot[i] += dist[i]
+
+            push = inf if max_flow is None else (max_flow - total_flow)
+            v = sink
+            while v != src:
+                u = parent_v[v]
+                edge = self.graph[u][parent_e[v]]
+                if edge[2] < push:
+                    push = edge[2]
+                v = u
+
+            v = sink
+            while v != src:
+                u = parent_v[v]
+                edge = self.graph[u][parent_e[v]]
+                edge[2] -= push
+                self.graph[v][edge[1]][2] += push
+                v = u
+
+            total_flow += push
+            total_cost += push * pot[sink]
+
+        return total_flow, total_cost
+
+def _make_session_id(date_iso, start_min, end_min, task_index, locked=False, completed=False):
+    suffix = "_L" if locked else ("_C" if completed else "")
+    return f"s_{date_iso}_{start_min}_{end_min}_t{task_index}{suffix}"
+
+def _solve_mcmf_allocation(
+    active_tasks,
+    day_dates,
+    day_blocks_by_d,
+    day_cap_units,
+    day_used_units,
+    preferred_slots,
+    subject_rank_map,
+    r_max,
+):
+    """Tầng 1: Phân bổ tối ưu toàn cục số unit của từng công việc vào từng (Ngày d, Khối k)."""
+    n_tasks = len(active_tasks)
+    h_days = len(day_dates)
+    if n_tasks == 0:
+        return {}, {}
+
+    src = 0
+    task_nodes = [1 + i for i in range(n_tasks)]
+    next_id = 1 + n_tasks
+
+    block_nodes = {}
+    for d_idx in range(h_days):
+        for k in range(len(day_blocks_by_d[d_idx])):
+            block_nodes[(d_idx, k)] = next_id
+            next_id += 1
+
+    day_nodes = [next_id + d_idx for d_idx in range(h_days)]
+    next_id += h_days
+    sink = next_id
+    mcmf = _MinCostMaxFlow(sink + 1)
+
+    pref_pos = {name: idx for idx, name in enumerate(preferred_slots)}
+    date_to_idx = {d: idx for idx, d in enumerate(day_dates)}
+
+    miss_edges = {}
+    task_block_edges = []
+    total_demand = 0
+
+    for i, t in enumerate(active_tasks):
+        u_req = t["units_left"]
+        if u_req <= 0:
+            continue
+        total_demand += u_req
+        t_node = task_nodes[i]
+        mcmf.add_edge(src, t_node, u_req, 0)
+
+        due_idx = date_to_idx.get(t["due"], h_days)
+        rank_i = t["rank"]
+        prio_tier = max(0, r_max - rank_i)
+        miss_cost = 10_000_000 + (h_days - due_idx) * 10_000 + prio_tier * 100 + (n_tasks - i)
+        miss_edges[t["task_index"]] = (u_req, mcmf.add_edge(t_node, sink, u_req, miss_cost))
+
+        prio_extra = min(prio_tier, 10)
+        for d_idx, d_date in enumerate(day_dates):
+            if d_date > t["due"]:
+                break
+            avail_day_u = max(0, day_cap_units - day_used_units.get(d_date, 0))
+            if avail_day_u <= 0:
+                continue
+            d_cost = (6 + prio_extra) * d_idx
+            for k, blk in enumerate(day_blocks_by_d[d_idx]):
+                b_cap = blk["cap"]
+                if b_cap <= 0:
+                    continue
+                pos = pref_pos.get(blk["window"])
+                base_w = pos * 25 if pos is not None else 80
+                w_cost = (base_w * (10 + prio_extra)) // 10
+                edge = mcmf.add_edge(t_node, block_nodes[(d_idx, k)], min(u_req, b_cap), w_cost + d_cost)
+                if edge is not None:
+                    task_block_edges.append((d_idx, k, t["task_index"], min(u_req, b_cap), edge))
+
+    for d_idx, d_date in enumerate(day_dates):
+        d_node = day_nodes[d_idx]
+        used_u = day_used_units.get(d_date, 0)
+        avail_day_u = max(0, day_cap_units - used_u)
+        if avail_day_u <= 0:
+            continue
+        for k, blk in enumerate(day_blocks_by_d[d_idx]):
+            if blk["cap"] > 0:
+                mcmf.add_edge(block_nodes[(d_idx, k)], d_node, blk["cap"], 0)
+        for m in range(used_u + 1, day_cap_units + 1):
+            mcmf.add_edge(d_node, sink, 1, _daily_load_edge_cost(m))
+
+    mcmf.min_cost_max_flow(src, sink, max_flow=total_demand)
+
+    alloc = {}
+    for d_idx, k, t_idx, orig_cap, edge in task_block_edges:
+        flow = orig_cap - edge[2]
+        if flow > 0:
+            alloc.setdefault((d_idx, k), {})[t_idx] = flow
+
+    missed = {}
+    for t_idx, (orig_cap, edge) in miss_edges.items():
+        if edge is not None:
+            flow = orig_cap - edge[2]
+            if flow > 0:
+                missed[t_idx] = flow
+
+    return alloc, missed
+
+def _split_task_units_balanced(units):
+    """Chia số unit thành các ca 30-90p cân đối (VD: 4u -> 60+60, 5u -> 90+60)."""
+    if units <= 0:
+        return []
+    num_sessions = (units + 2) // 3
+    q, rem = divmod(units, num_sessions)
+    return [q + 1] * rem + [q] * (num_sessions - rem)
+
+def _pack_block_sessions(block, task_units_map, tasks_by_idx, break_minutes, min_start=None):
+    """Tầng 2: Gom các unit cùng bài đứng liền nhau, chèn break_minutes giữa mọi ca liên tiếp."""
+    cursor = max(block["start"], min_start) if min_start is not None else block["start"]
+    end_limit = block["end"]
+    items = sorted(
+        ((t_idx, u) for t_idx, u in task_units_map.items() if u > 0),
+        key=lambda pair: (tasks_by_idx[pair[0]]["rank"], tasks_by_idx[pair[0]]["due"], pair[0]),
+    )
+    placed = []
+    overflowed = False
+
+    for t_idx, units in items:
+        for chunk_u in _split_task_units_balanced(units):
+            dur = chunk_u * UNIT_MIN
+            s_min = cursor if not placed else cursor + break_minutes
+            e_min = s_min + dur
+            if e_min > end_limit:
+                overflowed = True
+                break
+            placed.append((t_idx, s_min, e_min))
+            cursor = e_min
+        if overflowed:
+            break
+    return placed, overflowed
+
+def build_schedule(
+    timetable_df,
+    deadlines_df,
+    hours_per_day,
+    preferred="Tối",
+    now=None,
+    *,
+    break_minutes=DEFAULT_BREAK_MINUTES,
+    preferred_slots=None,
+    subject_priority=None,
+    locked_sessions=None,
+    completed_sessions=None,
+    blocked_slots=None,
+    task_overrides=None,
+):
     now = now or datetime.now(TZ)
     today = now.date()
     problems, classes, tasks = [], {}, []
+
+    try:
+        brk = min(max(int(break_minutes), 0), MAX_BREAK_MINUTES)
+    except (TypeError, ValueError):
+        brk = DEFAULT_BREAK_MINUTES
+
+    norm_slots = []
+    for slot in (preferred_slots or []):
+        s_name = _s(slot)
+        if s_name in WINDOWS and s_name not in norm_slots:
+            norm_slots.append(s_name)
+    if not norm_slots:
+        norm_slots = [preferred if preferred in WINDOWS else "Tối"]
+
+    subject_rank_map = {}
+    for idx, subj in enumerate(subject_priority or []):
+        key = _s(subj).lower()
+        if key and key not in subject_rank_map:
+            subject_rank_map[key] = idx
+    default_rank = len(subject_rank_map)
 
     for _, r in clean_table(timetable_df, ["Môn học"] * 5).iterrows():
         wd, s, e = parse_weekday(r.iloc[1]), parse_time(r.iloc[2]), parse_time(r.iloc[3])
@@ -631,45 +1120,237 @@ def build_schedule(timetable_df, deadlines_df, hours_per_day, preferred, now=Non
             continue
         classes.setdefault(wd, []).append((s, e))
 
-    for _, r in clean_table(deadlines_df, ["Công việc"] * 4).iterrows():
-        name, subject = _s(r.iloc[0]), _s(r.iloc[1])
-        due, hrs = parse_due(r.iloc[2], today), parse_hours(r.iloc[3])
-        if due is None or hrs is None or due < today:
-            problems.append(f"Bỏ qua công việc '{name}': hạn chót hoặc số giờ không hợp lệ.")
+    overrides_map = {}
+    if isinstance(task_overrides, dict):
+        for k, v in task_overrides.items():
+            try:
+                overrides_map[int(k)] = max(0.0, float(v))
+            except (TypeError, ValueError):
+                continue
+
+    tasks_by_idx = {}
+    for idx, (_, r) in enumerate(clean_table(deadlines_df, ["Công việc"] * 4).iterrows()):
+        title, subject = _s(r.iloc[0]), _s(r.iloc[1])
+        due = parse_due(r.iloc[2], today)
+        if idx in overrides_map:
+            hrs = overrides_map[idx] if overrides_map[idx] > 0 else 0.0
         else:
-            tasks.append({"name": name + (f" ({subject})" if subject else ""), "due": due, "left": int(math.ceil(hrs * 2)) * 30})
+            hrs = parse_hours(r.iloc[3])
+        if due is None or hrs is None or due < today:
+            problems.append(f"Bỏ qua công việc '{title}': hạn chót hoặc số giờ không hợp lệ.")
+        else:
+            req_mins = int(math.ceil(hrs * 2)) * UNIT_MIN if hrs > 0 else 0
+            subj_key = subject.lower()
+            rank = subject_rank_map.get(subj_key, default_rank)
+            t_obj = {
+                "task_index": idx,
+                "title": title,
+                "subject": subject,
+                "name": title + (f" ({subject})" if subject else ""),
+                "due": due,
+                "req_mins": req_mins,
+                "remaining_mins": req_mins,
+                "rank": rank,
+            }
+            tasks.append(t_obj)
+            tasks_by_idx[idx] = t_obj
 
-    if not tasks:
-        return pd.DataFrame(columns=["Ngày", "Khung giờ", "Nội dung"]), problems
+    r_max = max([t["rank"] for t in tasks] + [default_rank])
+    blocked_by_date, blocked_by_wd = _normalize_blocked_slots(blocked_slots)
 
-    last_day = min(max(t["due"] for t in tasks), today + timedelta(days=90))
-    rows, d = [], today
-    while d <= last_day and any(t["left"] > 0 for t in tasks):
-        earliest = ((now.hour * 60 + now.minute + 30 + 29) // 30) * 30 if d == today else 0
-        blocks = free_blocks(classes.get(d.weekday(), []), earliest)
-        capacity = int(hours_per_day * 60)
-        active = sorted((t for t in tasks if t["left"] > 0 and t["due"] >= d), key=lambda t: t["due"])
-        for t in active:
-            if capacity < MIN_SESSION:
-                break
-            days_left = max(1, (t["due"] - d).days)
-            quota = int(math.ceil(t["left"] / days_left / 30)) * 30
-            got = take_time(blocks, min(quota, t["left"], capacity), preferred)
-            used = sum(e - s for s, e in got)
-            t["left"] -= used
-            capacity -= used
-            rows += [(d, s, e, t["name"]) for s, e in got]
-        d += timedelta(days=1)
+    # Xử lý buổi đã hoàn thành: trừ giờ deadline, cộng tải nền ngày, và trừ khoảng giờ nếu có trong lịch
+    completed_intervals_by_date = {}
+    day_used_units = {}
+    fixed_rows = []
+    seen_completed_ids = set()
+
+    for raw in (completed_sessions or []):
+        if not isinstance(raw, dict):
+            continue
+        sid = _s(raw.get("session_id"))
+        if sid and sid in seen_completed_ids:
+            continue
+        if sid:
+            seen_completed_ids.add(sid)
+
+        t_idx = None
+        if raw.get("task_index") is not None:
+            try:
+                t_idx = int(raw.get("task_index"))
+            except (TypeError, ValueError):
+                t_idx = None
+        task = tasks_by_idx.get(t_idx) if t_idx is not None else None
+
+        s_min = e_min = dur = None
+        try:
+            if raw.get("start_min") is not None and raw.get("end_min") is not None:
+                s_min = int(raw.get("start_min"))
+                e_min = int(raw.get("end_min"))
+                if 0 <= s_min < e_min <= 1440:
+                    dur = e_min - s_min
+                else:
+                    s_min = e_min = None
+            if dur is None and raw.get("duration_min") is not None:
+                dur = max(0, int(raw.get("duration_min")))
+        except (TypeError, ValueError):
+            dur = None
+
+        if dur is None or dur <= 0:
+            continue
+
+        if task is not None:
+            task["remaining_mins"] = max(0, task["remaining_mins"] - dur)
+
+        d_date = _parse_iso_date(raw.get("date_iso"))
+        if d_date is not None and d_date >= today:
+            u_cnt = (dur + UNIT_MIN - 1) // UNIT_MIN
+            day_used_units[d_date] = day_used_units.get(d_date, 0) + u_cnt
+            if s_min is not None and e_min is not None:
+                completed_intervals_by_date.setdefault(d_date, []).append((s_min, e_min))
+                if task is not None:
+                    c_sid = sid or _make_session_id(d_date.isoformat(), s_min, e_min, task["task_index"], completed=True)
+                    fixed_rows.append((d_date, s_min, e_min, task, c_sid, False, True))
+
+    # Kiểm tra & áp dụng buổi đã ghim (locked_sessions)
+    valid_locked, lock_warnings = validate_locked_sessions(
+        locked_sessions,
+        classes,
+        tasks_by_idx,
+        blocked_by_date,
+        blocked_by_wd,
+        completed_intervals_by_date,
+        today,
+    )
+    problems.extend(lock_warnings)
+
+    locked_intervals_by_date = {}
+    for lk in valid_locked:
+        task = tasks_by_idx[lk["task_index"]]
+        d_date = lk["date"]
+        dur = lk["duration_min"]
+        task["remaining_mins"] = max(0, task["remaining_mins"] - dur)
+        day_used_units[d_date] = day_used_units.get(d_date, 0) + (dur // UNIT_MIN)
+        locked_intervals_by_date.setdefault(d_date, []).append((lk["start_min"], lk["end_min"]))
+        fixed_rows.append((d_date, lk["start_min"], lk["end_min"], task, lk["session_id"], True, False))
+
+    if not tasks and not fixed_rows:
+        return pd.DataFrame(columns=SCHEDULE_COLUMNS), problems
 
     for t in tasks:
-        if t["left"] > 0:
-            problems.append(f"Chưa đủ thời gian cho '{t['name']}': thiếu {t['left']/60:g}h trước {t['due']:%d/%m}.")
-    rows.sort()
-    table = pd.DataFrame(
-        [[f"{DAY_NAMES[d.weekday()]} {d:%d/%m}", f"{s//60:02d}:{s%60:02d}–{e//60:02d}:{e%60:02d}", name] for d, s, e, name in rows],
-        columns=["Ngày", "Khung giờ", "Nội dung"]
-    )
-    return table, problems
+        t["units_left"] = int(math.ceil(t["remaining_mins"] / UNIT_MIN)) if t["remaining_mins"] > 0 else 0
+
+    active_tasks = [t for t in tasks if t["units_left"] > 0]
+    auto_rows = []
+    missed_units_by_task = {}
+
+    if active_tasks:
+        last_day = min(max(t["due"] for t in active_tasks), today + timedelta(days=90))
+        day_dates = []
+        d_cur = today
+        while d_cur <= last_day:
+            day_dates.append(d_cur)
+            d_cur += timedelta(days=1)
+
+        day_cap_units = max(0, int(hours_per_day * 60) // UNIT_MIN)
+        day_blocks_by_d = []
+        for d_idx, d_date in enumerate(day_dates):
+            earliest = ((now.hour * 60 + now.minute + 30 + 29) // 30) * 30 if d_date == today else 0
+            wd = d_date.weekday()
+            day_blocked = blocked_by_date.get(d_date, []) + blocked_by_wd.get(wd, [])
+            blocks = _build_day_blocks(
+                classes.get(wd, []),
+                earliest,
+                brk,
+                day_locked=locked_intervals_by_date.get(d_date),
+                day_blocked=day_blocked,
+                day_completed=completed_intervals_by_date.get(d_date),
+            )
+            day_blocks_by_d.append(blocks)
+
+        alloc = {}
+        missed = {}
+        for _guard in range(6):
+            alloc, missed = _solve_mcmf_allocation(
+                active_tasks,
+                day_dates,
+                day_blocks_by_d,
+                day_cap_units,
+                day_used_units,
+                norm_slots,
+                subject_rank_map,
+                r_max,
+            )
+            overflow_targets = []
+            for d_idx in range(len(day_dates)):
+                last_end = None
+                for k, blk in enumerate(day_blocks_by_d[d_idx]):
+                    t_map = alloc.get((d_idx, k))
+                    if not t_map:
+                        continue
+                    min_start = (last_end + brk) if last_end is not None else None
+                    placed, overflowed = _pack_block_sessions(blk, t_map, tasks_by_idx, brk, min_start=min_start)
+                    if placed:
+                        last_end = placed[-1][2]
+                    if overflowed:
+                        assigned_u = sum(t_map.values())
+                        overflow_targets.append((d_idx, k, assigned_u))
+
+            if not overflow_targets:
+                break
+            for d_idx, k, assigned_u in overflow_targets:
+                day_blocks_by_d[d_idx][k]["cap"] = max(0, min(day_blocks_by_d[d_idx][k]["cap"], assigned_u) - 1)
+
+        for d_idx, d_date in enumerate(day_dates):
+            last_end = None
+            for k, blk in enumerate(day_blocks_by_d[d_idx]):
+                t_map = alloc.get((d_idx, k))
+                if not t_map:
+                    continue
+                min_start = (last_end + brk) if last_end is not None else None
+                placed, _ = _pack_block_sessions(blk, t_map, tasks_by_idx, brk, min_start=min_start)
+                if placed:
+                    last_end = placed[-1][2]
+                placed_u_by_task = {}
+                for t_idx, s_min, e_min in placed:
+                    task = tasks_by_idx[t_idx]
+                    sid = _make_session_id(d_date.isoformat(), s_min, e_min, t_idx)
+                    auto_rows.append((d_date, s_min, e_min, task, sid, False, False))
+                    placed_u_by_task[t_idx] = placed_u_by_task.get(t_idx, 0) + ((e_min - s_min) // UNIT_MIN)
+                for t_idx, req_u in t_map.items():
+                    unplaced_u = req_u - placed_u_by_task.get(t_idx, 0)
+                    if unplaced_u > 0:
+                        missed[t_idx] = missed.get(t_idx, 0) + unplaced_u
+
+        missed_units_by_task = missed
+
+    for t in tasks:
+        m_units = missed_units_by_task.get(t["task_index"], 0)
+        if m_units > 0:
+            missing_mins = min(t["remaining_mins"], m_units * UNIT_MIN)
+            if missing_mins > 0:
+                problems.append(f"Chưa đủ thời gian cho '{t['name']}': thiếu {missing_mins/60:g}h trước {t['due']:%d/%m}.")
+
+    all_rows = fixed_rows + auto_rows
+    all_rows.sort(key=lambda item: (item[0], item[1], item[2], item[3]["task_index"]))
+
+    out_records = []
+    for d_date, s_min, e_min, task, sid, is_locked, is_completed in all_rows:
+        out_records.append([
+            f"{DAY_NAMES[d_date.weekday()]} {d_date:%d/%m}",
+            f"{_fmt_hm(s_min)}–{_fmt_hm(e_min)}",
+            task["name"],
+            sid,
+            task["task_index"],
+            task["title"],
+            task["subject"],
+            d_date.isoformat(),
+            s_min,
+            e_min,
+            e_min - s_min,
+            bool(is_locked),
+            bool(is_completed),
+        ])
+    return pd.DataFrame(out_records, columns=SCHEDULE_COLUMNS), problems
 
 
 # ============================================================
@@ -1657,7 +2338,14 @@ class SchedulePayload(BaseModel):
     timetable: List[List[str]]
     deadlines: List[List[str]]
     hours_per_day: float
-    preferred: str
+    preferred: str = "Tối"
+    break_minutes: int = DEFAULT_BREAK_MINUTES
+    preferred_slots: List[str] = []
+    subject_priority: List[str] = []
+    locked_sessions: List[Dict[str, Any]] = []
+    completed_sessions: List[Dict[str, Any]] = []
+    blocked_slots: List[Dict[str, Any]] = []
+    task_overrides: Dict[str, float] = {}
 
 class ProgressSavePayload(BaseModel):
     session: Dict[str, Any]
@@ -1887,9 +2575,25 @@ def api_quiz_result(req: QuizResultPayload):
 def api_schedule(req: SchedulePayload):
     preferred = req.preferred if req.preferred in WINDOWS else "Tối"
     hours = min(max(req.hours_per_day, 0.5), 12.0)
+    try:
+        brk = min(max(int(getattr(req, "break_minutes", DEFAULT_BREAK_MINUTES)), 0), MAX_BREAK_MINUTES)
+    except (TypeError, ValueError):
+        brk = DEFAULT_BREAK_MINUTES
     tt_df = to_df(req.timetable, TIMETABLE_HEADERS, MAX_TT_ROWS)
     dl_df = to_df(req.deadlines, DEADLINE_HEADERS, MAX_TASKS)
-    sched_df, warnings = build_schedule(tt_df, dl_df, hours, preferred)
+    sched_df, warnings = build_schedule(
+        tt_df,
+        dl_df,
+        hours,
+        preferred,
+        break_minutes=brk,
+        preferred_slots=getattr(req, "preferred_slots", None),
+        subject_priority=getattr(req, "subject_priority", None),
+        locked_sessions=getattr(req, "locked_sessions", None),
+        completed_sessions=getattr(req, "completed_sessions", None),
+        blocked_slots=getattr(req, "blocked_slots", None),
+        task_overrides=getattr(req, "task_overrides", None),
+    )
     return {"schedule": sched_df.to_dict(orient="records"), "warnings": warnings}
 
 # ============================================================
