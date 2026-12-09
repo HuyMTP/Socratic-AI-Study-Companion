@@ -278,6 +278,9 @@ def test_sanitize_progress_preserves_and_clamps_cloud_sync_fields():
         "v": 1,
         "updatedAt": 1733760000000,
         "xp": 120,
+        "level": 3,
+        "studyDates": ["2026-12-09", "2026-02-31", "not-a-date", "2026-12-07"],
+        "activity": ["2026-12-08", "2026-12-09"],
         "levels": {"Đệ quy": 9},
         "scheduleConstraints": {
             "lockedSessions": [{"session_id": "s1", "task_index": 0, "date_iso": "2026-12-10", "start_min": 1140, "end_min": 1200, "duration_min": 60, "locked": True}],
@@ -298,6 +301,10 @@ def test_sanitize_progress_preserves_and_clamps_cloud_sync_fields():
         "recentChat": [{"role": "user", "content": "Hỏi 1"}, {"role": "assistant", "content": "Đáp 1"}],
     }
     clean = sanitize_progress(raw)
+    assert "xp" not in clean
+    assert "level" not in clean
+    assert "activity" not in clean
+    assert clean["studyDates"] == ["2026-12-07", "2026-12-08", "2026-12-09"]
     assert clean["levels"]["Đệ quy"] == 5
     assert len(clean["scheduleConstraints"]["lockedSessions"]) == 1
     assert len(clean["scheduleConstraints"]["blockedSlots"]) == 1

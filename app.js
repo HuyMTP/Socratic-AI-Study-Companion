@@ -127,6 +127,7 @@ let chatBusy = false;
 let currentActivePage = 'dashboard';
 let floatingChatOpen = false;
 let pendingManualEdits = 0;
+let pendingManualEditIds = new Set();
 let isApplyingCloudState = false;
 let pendingChatImages = [];
 const MAX_CHAT_IMAGES = 10;
@@ -735,7 +736,7 @@ function setWeekRange(mode) {
         saveUserSettings();
         applySettingsUI();
         if (typeof renderWeek === 'function') renderWeek();
-        showToast('Không thể đổi về khung chuẩn 06:00–22:30 do đang có buổi học ngoài giờ quy định.', 'warning');
+        showToast('Không thể đổi về khung giờ này do đang có buổi học ngoài giờ quy định.', 'warning');
         return;
     }
     userSettings.weekRange = wantExtended ? 'extended' : 'standard';
@@ -1673,6 +1674,11 @@ function toggleDeadlineRowCompleted(tr, checked) {
         saveSessionProgress();
         saveScheduleConstraints();
         saveScheduleResultLocal();
+        if (typeof recordActivity === 'function' && typeof touchProgress === 'function') {
+            recordActivity();
+            touchProgress();
+            emit('progressChanged');
+        }
         showToast(`✓ Đã đánh dấu hoàn thành "${title}".`, 'success');
     } else {
         // Chiều 2: Chỉ gỡ các buổi được auto-tick từ checkbox, giữ nguyên buổi user đã tự hoàn thành trước đó
@@ -2589,7 +2595,7 @@ function buildScheduleDiffCardElement(proposal) {
     } else if (status === 'applied_locked') {
         const stEl = document.createElement('span');
         stEl.className = 'chat-diff-status is-applied';
-        stEl.textContent = '✓ Đã cập nhật lịch (đã có thay đổi mới hơn)';
+        stEl.textContent = '✓ Đã cập nhật lịch';
         actions.appendChild(stEl);
     } else if (status === 'undone') {
         const stEl = document.createElement('span');
@@ -2721,8 +2727,18 @@ function applyScheduleProposal(proposalId) {
     }
     syncCompletedTasksFromProgress();
 
-    pendingManualEdits = 0;
-    renderWeekRescheduleBar();
+    const hadChatCompletion = Boolean(
+        proposal.diff
+        && Array.isArray(proposal.diff.completed_changed)
+        && proposal.diff.completed_changed.some(c => c && c.completed)
+    );
+    if (hadChatCompletion && typeof recordActivity === 'function' && typeof touchProgress === 'function') {
+        recordActivity();
+        touchProgress();
+        emit('progressChanged');
+    }
+
+    clearPendingManualEdits();
     proposal.status = 'applied';
     syncScheduleProposalCards(proposal);
     saveLocalNow();
@@ -2776,8 +2792,7 @@ function undoLastScheduleProposal(proposalId) {
         proposal.status = 'undone';
         syncScheduleProposalCards(proposal);
     }
-    pendingManualEdits = 0;
-    renderWeekRescheduleBar();
+    clearPendingManualEdits();
     saveLocalNow();
     emit('scheduleGenerated');
     emit('scheduleUpdated');
@@ -3452,8 +3467,7 @@ async function runScheduleAlgorithm(opts = {}) {
     }
 
     invalidateAllUndoButtons();
-    pendingManualEdits = 0;
-    renderWeekRescheduleBar();
+    clearPendingManualEdits();
     state.scheduleResult = data.schedule || [];
     syncScheduleCompletionState();
     saveScheduleResultLocal();
@@ -3513,9 +3527,19 @@ function renderWeekRescheduleBar() {
     bar.append(txt, actions);
 }
 
-function dismissWeekRescheduleBar() {
+function clearPendingManualEdits() {
+    pendingManualEditIds.clear();
     pendingManualEdits = 0;
     renderWeekRescheduleBar();
+}
+
+function syncPendingManualEditsCount() {
+    pendingManualEdits = Math.max(0, pendingManualEditIds.size);
+    renderWeekRescheduleBar();
+}
+
+function dismissWeekRescheduleBar() {
+    clearPendingManualEdits();
 }
 
 async function rescheduleRemainingSessions() {
@@ -3529,6 +3553,102 @@ let activeModalSessionId = null;
 let pendingNextSessionId = null;
 let focusTargetMenuOpen = null; // null | 'outside' | 'overlay'
 
+function syncSessionModalMetaAndPin(s) {
+    if (!s) return;
+    const metaLineEl = document.getElementById('sessionModalMetaLine');
+    const logged = getSessionLoggedMins(s);
+    if (metaLineEl) {
+        const parts = [];
+        if (s['Ngày']) parts.push(s['Ngày']);
+        if (s['Khung giờ']) parts.push(s['Khung giờ']);
+        if (s.duration_min > 0) parts.push(`${s.duration_min} phút`);
+        if (s.locked && !s.completed) parts.push('📌 Đã ghim');
+        if (!s.completed && logged > 0) parts.push(`Đã học ${logged}/${s.duration_min}p`);
+        metaLineEl.textContent = parts.join(' · ');
+    }
+
+    const pinBtn = document.getElementById('modalPinToggleBtn');
+    if (pinBtn) {
+        if (s.completed) {
+            pinBtn.style.display = 'none';
+        } else {
+            const pinned = Boolean(s.locked);
+            pinBtn.style.display = 'inline-flex';
+            pinBtn.classList.toggle('is-pinned', pinned);
+            pinBtn.setAttribute('aria-pressed', String(pinned));
+            const label = pinned ? 'Bỏ ghim buổi học' : 'Ghim buổi học này';
+            pinBtn.title = label;
+            pinBtn.setAttribute('aria-label', label);
+        }
+    }
+}
+
+function buildLockedSessionRecord(s) {
+    const startMin = Number.isFinite(Number(s.start_min)) ? Number(s.start_min) : 0;
+    const durMin = Number.isFinite(Number(s.duration_min)) && Number(s.duration_min) > 0
+        ? Number(s.duration_min)
+        : 60;
+    const endMin = Number.isFinite(Number(s.end_min)) && Number(s.end_min) > startMin
+        ? Number(s.end_min)
+        : (startMin + durMin);
+    const titleStr = String(s.task_title || s['Nội dung'] || '').trim();
+    return {
+        session_id: s.session_id,
+        task_index: s.task_index,
+        task_title: titleStr,
+        title: titleStr,
+        subject: String(s.subject || '').trim(),
+        date_iso: String(s.date_iso || ''),
+        start_min: startMin,
+        end_min: endMin,
+        duration_min: durMin,
+        locked: true
+    };
+}
+
+function toggleSessionPinFromModal() {
+    const sid = activeModalSessionId;
+    if (!sid) return;
+    const s = findScheduleSessionById(sid);
+    if (!s || s.completed) return;
+
+    const nextLocked = !Boolean(s.locked);
+    invalidateAllUndoButtons();
+
+    let updatedSession = { ...s, locked: nextLocked };
+    for (let i = 0; i < (state.scheduleResult || []).length; i++) {
+        const norm = normalizeScheduleSession(state.scheduleResult[i], i);
+        if (norm && norm.session_id === sid) {
+            updatedSession = { ...norm, locked: nextLocked };
+            state.scheduleResult[i] = updatedSession;
+            break;
+        }
+    }
+
+    const c = normalizeScheduleConstraints(state.scheduleConstraints);
+    const filteredLocked = c.lockedSessions.filter(lk => lk && lk.session_id !== sid);
+    if (nextLocked) {
+        filteredLocked.push(buildLockedSessionRecord(updatedSession));
+        pendingManualEditIds.add(sid);
+    } else {
+        pendingManualEditIds.delete(sid);
+    }
+    state.scheduleConstraints = {
+        lockedSessions: filteredLocked,
+        blockedSlots: c.blockedSlots,
+        completedSessions: c.completedSessions
+    };
+
+    saveScheduleConstraints();
+    saveScheduleResultLocal();
+    syncPendingManualEditsCount();
+    syncSessionModalMetaAndPin(updatedSession);
+    refreshDashboardAndAnalytics();
+    emit('scheduleUpdated');
+    if (typeof renderWeek === 'function') renderWeek();
+    showToast(nextLocked ? 'Đã ghim buổi học' : 'Đã bỏ ghim buổi học', nextLocked ? 'success' : 'info');
+}
+
 function openSessionDetailModal(sessionId) {
     const s = findScheduleSessionById(sessionId);
     if (!s) {
@@ -3539,7 +3659,6 @@ function openSessionDetailModal(sessionId) {
 
     const titleEl = document.getElementById('sessionModalTitle');
     const subjEl = document.getElementById('sessionModalSubject');
-    const metaLineEl = document.getElementById('sessionModalMetaLine');
     const actionsEl = document.getElementById('sessionModalActions');
     const doneNoticeEl = document.getElementById('sessionModalDoneNotice');
     const unmarkBtn = document.getElementById('sessionModalUnmarkBtn');
@@ -3551,17 +3670,9 @@ function openSessionDetailModal(sessionId) {
         subjEl.style.display = s.subject ? 'block' : 'none';
     }
 
-    const logged = getSessionLoggedMins(s);
-    if (metaLineEl) {
-        const parts = [];
-        if (s['Ngày']) parts.push(s['Ngày']);
-        if (s['Khung giờ']) parts.push(s['Khung giờ']);
-        if (s.duration_min > 0) parts.push(`${s.duration_min} phút`);
-        if (s.locked) parts.push('📌 Đã ghim');
-        if (!s.completed && logged > 0) parts.push(`Đã học ${logged}/${s.duration_min}p`);
-        metaLineEl.textContent = parts.join(' · ');
-    }
+    syncSessionModalMetaAndPin(s);
 
+    const logged = getSessionLoggedMins(s);
     if (s.completed) {
         if (actionsEl) actionsEl.style.display = 'none';
         if (doneNoticeEl) doneNoticeEl.style.display = 'block';
@@ -3597,11 +3708,10 @@ function renderSessionEditSlot(s) {
     const curDate = s.date_iso || todayStr;
     const curStart = Number.isFinite(s.start_min) ? s.start_min : 19 * 60;
     const curDur = [30, 60, 90, 120].includes(Number(s.duration_min)) ? Number(s.duration_min) : 60;
-    let lockState = Boolean(s.locked);
 
     const title = document.createElement('div');
     title.style.cssText = 'font-family:var(--font-heading); font-size:0.84rem; font-weight:700; color:var(--text-primary); margin-bottom:10px;';
-    title.textContent = 'Chỉnh giờ & Ghim buổi học';
+    title.textContent = 'Chỉnh giờ buổi học';
     slot.appendChild(title);
 
     const grid = document.createElement('div');
@@ -3658,30 +3768,6 @@ function renderSessionEditSlot(s) {
     grid.append(fDate, fStart, fDur);
     slot.appendChild(grid);
 
-    const lockRow = document.createElement('div');
-    lockRow.className = 'session-edit-lock-row';
-    const lockTxt = document.createElement('div');
-    lockTxt.className = 'session-edit-lock-label';
-    lockTxt.innerHTML = '📌 Ghim buổi học này<span class="session-edit-lock-sub">Giữ nguyên khung giờ khi Xếp lại phần còn lại</span>';
-
-    const lockBtn = document.createElement('button');
-    lockBtn.type = 'button';
-    lockBtn.id = 'sessionEditLockToggle';
-    lockBtn.className = 'toggle-switch' + (lockState ? ' on' : '');
-    lockBtn.setAttribute('role', 'switch');
-    lockBtn.setAttribute('aria-checked', String(lockState));
-    lockBtn.setAttribute('aria-label', 'Ghim buổi học này');
-    const knob = document.createElement('span');
-    knob.className = 'toggle-switch-knob';
-    lockBtn.appendChild(knob);
-
-    const setLockVisual = (on) => {
-        lockState = Boolean(on);
-        lockBtn.classList.toggle('on', lockState);
-        lockBtn.setAttribute('aria-checked', String(lockState));
-    };
-    lockBtn.onclick = () => setLockVisual(!lockState);
-
     const warnBox = document.createElement('div');
     warnBox.id = 'sessionEditWarning';
     warnBox.style.cssText = 'display:none; margin-top:10px; padding:8px 10px; border-radius:var(--radius-md); background:var(--warning-soft); border:1px solid rgba(217,119,6,0.32); color:var(--warning-text); font-size:0.81rem; line-height:1.4;';
@@ -3709,7 +3795,6 @@ function renderSessionEditSlot(s) {
 
     [iDate, iStart, iDur].forEach(el => {
         el.addEventListener('change', () => {
-            if (!lockState) setLockVisual(true);
             updateEditFeedback();
         });
     });
@@ -3818,8 +3903,12 @@ function saveSessionManualEdit() {
     const dateIso = document.getElementById('sessionEditDate')?.value || '';
     const startMin = parseInt(document.getElementById('sessionEditStart')?.value || '0', 10);
     const durationMin = parseInt(document.getElementById('sessionEditDuration')?.value || '60', 10);
-    const lockBtn = document.getElementById('sessionEditLockToggle');
-    const isLocked = Boolean(lockBtn && lockBtn.classList.contains('on'));
+    const pinBtn = document.getElementById('modalPinToggleBtn');
+    const curLocked = Boolean((pinBtn && pinBtn.classList.contains('is-pinned')) || s.locked);
+    const timeChanged = (dateIso !== (s.date_iso || ''))
+        || (startMin !== Number(s.start_min))
+        || (durationMin !== Number(s.duration_min));
+    const isLocked = timeChanged ? true : curLocked;
     const errBox = document.getElementById('sessionEditError');
 
     const check = validateManualSessionEdit(s, dateIso, startMin, durationMin);
@@ -3837,10 +3926,20 @@ function saveSessionManualEdit() {
     const dayLabel = dayDisplayFromIso(dateIso);
     const slotLabel = `${fmtHMFromMin(startMin)}–${fmtHMFromMin(endMin)}`;
 
+    let updatedSession = {
+        ...s,
+        'Ngày': dayLabel,
+        'Khung giờ': slotLabel,
+        date_iso: dateIso,
+        start_min: startMin,
+        end_min: endMin,
+        duration_min: durationMin,
+        locked: isLocked
+    };
     for (let i = 0; i < state.scheduleResult.length; i++) {
         const norm = normalizeScheduleSession(state.scheduleResult[i], i);
         if (norm && norm.session_id === sid) {
-            state.scheduleResult[i] = {
+            updatedSession = {
                 ...norm,
                 'Ngày': dayLabel,
                 'Khung giờ': slotLabel,
@@ -3850,6 +3949,7 @@ function saveSessionManualEdit() {
                 duration_min: durationMin,
                 locked: isLocked
             };
+            state.scheduleResult[i] = updatedSession;
             break;
         }
     }
@@ -3857,17 +3957,7 @@ function saveSessionManualEdit() {
     const c = normalizeScheduleConstraints(state.scheduleConstraints);
     const filteredLocked = c.lockedSessions.filter(lk => lk && lk.session_id !== sid);
     if (isLocked) {
-        filteredLocked.push({
-            session_id: sid,
-            task_index: s.task_index,
-            task_title: s.task_title || s['Nội dung'] || '',
-            subject: s.subject || '',
-            date_iso: dateIso,
-            start_min: startMin,
-            end_min: endMin,
-            duration_min: durationMin,
-            locked: true
-        });
+        filteredLocked.push(buildLockedSessionRecord(updatedSession));
     }
     state.scheduleConstraints = {
         lockedSessions: filteredLocked,
@@ -3877,6 +3967,7 @@ function saveSessionManualEdit() {
 
     saveScheduleConstraints();
     saveScheduleResultLocal();
+    syncSessionModalMetaAndPin(updatedSession);
 
     let autoExpandedRange = false;
     if ((startMin < 6 * 60 || endMin > 22 * 60 + 30) && userSettings.weekRange !== 'extended') {
@@ -3886,8 +3977,8 @@ function saveSessionManualEdit() {
         autoExpandedRange = true;
     }
 
-    pendingManualEdits += 1;
-    renderWeekRescheduleBar();
+    pendingManualEditIds.add(sid);
+    syncPendingManualEditsCount();
     closeSessionDetailModal();
     refreshDashboardAndAnalytics();
     emit('scheduleUpdated');
@@ -5834,8 +5925,7 @@ function resetWorkspaceForAccountSwitch() {
     state.sessionLoggedMins = {};
     state.freeFocusTarget = '';
     state.lastScheduleSnapshot = null;
-    pendingManualEdits = 0;
-    renderWeekRescheduleBar();
+    clearPendingManualEdits();
     clearInterval(pomo.timerId);
     pomo.running = false;
     pomo.activeSessionId = null;
@@ -6040,8 +6130,7 @@ function clearPersonalData(message, wipeAll = false) {
     state.sessionLoggedMins = {};
     state.freeFocusTarget = '';
     state.lastScheduleSnapshot = null;
-    pendingManualEdits = 0;
-    renderWeekRescheduleBar();
+    clearPendingManualEdits();
     clearInterval(pomo.timerId);
     pomo.running = false;
     pomo.activeSessionId = null;

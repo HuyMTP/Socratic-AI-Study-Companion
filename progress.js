@@ -1,6 +1,6 @@
 // ============================================================
 // ai.study - Gói C: mô hình tiến độ học
-//   - điểm XP và chuỗi ngày học
+//   - bộ đếm siêng năng (tổng ngày đã học & chuỗi ngày liên tiếp theo giờ địa phương)
 //   - hàng đợi ôn tập giãn cách theo hệ thống hộp Leitner
 //   - đồng bộ tiến độ lên Supabase (khi đã đăng nhập)
 // Chạy sau app.js, trước quiz.js
@@ -9,28 +9,66 @@ const PROGRESS_KEY = 'aistudy.progress';
 const REVIEW_INTERVALS = { 1: 1, 2: 3, 3: 7, 4: 14 };   // số ngày chờ ở mỗi hộp trước lần ôn kế tiếp
 const MAX_BOX = 4;
 const MAX_REVIEW_ITEMS = 150;                            // phải khớp với backend (app.py)
-const XP = { attempt: 2, correct: 3, calibExact: 5, calibClose: 2, focus: 10, reviewAttempt: 2, reviewCorrect: 3 };
-const RANK_XP = 100;                                     // mỗi 100 XP lên một bậc
+const MAX_STUDY_DATES = 730;                             // đồng bộ với PROGRESS_MAX_STUDY_DATES ở backend
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SYNC_DELAY_MS = 2000;
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
+// ---------- Ngày tháng (00:00 – 23:59 theo giờ địa phương, không dùng UTC) ----------
+function ymd(d = new Date()) {
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+function isValidLocalYmd(s) {
+    if (typeof s !== 'string' || !YMD_RE.test(s.trim())) return false;
+    const [y, m, day] = s.trim().split('-').map(Number);
+    const dt = new Date(y, m - 1, day);
+    return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === day;
+}
+function addDaysYmd(s, n) {
+    const [y, m, d] = s.split('-').map(Number);
+    return ymd(new Date(y, m - 1, d + n));
+}
+
+function normalizeStudyDates(rawStudyDates, legacyActivity, legacyStreak = 0) {
+    const set = new Set();
+    [rawStudyDates, legacyActivity].forEach(arr => {
+        if (!Array.isArray(arr)) return;
+        arr.forEach(item => {
+            const s = typeof item === 'string' ? item.trim() : '';
+            if (isValidLocalYmd(s)) set.add(s);
+        });
+    });
+    const safeStreak = Math.min(365, Math.max(0, Math.round(Number(legacyStreak) || 0)));
+    if (safeStreak > 0 && set.size < safeStreak) {
+        const today = ymd();
+        let cursor = set.has(today) ? today : addDaysYmd(today, -1);
+        let guard = 0;
+        while (set.size < safeStreak && guard < 400) {
+            set.add(cursor);
+            cursor = addDaysYmd(cursor, -1);
+            guard++;
+        }
+    }
+    return Array.from(set).sort().slice(-MAX_STUDY_DATES);
+}
+
 // ---------- Mô hình dữ liệu ----------
 function emptyProgress() {
-    return { v: 1, owner: null, updatedAt: 0, levels: {}, history: [], xp: 0, activity: [], review: [], mastered: 0 };
+    return { v: 1, owner: null, updatedAt: 0, levels: {}, history: [], studyDates: [], review: [], mastered: 0 };
 }
 
 function normalizeProgress(p) {
     const base = emptyProgress();
     if (!p || typeof p !== 'object') return base;
+    // Bỏ qua các trường cũ xp/level nếu dữ liệu trước đây còn lưu để tương thích ngược 100%
     const out = {
         v: 1,
         owner: typeof p.owner === 'string' ? p.owner : null,
         updatedAt: Number(p.updatedAt) || 0,
         levels: (p.levels && typeof p.levels === 'object' && !Array.isArray(p.levels)) ? p.levels : base.levels,
         history: Array.isArray(p.history) ? p.history : base.history,
-        xp: Number(p.xp) || 0,
-        activity: Array.isArray(p.activity) ? p.activity : base.activity,
+        studyDates: normalizeStudyDates(p.studyDates, p.activity, Number(p.streak) || 0),
         review: Array.isArray(p.review) ? p.review : base.review,
         mastered: Number(p.mastered) || 0
     };
@@ -51,7 +89,7 @@ let progress = normalizeProgress(storageGet(localStorage, PROGRESS_KEY));
 function touchProgress() {
     progress.updatedAt = Date.now();
     progress.history = progress.history.slice(-100);
-    progress.activity = progress.activity.slice(-120);
+    progress.studyDates = normalizeStudyDates(progress.studyDates);
     storageSet(localStorage, PROGRESS_KEY, progress);
     scheduleSyncUp();
 }
@@ -59,13 +97,6 @@ function touchProgress() {
 function resetProgress(removeStored) {
     progress = emptyProgress();
     if (removeStored) storageRemove(localStorage, PROGRESS_KEY);
-}
-
-// ---------- Ngày tháng (dạng YYYY-MM-DD theo giờ máy) ----------
-function ymd(d = new Date()) { return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; }
-function addDaysYmd(s, n) {
-    const [y, m, d] = s.split('-').map(Number);
-    return ymd(new Date(y, m - 1, d + n));
 }
 
 // ---------- Ôn tập giãn cách (Leitner) ----------
@@ -126,31 +157,22 @@ function reviewForecast(days = 7, from = ymd()) {
     return out;
 }
 
-// ---------- XP, chuỗi ngày ----------
-function awardXp(n) {
-    n = Math.max(0, Math.round(n));
-    progress.xp += n;
-    return n;
+// ---------- Bộ đếm siêng năng (00:00 – 23:59 giờ địa phương) ----------
+function recordActivity(day = ymd()) {
+    const cleanDay = isValidLocalYmd(day) ? day.trim() : ymd();
+    progress.studyDates = normalizeStudyDates([...(progress.studyDates || []), cleanDay]);
 }
-function quizXp(correct, total, predicted) {
-    let bonus = 0;
-    if (typeof predicted === 'number' && Number.isFinite(predicted)) {
-        const diff = Math.abs(predicted - correct);
-        bonus = diff === 0 ? XP.calibExact : diff === 1 ? XP.calibClose : 0;
-    }
-    return total * XP.attempt + correct * XP.correct + bonus;
+function totalStudyDays() {
+    return Array.isArray(progress.studyDates) ? progress.studyDates.length : 0;
 }
-function rankInfo() {
-    return { rank: 1 + Math.floor(progress.xp / RANK_XP), into: progress.xp % RANK_XP, need: RANK_XP };
-}
-function recordActivity() {
-    const t = ymd();
-    if (!progress.activity.includes(t)) progress.activity.push(t);
-}
-// Chuỗi vẫn còn nếu hôm qua có học (chưa học hôm nay không làm mất chuỗi)
+// Chuỗi liên tiếp: giữ nguyên từ hôm qua nếu hôm nay (00:00–23:59) chưa học;
+// sang ngày mới mà hôm trước bỏ học -> reset về 0
 function currentStreak(today = ymd()) {
-    const days = new Set(progress.activity);
-    let d = days.has(today) ? today : addDaysYmd(today, -1);
+    const days = new Set(Array.isArray(progress.studyDates) ? progress.studyDates : []);
+    if (!days.size) return 0;
+    const start = days.has(today) ? today : addDaysYmd(today, -1);
+    if (!days.has(start)) return 0;
+    let d = start;
     let n = 0;
     while (days.has(d)) { n++; d = addDaysYmd(d, -1); }
     return n;
@@ -167,7 +189,12 @@ let syncTimer = null, syncWarned = false;
 function cloudReady() { return !!(state.session && state.session.access_token && state.session.user_id); }
 function hasProgressContent(p) {
     if (!p || typeof p !== 'object') return false;
-    if ((Array.isArray(p.history) && p.history.length) || (Array.isArray(p.review) && p.review.length) || p.xp) return true;
+    if (
+        (Array.isArray(p.history) && p.history.length)
+        || (Array.isArray(p.review) && p.review.length)
+        || (Array.isArray(p.studyDates) && p.studyDates.length)
+        || (Array.isArray(p.activity) && p.activity.length)
+    ) return true;
     if (Array.isArray(p.scheduleResult) && p.scheduleResult.length) return true;
     if (p.scheduleConstraints && (
         (p.scheduleConstraints.lockedSessions && p.scheduleConstraints.lockedSessions.length) ||
@@ -252,13 +279,12 @@ onEvent('dataCleared', () => {
     emit('progressChanged');
 });
 onEvent('focusDone', payload => {
-    const gained = awardXp(XP.focus);
     recordActivity();
     touchProgress();
     if (payload && payload.sessionCompleted) {
-        showToast(`🧠 Đã điểm danh hoàn thành buổi học! +${gained} XP.`);
+        showToast('✅ Đã điểm danh hoàn thành buổi học!');
     } else {
-        showToast(`🧠 Xong phiên tập trung! +${gained} XP. Vào mục Quiz để tự kiểm tra nhé.`);
+        showToast('🧠 Hoàn thành phiên tập trung! Vào mục Quiz để tự kiểm tra nhé.');
     }
 });
 window.addEventListener('DOMContentLoaded', () => { if (cloudReady()) syncDown(); });

@@ -830,13 +830,36 @@
         /* ==================== DASHBOARD "HÔM NAY" GỌN NHẸ ==================== */
         .today-progress-bar {
             display: flex;
-            gap: 16px;
+            gap: 10px;
             flex-wrap: wrap;
             align-items: center;
             padding-bottom: 14px;
             margin-bottom: 16px;
             border-bottom: 1px solid var(--border-subtle);
             font-size: 0.88rem;
+        }
+        .today-stat-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 12px;
+            border-radius: var(--radius-pill);
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-primary);
+            font-weight: 600;
+            font-size: 0.84rem;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.3;
+        }
+        .today-stat-pill.is-active {
+            background: var(--primary-soft);
+            border-color: var(--primary-soft-border);
+            color: var(--primary);
+        }
+        .today-stat-pill.is-muted {
+            color: var(--text-secondary);
+            font-weight: 500;
         }
         .today-grid-2col {
             display: grid;
@@ -1911,29 +1934,6 @@
             min-height: 40px;
             padding: 8px 10px;
             font-size: 0.88rem;
-        }
-        .session-edit-lock-row {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 12px;
-            margin-top: 12px;
-            padding: 10px 12px;
-            border-radius: var(--radius-md);
-            background: var(--bg-elevated);
-            border: 1px solid var(--border-subtle);
-        }
-        .session-edit-lock-label {
-            font-size: 0.84rem;
-            font-weight: 600;
-            color: var(--text-primary);
-            line-height: 1.35;
-        }
-        .session-edit-lock-sub {
-            display: block;
-            font-size: 0.75rem;
-            font-weight: 400;
-            color: var(--text-muted);
         }
         .session-edit-error {
             margin-top: 10px;
@@ -3783,8 +3783,70 @@
             display: flex;
             align-items: flex-start;
             justify-content: space-between;
-            gap: 12px;
+            gap: 10px;
             margin-bottom: 6px;
+        }
+        .session-detail-title-group {
+            flex: 1;
+            min-width: 0;
+        }
+        .session-title-pin-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            max-width: 100%;
+        }
+        .session-detail-title {
+            font-size: 1.18rem;
+            line-height: 1.32;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+            flex: 0 1 auto;
+            min-width: 0;
+        }
+        .modal-pin-btn {
+            width: 34px;
+            height: 34px;
+            min-width: 34px;
+            min-height: 34px;
+            padding: 0;
+            border-radius: 10px;
+            border: 1px solid var(--border-subtle);
+            background: var(--bg-elevated);
+            color: var(--text-muted);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            cursor: pointer;
+            transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+        }
+        .modal-pin-btn svg {
+            width: 18px;
+            height: 18px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            transition: fill 0.15s ease, stroke-width 0.15s ease;
+        }
+        @media (hover: hover) {
+            .modal-pin-btn:hover {
+                background: var(--primary-soft);
+                border-color: var(--primary-soft-border);
+                color: var(--primary);
+            }
+        }
+        .modal-pin-btn.is-pinned {
+            background: var(--primary-soft);
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+        .modal-pin-btn.is-pinned svg {
+            fill: currentColor;
+            stroke-width: 2.1;
+        }
+        .session-modal-close-btn {
+            flex-shrink: 0;
         }
         .session-detail-subject {
             font-size: 0.84rem;
@@ -4155,14 +4217,45 @@
             line-height: 1.4;
         }
 
-        @media (max-width: 480px) {
+        @media (max-width: 640px) {
             .modal-box.session-detail-modal {
-                padding: 20px 16px;
+                width: calc(100vw - 24px);
                 max-width: calc(100vw - 24px);
+                max-height: 88dvh;
+                overflow-y: auto;
+                overflow-x: hidden;
+                padding: 18px 16px;
             }
+            .session-detail-header {
+                gap: 10px;
+            }
+            .modal-pin-btn,
+            .session-modal-close-btn {
+                width: 40px;
+                height: 40px;
+                min-width: 40px;
+                min-height: 40px;
+            }
+            .session-modal-actions .btn-white-pill,
+            .session-modal-actions .btn-dark-pill {
+                min-height: 44px;
+            }
+            .session-edit-field .finto-input,
+            .session-edit-field .finto-select,
+            .session-edit-save-btn {
+                min-height: 44px;
+                font-size: 16px;
+            }
+        }
+
+        @media (max-width: 480px) {
             .session-modal-actions {
                 flex-direction: column;
                 align-items: stretch;
+            }
+            .session-modal-actions button {
+                width: 100%;
+                min-height: 44px;
             }
             .focus-target-pill {
                 min-height: 40px;
@@ -5082,11 +5175,16 @@
 <div id="sessionDetailModal" class="modal-backdrop" onclick="if(event.target===this) closeSessionDetailModal()">
     <div class="modal-box session-detail-modal" role="dialog" aria-modal="true" aria-labelledby="sessionModalTitle">
         <div class="session-detail-header">
-            <div style="min-width:0;">
-                <h2 id="sessionModalTitle" class="card-title" style="font-size:1.18rem; word-break:break-word;">Chi tiết buổi học</h2>
+            <div class="session-detail-title-group">
+                <div class="session-title-pin-row">
+                    <h2 id="sessionModalTitle" class="card-title session-detail-title">Chi tiết buổi học</h2>
+                    <button type="button" id="modalPinToggleBtn" class="modal-pin-btn" onclick="toggleSessionPinFromModal()" aria-pressed="false" title="Ghim buổi học này" aria-label="Ghim buổi học này">
+                        <svg viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+                    </button>
+                </div>
                 <div id="sessionModalSubject" class="session-detail-subject"></div>
             </div>
-            <button type="button" class="drawer-close-btn" onclick="closeSessionDetailModal()" aria-label="Đóng chi tiết buổi học">×</button>
+            <button type="button" class="drawer-close-btn session-modal-close-btn" onclick="closeSessionDetailModal()" aria-label="Đóng chi tiết buổi học">×</button>
         </div>
 
         <div id="sessionModalMetaLine" class="session-meta-line"></div>

@@ -1,6 +1,6 @@
 // ============================================================
 // ai.study - Gói B: Quiz tự kiểm tra, độ khó thích ứng, màn hình "Hôm nay"
-// Chạy sau app.js và progress.js (dùng lại state, showToast, postJSON, navigateTo, progress, Leitner, XP...)
+// Chạy sau app.js và progress.js (dùng lại state, showToast, postJSON, navigateTo, progress, Leitner...)
 // Có hai chế độ: 'quiz' (tạo câu hỏi mới bằng AI) và 'review' (ôn lại câu đã sai theo lịch giãn cách)
 // ============================================================
 const SCHEDULE_KEY = 'aistudy.schedule';
@@ -16,7 +16,7 @@ PAGE_META['quiz'] = { category: 'Học tập', title: 'Quiz ôn tập' };
 
 let quiz = newQuizState();
 function newQuizState() {
-    return { mode: 'quiz', key: '', level: START_LEVEL, predicted: null, questions: [], index: 0, correct: 0, answered: false, busy: false, reviewed: 0, sessionXp: 0 };
+    return { mode: 'quiz', key: '', level: START_LEVEL, predicted: null, questions: [], index: 0, correct: 0, answered: false, busy: false, reviewed: 0 };
 }
 
 // ---------- Tiện ích ----------
@@ -135,15 +135,22 @@ function renderToday() {
     head.appendChild(actions);
     box.appendChild(head);
 
-    const info = rankInfo(), streak = currentStreak();
+    const totalDays = typeof totalStudyDays === 'function'
+        ? totalStudyDays()
+        : (Array.isArray(progress.studyDates) ? progress.studyDates.length : 0);
+    const streak = currentStreak();
     const stat = makeEl('div');
     stat.className = 'today-progress-bar';
-    stat.appendChild(makeEl('span', `⭐ ${progress.xp} XP · Bậc ${info.rank}`, 'font-weight:700;'));
-    const track = makeEl('div', undefined, 'width:110px; height:6px; border-radius:999px; background:var(--track-bg); overflow:hidden;');
-    track.appendChild(makeEl('div', undefined, `height:100%; width:${Math.round(info.into / info.need * 100)}%; background:var(--primary); border-radius:999px;`));
-    stat.appendChild(track);
-    stat.appendChild(makeEl('span', streak > 0 ? `🔥 ${streak} ngày liên tiếp` : 'Học hôm nay để bắt đầu chuỗi ngày', 'color:var(--text-secondary);'));
-    if (progress.mastered > 0) stat.appendChild(makeEl('span', `🎓 Đã thuộc ${progress.mastered} câu`, 'color:var(--text-secondary);'));
+    const totalEl = makeEl('span', `📅 Đã học ${totalDays} ngày`);
+    totalEl.className = 'today-stat-pill';
+    const streakEl = makeEl('span', `🔥 ${streak} ngày liên tiếp`);
+    streakEl.className = 'today-stat-pill' + (streak > 0 ? ' is-active' : '');
+    stat.append(totalEl, streakEl);
+    if (progress.mastered > 0) {
+        const mastEl = makeEl('span', `🎓 Đã thuộc ${progress.mastered} câu`);
+        mastEl.className = 'today-stat-pill is-muted';
+        stat.appendChild(mastEl);
+    }
     box.appendChild(stat);
 
     const grid = makeEl('div');
@@ -691,7 +698,6 @@ function chooseOption(i) {
     if (quiz.mode === 'review') {
         const r = applyReviewAnswer(q._item, ok);
         quiz.reviewed++;
-        quiz.sessionXp += awardXp(XP.reviewAttempt + (ok ? XP.reviewCorrect : 0));
         recordActivity();
         touchProgress();
         q._after = r.removed ? 'Bạn đã thuộc câu này, nó rời khỏi hàng đợi ôn tập. 🎓' : ok ? `Sẽ gặp lại sau ${REVIEW_INTERVALS[r.box]} ngày.` : 'Sẽ gặp lại vào ngày mai.';
@@ -743,7 +749,7 @@ async function finishReview() {
     show('quizRun', false); show('quizResult', true);
     el('quizScoreText').textContent = `${quiz.correct}/${total} câu đúng`;
     el('quizCalibration').textContent = 'Câu đúng được giãn ra xa hơn (1 → 3 → 7 → 14 ngày), câu sai quay lại vào ngày mai. Ôn đều đặn như vậy giúp nhớ lâu hơn học dồn.';
-    el('quizLevelResult').textContent = `+${quiz.sessionXp} XP · còn ${dueReviewItems().length} câu cần ôn hôm nay.`;
+    el('quizLevelResult').textContent = `Đã hoàn thành lượt ôn tập · còn ${dueReviewItems().length} câu cần ôn hôm nay.`;
     quiz = newQuizState();
     emit('progressChanged');
 }
@@ -762,8 +768,6 @@ async function finishQuiz() {
     } catch (err) {
         showToast('⚠️ Không cập nhật được cấp độ: ' + err.message);
     }
-    const capped = quizzesToday() >= DAILY_QUIZ_SOFT_LIMIT;      // quá số quiz mỗi ngày thì không cộng XP nữa
-    const gained = capped ? 0 : awardXp(quizXp(quiz.correct, total, null));
     progress.levels[quiz.key] = newLevel;
     progress.history.push({ t: Date.now(), key: quiz.key, level: quiz.level, correct: quiz.correct, total: total, predicted: null });
     recordActivity();
@@ -775,7 +779,7 @@ async function finishQuiz() {
     const msg = change === 'up' ? `🎉 Cấp độ tăng lên ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`
         : change === 'down' ? `Cấp độ giảm xuống ${newLevel}/5 (${LEVEL_NAMES[newLevel]}) để câu hỏi vừa sức hơn.`
         : `Cấp độ giữ nguyên ở ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`;
-    el('quizLevelResult').textContent = msg + (capped ? ' Hôm nay bạn đã đủ XP từ quiz, mai ôn tiếp nhé.' : ` +${gained} XP.`);
+    el('quizLevelResult').textContent = msg;
     quiz = newQuizState();
     renderToday();
 }

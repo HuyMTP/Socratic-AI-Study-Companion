@@ -3572,11 +3572,24 @@ def sb_update_avatar(session, avatar_url):
 
 
 # ============================================================
-# 6b. TIẾN ĐỘ HỌC (XP, chuỗi ngày, hàng đợi ôn tập): kiểm tra dữ liệu và đồng bộ Supabase
+# 6b. TIẾN ĐỘ HỌC (chuỗi ngày siêng năng, hàng đợi ôn tập): kiểm tra dữ liệu và đồng bộ Supabase
 # ============================================================
 PROGRESS_MAX_REVIEW = 150          # phải khớp với MAX_REVIEW_ITEMS trong progress.js
+PROGRESS_MAX_STUDY_DATES = 730     # tối đa 2 năm ngày học lưu đồng bộ
 PROGRESS_MAX_BYTES = 450_000       # phải nhỏ hơn giới hạn trong hàm SQL save_my_progress
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+def _valid_ymd_str(val):
+    if not isinstance(val, str):
+        return ""
+    s = val.strip()
+    if not DATE_RE.match(s):
+        return ""
+    try:
+        datetime.strptime(s, "%Y-%m-%d")
+        return s
+    except ValueError:
+        return ""
 
 def _int(x, lo=0, hi=10**9, default=0):
     try:
@@ -3654,7 +3667,12 @@ def sanitize_progress(data):
             history.append({"t": _int(h.get("t")), "key": str(h.get("key", ""))[:150], "level": _int(h.get("level"), 1, 5, 2),
                             "correct": _int(h.get("correct"), 0, 50), "total": _int(h.get("total"), 0, 50),
                             "predicted": _int(h.get("predicted"), 0, 50)})
-    activity = [a for a in (data.get("activity") if isinstance(data.get("activity"), list) else []) if isinstance(a, str) and DATE_RE.match(a)][-120:]
+    raw_dates = []
+    if isinstance(data.get("studyDates"), list):
+        raw_dates.extend(data.get("studyDates"))
+    if isinstance(data.get("activity"), list):
+        raw_dates.extend(data.get("activity"))
+    study_dates = sorted({d for item in raw_dates if (d := _valid_ymd_str(item))})[-PROGRESS_MAX_STUDY_DATES:]
     review = []
     for r in (data.get("review") if isinstance(data.get("review"), list) else [])[:PROGRESS_MAX_REVIEW]:
         if not isinstance(r, dict):
@@ -3675,9 +3693,10 @@ def sanitize_progress(data):
                        "source": str(r.get("source", ""))[:60], "key": str(r.get("key", ""))[:150],
                        "box": _int(r.get("box"), 1, 4, 1), "due": due, "added": _int(r.get("added"))})
     owner = data.get("owner")
+    # Bỏ qua các trường cũ xp/level nếu payload cũ còn gửi lên để tương thích ngược an toàn
     out = {"v": 1, "owner": str(owner)[:60] if isinstance(owner, str) and owner else None,
            "updatedAt": _int(data.get("updatedAt"), 0, 10**14), "levels": levels, "history": history,
-           "xp": _int(data.get("xp"), 0, 10**7), "activity": activity, "review": review,
+           "studyDates": study_dates, "review": review,
            "mastered": _int(data.get("mastered"), 0, 10**6)}
 
     # Các trường đồng bộ mở rộng ở Bộ 3.4 (giữ tương thích ngược nếu bản cũ chưa có)
