@@ -5,6 +5,8 @@
 // ============================================================
 const SCHEDULE_KEY = 'aistudy.schedule';
 const RECENT_QUIZ_Q_KEY = 'aistudy.recentQuizQ';
+const QUIZ_SOURCE_TOPIC = '__topic__';
+const QUIZ_SOURCE_CHAT = '__chat__';
 const QUIZ_N = 5;
 const DAILY_QUIZ_SOFT_LIMIT = 3;       // sau ngần này quiz/ngày, app nhắc "hôm nay đủ rồi"
 const LEVEL_NAMES = { 1: 'Nhớ', 2: 'Hiểu', 3: 'Áp dụng', 4: 'Phân tích', 5: 'Vận dụng cao' };
@@ -33,10 +35,12 @@ function isSameDay(ts, d = new Date()) {
 }
 function quizzesToday() { return progress.history.filter(h => isSameDay(h.t)).length; }
 
-// Khóa tiến độ: mỗi tài liệu (hoặc tài liệu + chủ đề) có cấp độ riêng
+// Khóa tiến độ: mỗi tài liệu (hoặc chủ đề / hội thoại) có cấp độ riêng
 function quizKey(docChoice, topic) {
-    const base = docChoice === '__all__' ? 'Tất cả tài liệu' : docChoice;
     const t = (topic || '').trim().toLowerCase().slice(0, 60);
+    if (docChoice === QUIZ_SOURCE_TOPIC) return t ? `Chủ đề · ${t}` : 'Chủ đề tự do';
+    if (docChoice === QUIZ_SOURCE_CHAT) return t ? `Hội thoại · ${t}` : 'Hội thoại Gia sư AI';
+    const base = docChoice === '__all__' ? 'Tất cả tài liệu' : docChoice;
     return t ? `${base} · ${t}` : base;
 }
 function levelOf(key) { return progress.levels[key] || START_LEVEL; }
@@ -325,16 +329,104 @@ function docOptions() {
     return state.uploadedDocs.map(d => d.name);
 }
 
-function currentChoice() { return el('quizDoc').value; }
+function currentChoice() { return el('quizDoc') ? el('quizDoc').value : QUIZ_SOURCE_TOPIC; }
+
+function getWeakPointsForQuiz(key, docChoice, topic = '') {
+    const rev = (typeof progress !== 'undefined' && progress && Array.isArray(progress.review))
+        ? progress.review
+        : [];
+    if (!rev.length) return [];
+
+    let matched = rev.filter(it => {
+        if (!it || !it.q) return false;
+        if (it.key === key) return true;
+        if (docChoice !== QUIZ_SOURCE_TOPIC && docChoice !== QUIZ_SOURCE_CHAT) {
+            if (docChoice === '__all__') return true;
+            return it.key === docChoice || String(it.key || '').startsWith(docChoice + ' · ');
+        }
+        return false;
+    });
+
+    if (!matched.length && topic && topic.trim()) {
+        const qLow = topic.trim().toLowerCase();
+        matched = rev.filter(it => it && it.q && (
+            String(it.q).toLowerCase().includes(qLow)
+            || String(it.explanation || '').toLowerCase().includes(qLow)
+            || String(it.key || '').toLowerCase().includes(qLow)
+        ));
+    }
+
+    matched.sort((a, b) => {
+        const boxDiff = (Number(a.box) || 1) - (Number(b.box) || 1);
+        if (boxDiff !== 0) return boxDiff;
+        return (Number(b.added) || 0) - (Number(a.added) || 0);
+    });
+
+    const seen = new Set();
+    const out = [];
+    for (const it of matched) {
+        const qTxt = String(it.q || '').replace(/\s+/g, ' ').trim();
+        if (!qTxt) continue;
+        const norm = qTxt.toLowerCase();
+        if (seen.has(norm)) continue;
+        seen.add(norm);
+        const exp = String(it.explanation || '').replace(/\s+/g, ' ').trim();
+        const itemStr = (exp ? `${qTxt} — Lưu ý: ${exp.slice(0, 90)}` : qTxt).slice(0, 200);
+        out.push(itemStr);
+        if (out.length >= 5) break;
+    }
+    return out;
+}
+
+function updateWeakPointsNotice(key, docChoice, topic = '') {
+    const wrap = el('quizWeakWrap');
+    const summary = el('quizWeakSummary');
+    if (!wrap || !summary) return;
+    const weak = getWeakPointsForQuiz(key, docChoice, topic);
+    if (weak.length > 0) {
+        wrap.style.display = 'flex';
+        summary.textContent = `Ưu tiên khắc phục ${weak.length} điểm hay sai gần đây (sinh câu hỏi mới nhắm đúng lỗ hổng)`;
+    } else {
+        wrap.style.display = 'none';
+        summary.textContent = '';
+    }
+}
 
 function updateLevelInfo() {
     const info = el('quizLevelInfo');
-    if (!docOptions().length) { info.textContent = 'Chưa có tài liệu. Bấm "+ Tải file" hoặc mở Tài liệu học để nạp bài giảng.'; return; }
-    const key = quizKey(currentChoice(), el('quizTopic').value);
+    const topicEl = el('quizTopic');
+    const topicLabel = el('quizTopicLabel');
+    const startBtn = el('quizStartBtn');
+    const choice = currentChoice();
+    const topic = topicEl ? topicEl.value : '';
+    const hasDocs = docOptions().length > 0;
+    const hasChat = Array.isArray(state.messages) && state.messages.length > 0;
+
+    if (topicLabel) {
+        topicLabel.textContent = choice === QUIZ_SOURCE_TOPIC
+            ? 'Chủ đề muốn kiểm tra (bắt buộc)'
+            : 'Chủ đề muốn tập trung (không bắt buộc)';
+    }
+
+    const canStart = choice === QUIZ_SOURCE_TOPIC
+        ? Boolean(topic.trim())
+        : (choice === QUIZ_SOURCE_CHAT ? (hasChat || Boolean(topic.trim())) : hasDocs);
+    if (startBtn) startBtn.disabled = !canStart;
+
+    const key = quizKey(choice, topic);
     const level = levelOf(key);
     const n = quizzesToday();
-    info.textContent = `Cấp độ hiện tại: ${level}/5 (${LEVEL_NAMES[level]}).`
-        + (n >= DAILY_QUIZ_SOFT_LIMIT ? ` Hôm nay bạn đã làm ${n} quiz, nghỉ một chút rồi ôn tiếp ngày mai.` : '');
+    if (info) {
+        let prefix = '';
+        if (choice === QUIZ_SOURCE_TOPIC && !topic.trim()) {
+            prefix = 'Chế độ không cần tài liệu: hãy nhập chủ đề bạn muốn tự kiểm tra ở ô trên. ';
+        } else if (choice === QUIZ_SOURCE_CHAT) {
+            prefix = 'Tạo quiz bám sát nội dung vừa trao đổi với Gia sư AI. ';
+        }
+        info.textContent = `${prefix}Cấp độ hiện tại: ${level}/5 (${LEVEL_NAMES[level]}).`
+            + (n >= DAILY_QUIZ_SOFT_LIMIT ? ` Hôm nay bạn đã làm ${n} quiz, nghỉ một chút rồi ôn tiếp ngày mai.` : '');
+    }
+    updateWeakPointsNotice(key, choice, topic);
 }
 
 function renderReviewBox() {
@@ -367,30 +459,77 @@ function renderQuizSetup() {
     renderReviewBox();
     show('quizSetup', true); show('quizLoading', false); show('quizRun', false); show('quizResult', false);
     const sel = el('quizDoc');
+    if (!sel) return;
     const prev = sel.value;
     sel.innerHTML = '';
     const docs = docOptions();
     if (docs.length > 1) { const o = makeEl('option', `Tất cả tài liệu (${docs.length})`); o.value = '__all__'; sel.appendChild(o); }
     docs.forEach(name => { const o = makeEl('option', name); o.value = name; sel.appendChild(o); });
-    if (prev && Array.from(sel.children).some(o => o.value === prev)) sel.value = prev;
-    sel.onchange = updateLevelInfo;
-    el('quizTopic').oninput = updateLevelInfo;
+    if (Array.isArray(state.messages) && state.messages.length > 0) {
+        const chatOpt = makeEl('option', 'Theo hội thoại Gia sư gần nhất');
+        chatOpt.value = QUIZ_SOURCE_CHAT;
+        sel.appendChild(chatOpt);
+    }
+    const topicOpt = makeEl('option', 'Tạo theo chủ đề (không cần tài liệu)');
+    topicOpt.value = QUIZ_SOURCE_TOPIC;
+    sel.appendChild(topicOpt);
 
-    el('quizStartBtn').disabled = !docs.length;
+    if (prev && Array.from(sel.children).some(o => o.value === prev)) {
+        sel.value = prev;
+    } else if (!docs.length) {
+        sel.value = QUIZ_SOURCE_TOPIC;
+    }
+    sel.onchange = updateLevelInfo;
+    if (el('quizTopic')) el('quizTopic').oninput = updateLevelInfo;
     updateLevelInfo();
 }
 
 async function startQuiz() {
     if (quiz.busy) return;
     const docs = state.uploadedDocs;
-    if (!docs.length) { showToast('Hãy tải tài liệu ở mục Tài liệu học trước.', 'warning'); return; }
-
     const choice = currentChoice();
-    const topic = el('quizTopic').value.trim();
-    const chosen = choice === '__all__' ? docs : docs.filter(d => d.name === choice);
-    const context = chosen.map(d => d.content.trim()).join('\n\n').slice(0, MAX_CONTEXT_CHARS);
+    const topic = el('quizTopic') ? el('quizTopic').value.trim() : '';
+    let context = '';
+    let chatHistory = [];
+
+    if (choice === QUIZ_SOURCE_TOPIC) {
+        if (!topic) {
+            showToast('Hãy nhập chủ đề bạn muốn kiểm tra.', 'warning');
+            if (el('quizTopic')) el('quizTopic').focus();
+            return;
+        }
+    } else if (choice === QUIZ_SOURCE_CHAT) {
+        chatHistory = (state.messages || [])
+            .slice(-10)
+            .filter(m => m && m.content)
+            .map(m => ({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.content || '').slice(0, 1200) }));
+        if (!chatHistory.length && !topic) {
+            showToast('Chưa có hội thoại với Gia sư hoặc chủ đề để tạo quiz.', 'warning');
+            return;
+        }
+    } else {
+        if (!docs.length) {
+            showToast('Hãy tải tài liệu ở Tài liệu học hoặc chọn "Tạo theo chủ đề".', 'warning');
+            return;
+        }
+        const chosen = choice === '__all__' ? docs : docs.filter(d => d.name === choice);
+        context = chosen.map(d => d.content.trim()).join('\n\n').slice(0, MAX_CONTEXT_CHARS);
+    }
+
     quiz.key = quizKey(choice, topic);
     quiz.level = levelOf(quiz.key);
+
+    const loadingTitle = el('quizLoading') && el('quizLoading').querySelector('.card-title');
+    if (loadingTitle) {
+        loadingTitle.textContent = choice === QUIZ_SOURCE_CHAT
+            ? 'Đang soạn câu hỏi từ hội thoại...'
+            : (choice === QUIZ_SOURCE_TOPIC ? 'Đang soạn câu hỏi theo chủ đề...' : 'Đang soạn câu hỏi từ tài liệu...');
+    }
+
+    const focusWeakEl = el('quizFocusWeak');
+    const weakPoints = (focusWeakEl && focusWeakEl.checked)
+        ? getWeakPointsForQuiz(quiz.key, choice, topic)
+        : [];
 
     quiz.busy = true;
     show('quizSetup', false); show('quizLoading', true);
@@ -401,7 +540,9 @@ async function startQuiz() {
             topic: topic,
             level: quiz.level,
             n: QUIZ_N,
-            exclude_questions: exclude
+            exclude_questions: exclude,
+            weak_points: weakPoints,
+            chat_history: chatHistory
         });
         if (!data.ok) throw new Error(data.error);
         quiz.questions = (data.questions || []).map(q => ({
@@ -417,6 +558,32 @@ async function startQuiz() {
         renderQuizSetup();
     } finally {
         quiz.busy = false;
+    }
+}
+
+function openQuizFromTutor(opts = {}) {
+    if (quiz.busy) return;
+    const topic = String(opts.topic || '').trim().slice(0, 120);
+    if (typeof navigateTo === 'function') navigateTo('quiz');
+    else renderQuizSetup();
+
+    const sel = el('quizDoc');
+    const docs = docOptions();
+    if (sel) {
+        if (docs.length > 0 && !opts.useChat) {
+            sel.value = docs.length > 1 ? '__all__' : docs[0];
+        } else if (Array.isArray(state.messages) && state.messages.length > 0) {
+            sel.value = QUIZ_SOURCE_CHAT;
+        } else {
+            sel.value = QUIZ_SOURCE_TOPIC;
+        }
+    }
+    if (el('quizTopic')) el('quizTopic').value = topic;
+    updateLevelInfo();
+
+    const startBtn = el('quizStartBtn');
+    if (opts.autoStart && (!startBtn || !startBtn.disabled)) {
+        startQuiz();
     }
 }
 

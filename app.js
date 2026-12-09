@@ -45,6 +45,14 @@ const DEFAULT_SCHEDULER_PREFS = {
     subjectPriority: []
 };
 
+const DEFAULT_TUTOR_STATE = {
+    hint_level: 0,
+    beg_streak: 0,
+    topic_key: '',
+    academic_turns: 0,
+    quiz_suggested_at: 0
+};
+
 // Dữ liệu cốt lõi của trang
 let state = {
     session: null,
@@ -53,6 +61,7 @@ let state = {
     uploadedFileCount: 0,
     uploadedDocs: [],
     messages: [],
+    tutorState: { ...DEFAULT_TUTOR_STATE },
     scheduleResult: [],
     scheduleConstraints: { lockedSessions: [], blockedSlots: [], completedSessions: [] },
     sessionLoggedMins: {},
@@ -132,6 +141,7 @@ function emit(name, ...args) {
 const STORE = {
     tables: 'aistudy.tables',
     chat: 'aistudy.chat',
+    tutorState: 'aistudy.tutorState',
     docs: 'aistudy.docs',
     session: 'aistudy.session',
     schedulerPrefs: 'aistudy.schedulerPrefs',
@@ -168,9 +178,42 @@ function saveLocalSoon() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveLocalNow, 400);
 }
+function normalizeTutorState(raw) {
+    const clampInt = (val, lo, hi) => {
+        const n = parseInt(val, 10);
+        return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : lo;
+    };
+    if (!raw || typeof raw !== 'object') return { ...DEFAULT_TUTOR_STATE };
+    return {
+        hint_level: clampInt(raw.hint_level, 0, 4),
+        beg_streak: clampInt(raw.beg_streak, 0, 5),
+        topic_key: String(raw.topic_key || '').replace(/\s+/g, ' ').trim().slice(0, 100),
+        academic_turns: clampInt(raw.academic_turns, 0, 50),
+        quiz_suggested_at: clampInt(raw.quiz_suggested_at, 0, 50)
+    };
+}
+
+function resetTutorState(full = true) {
+    if (full) {
+        state.tutorState = { ...DEFAULT_TUTOR_STATE };
+        storageRemove(localStorage, STORE.tutorState);
+    } else {
+        const prevTopic = (state.tutorState && state.tutorState.topic_key) ? String(state.tutorState.topic_key) : '';
+        state.tutorState = {
+            hint_level: 0,
+            beg_streak: 0,
+            topic_key: prevTopic,
+            academic_turns: 0,
+            quiz_suggested_at: 0
+        };
+        storageSet(localStorage, STORE.tutorState, state.tutorState);
+    }
+}
+
 function saveLocalNow() {
     storageSet(localStorage, STORE.tables, { timetable: collectTable('ttBody'), deadlines: collectTable('dlBody') });
     storageSet(localStorage, STORE.chat, state.messages.slice(-40));
+    storageSet(localStorage, STORE.tutorState, normalizeTutorState(state.tutorState));
     storageSet(localStorage, STORE.localOwner, state.session && state.session.user_id ? state.session.user_id : null);
     if (!storageSet(localStorage, STORE.docs, state.uploadedDocs) && !quotaWarned) {
         quotaWarned = true;
@@ -220,8 +263,11 @@ function restoreLocalState() {
     }
     const chat = storageGet(localStorage, STORE.chat);
     if (Array.isArray(chat)) {
-        state.messages = chat.filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string');
+        state.messages = chat
+            .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+            .map(m => (m.cta && typeof m.cta === 'object' ? { role: m.role, content: m.content, cta: m.cta } : { role: m.role, content: m.content }));
     }
+    state.tutorState = normalizeTutorState(storageGet(localStorage, STORE.tutorState));
     const docs = storageGet(localStorage, STORE.docs);
     if (Array.isArray(docs)) {
         state.uploadedDocs = docs.filter(d => d && typeof d.name === 'string' && typeof d.content === 'string');
@@ -735,6 +781,12 @@ window.addEventListener('DOMContentLoaded', () => {
     safeInitStep(() => renderDeadlineProgress());
 
     document.addEventListener('visibilitychange', handleFocusVisibilityChange);
+
+    document.querySelectorAll('input[name="ai_mode"]').forEach(r => {
+        r.addEventListener('change', () => {
+            if (r.checked && r.value !== 'Giải thích khái niệm') resetTutorState(false);
+        });
+    });
 
     document.addEventListener('click', e => {
         const target = e && e.target;
@@ -1586,7 +1638,14 @@ function renderChatFromState() {
     if (box) {
         box.innerHTML = '';
         if (state.messages.length === 0) appendTutorGreetingBubble(box);
-        else state.messages.forEach(m => appendBubble('chatBox', m.role, m.content));
+        else {
+            state.messages.forEach((m, idx) => {
+                appendBubble('chatBox', m.role, m.content);
+                if (idx === state.messages.length - 1 && m.role === 'assistant' && m.cta && m.cta.show) {
+                    appendChatQuizCta(m.cta);
+                }
+            });
+        }
     }
     updatePromptSuggestionsVisibility();
 }
@@ -1594,10 +1653,80 @@ function renderChatFromState() {
 function clearChat() {
     state.messages = [];
     storageRemove(localStorage, STORE.chat);
+    resetTutorState(true);
     const box = document.getElementById('chatBox');
     if (box) box.innerHTML = '';
     appendBubble('chatBox', 'assistant', 'Đã làm mới cuộc trò chuyện. Bạn muốn hỏi phần kiến thức nào tiếp theo?');
     updatePromptSuggestionsVisibility();
+}
+
+function appendChatQuizCta(suggestQuiz) {
+    const box = document.getElementById('chatBox');
+    if (!box || !suggestQuiz || !suggestQuiz.show) return;
+    box.querySelectorAll('.chat-quiz-cta').forEach(el => el.remove());
+
+    const topicStr = String(suggestQuiz.topic || (state.tutorState && state.tutorState.topic_key) || '').trim();
+    const fallbackDesc = topicStr
+        ? `Ôn nhanh 5 câu Quiz về ${topicStr}`
+        : 'Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi';
+    const descText = String(suggestQuiz.label || '').trim() || fallbackDesc;
+    const isBegLimit = suggestQuiz.reason === 'beg_limit';
+
+    const card = document.createElement('div');
+    card.className = 'chat-quiz-cta';
+    card.setAttribute('role', 'region');
+    card.setAttribute('aria-label', 'Gợi ý luyện tập Quiz');
+
+    const head = document.createElement('div');
+    head.className = 'chat-quiz-cta-head';
+
+    const textWrap = document.createElement('div');
+    const titleEl = document.createElement('div');
+    titleEl.className = 'chat-quiz-cta-title';
+    titleEl.textContent = isBegLimit ? 'Thử củng cố kiến thức qua Quiz nhanh' : 'Gợi ý ôn tập nhanh';
+    const descEl = document.createElement('div');
+    descEl.className = 'chat-quiz-cta-desc';
+    descEl.textContent = descText;
+    textWrap.append(titleEl, descEl);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'drawer-close-btn';
+    closeBtn.style.cssText = 'width:32px; height:32px; font-size:1.1rem; flex-shrink:0;';
+    closeBtn.setAttribute('aria-label', 'Ẩn gợi ý Quiz');
+    closeBtn.textContent = '×';
+    closeBtn.onclick = () => {
+        card.remove();
+        const lastMsg = state.messages[state.messages.length - 1];
+        if (lastMsg && lastMsg.cta) {
+            delete lastMsg.cta;
+            saveLocalSoon();
+        }
+    };
+    head.append(textWrap, closeBtn);
+
+    const actions = document.createElement('div');
+    actions.className = 'chat-quiz-cta-actions';
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'btn-white-pill btn-sm';
+    startBtn.textContent = 'Làm Quiz 5 câu ngay';
+    startBtn.onclick = () => {
+        if (typeof openQuizFromTutor === 'function') {
+            openQuizFromTutor({
+                topic: topicStr,
+                useChat: !state.uploadedDocs.length,
+                autoStart: true
+            });
+        } else if (typeof navigateTo === 'function') {
+            navigateTo('quiz');
+        }
+    };
+    actions.appendChild(startBtn);
+
+    card.append(head, actions);
+    box.appendChild(card);
+    scrollChatToBottom('chatBox');
 }
 
 function fillChatPrompt(text, triggerBtn) {
@@ -1628,6 +1757,7 @@ function selectChatMode(modeValue) {
         if (isMatch) matched = r;
     });
     if (matched) {
+        if (modeValue !== 'Giải thích khái niệm') resetTutorState(false);
         try { matched.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) { /* bỏ qua */ }
     }
     return Boolean(matched);
@@ -1672,7 +1802,13 @@ async function streamChatReply(payload, onDelta) {
     if (!contentType.includes('text/event-stream')) {
         if (contentType.includes('application/json')) {
             const d = await res.json();
-            if (d && typeof d.reply === 'string') return { reply: d.reply };
+            if (d && typeof d.reply === 'string') {
+                return {
+                    reply: d.reply,
+                    tutorState: (d.tutor_state && typeof d.tutor_state === 'object') ? normalizeTutorState(d.tutor_state) : null,
+                    suggestQuiz: (d.suggest_quiz && typeof d.suggest_quiz === 'object') ? d.suggest_quiz : null
+                };
+            }
         }
         return { fallback: true };
     }
@@ -1686,6 +1822,8 @@ async function streamChatReply(payload, onDelta) {
     let buffer = '';
     let fullText = '';
     let streamError = '';
+    let nextTutorState = null;
+    let suggestQuiz = null;
 
     const processEventBlock = (block) => {
         const dataLines = [];
@@ -1703,6 +1841,12 @@ async function streamChatReply(payload, onDelta) {
         if (typeof evt.error === 'string' && evt.error) {
             streamError = evt.error;
             return;
+        }
+        if (evt.tutor_state && typeof evt.tutor_state === 'object') {
+            nextTutorState = normalizeTutorState(evt.tutor_state);
+        }
+        if (evt.suggest_quiz && typeof evt.suggest_quiz === 'object') {
+            suggestQuiz = evt.suggest_quiz;
         }
         if (typeof evt.delta === 'string' && evt.delta) {
             fullText += evt.delta;
@@ -1743,7 +1887,7 @@ async function streamChatReply(payload, onDelta) {
     if (!fullText.trim()) {
         return { reply: '⚠️ AI không trả về nội dung. Hãy thử hỏi lại.', hasError: true };
     }
-    return { reply: fullText };
+    return { reply: fullText, tutorState: nextTutorState, suggestQuiz };
 }
 
 async function submitChatPrompt(promptText, opts = {}) {
@@ -1770,7 +1914,8 @@ async function submitChatPrompt(promptText, opts = {}) {
         mode: mode,
         level: level,
         context_text: state.contextText,
-        messages: state.messages.slice(-60)
+        messages: state.messages.slice(-60).map(m => ({ role: m.role, content: m.content })),
+        tutor_state: normalizeTutorState(state.tutorState)
     };
 
     let renderTimer = null;
@@ -1795,6 +1940,8 @@ async function submitChatPrompt(promptText, opts = {}) {
 
     try {
         let replyText = '';
+        let nextTutorState = null;
+        let suggestQuiz = null;
         const streamRes = await streamChatReply(payload, scheduleStreamRender);
         clearTimeout(renderTimer);
         renderTimer = null;
@@ -1802,15 +1949,34 @@ async function submitChatPrompt(promptText, opts = {}) {
         if (streamRes && streamRes.fallback) {
             const data = await postJSON('/api/chat', payload);
             replyText = data.reply;
+            if (data.tutor_state && typeof data.tutor_state === 'object') {
+                nextTutorState = normalizeTutorState(data.tutor_state);
+            }
+            if (data.suggest_quiz && typeof data.suggest_quiz === 'object') {
+                suggestQuiz = data.suggest_quiz;
+            }
         } else {
             replyText = streamRes.reply;
+            nextTutorState = streamRes.tutorState || null;
+            suggestQuiz = streamRes.suggestQuiz || null;
         }
 
         setAssistantContent(loadingBubble, replyText);
         if (replyText.startsWith('⚠️') || (streamRes && (streamRes.rateLimited || streamRes.hasError))) {
             state.messages.pop();
         } else {
-            state.messages.push({ role: 'assistant', content: replyText });
+            if (nextTutorState) {
+                state.tutorState = normalizeTutorState(nextTutorState);
+                storageSet(localStorage, STORE.tutorState, state.tutorState);
+            }
+            const assistantMsg = { role: 'assistant', content: replyText };
+            if (suggestQuiz && suggestQuiz.show) {
+                assistantMsg.cta = suggestQuiz;
+            }
+            state.messages.push(assistantMsg);
+            if (suggestQuiz && suggestQuiz.show) {
+                appendChatQuizCta(suggestQuiz);
+            }
         }
     } catch (err) {
         clearTimeout(renderTimer);
@@ -4019,6 +4185,7 @@ function setSession(session) {
 function resetWorkspaceForAccountSwitch() {
     cancelPendingLocalSave();
     state.messages = [];
+    resetTutorState(true);
     state.uploadedDocs = [];
     selectedDocIndex = -1;
     state.scheduleResult = [];
@@ -4218,6 +4385,7 @@ function clearPersonalData(message, wipeAll = false) {
     closeDeleteAccountModal(true);
     setSession(null);
     state.messages = [];
+    resetTutorState(true);
     state.uploadedDocs = [];
     selectedDocIndex = -1;
     state.scheduleResult = [];

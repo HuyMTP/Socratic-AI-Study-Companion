@@ -1489,6 +1489,81 @@
             flex-shrink: 0;
             white-space: nowrap;
         }
+        .quiz-weak-toggle {
+            margin-top: 12px;
+            padding: 10px 12px;
+            border-radius: var(--radius-md);
+            background: var(--bg-elevated);
+            border: 1px solid var(--border-subtle);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-height: 42px;
+            cursor: pointer;
+            transition: border-color 0.15s ease, background-color 0.15s ease;
+        }
+        @media (hover: hover) {
+            .quiz-weak-toggle:hover {
+                border-color: var(--primary-soft-border);
+                background: var(--primary-soft);
+            }
+        }
+        .quiz-weak-toggle input[type="checkbox"] {
+            width: 18px;
+            height: 18px;
+            accent-color: var(--primary);
+            flex-shrink: 0;
+            cursor: pointer;
+        }
+        .quiz-weak-text {
+            font-size: 0.86rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            line-height: 1.4;
+        }
+
+        /* Thẻ CTA chuyển sang Quiz ngay trong khung chat (2.4) */
+        .chat-quiz-cta {
+            align-self: flex-start;
+            width: 100%;
+            max-width: 84%;
+            background: var(--bg-surface);
+            border: 1px solid var(--primary-soft-border);
+            border-radius: var(--radius-lg);
+            padding: 14px 16px;
+            box-shadow: var(--shadow-sm);
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .chat-quiz-cta-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .chat-quiz-cta-title {
+            font-family: var(--font-heading);
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--primary);
+            line-height: 1.35;
+        }
+        .chat-quiz-cta-desc {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            line-height: 1.45;
+            margin-top: 2px;
+        }
+        .chat-quiz-cta-actions {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .chat-quiz-cta-actions .btn-white-pill {
+            min-height: 40px;
+        }
 
         /* ==================== TABLES ==================== */
         .table-wrap {
@@ -3629,6 +3704,29 @@
             .focus-floating-next-actions button {
                 width: 100%;
             }
+            .chat-quiz-cta {
+                max-width: 100%;
+                padding: 12px 14px;
+            }
+            .chat-quiz-cta-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .chat-quiz-cta-actions button {
+                width: 100%;
+                min-height: 42px;
+            }
+            #quizSetup .finto-input,
+            #quizSetup .finto-select,
+            #quizStartBtn,
+            .quiz-upload-quick-btn {
+                min-height: 42px;
+                max-width: 100%;
+            }
+            .quiz-weak-toggle {
+                align-items: flex-start;
+                min-height: 44px;
+            }
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -4159,13 +4257,17 @@
 
                     <div id="quizSetup" class="finto-card">
                         <h3 class="card-title" style="margin-bottom:6px;">Tạo bài kiểm tra 5 câu</h3>
-                        <label for="quizDoc" class="field-label" style="margin-top:8px;">Chọn tài liệu</label>
+                        <label id="quizDocLabel" for="quizDoc" class="field-label" style="margin-top:8px;">Nguồn câu hỏi</label>
                         <div class="quiz-doc-row">
                             <select id="quizDoc" class="finto-select"></select>
                             <button type="button" class="btn-dark-pill quiz-upload-quick-btn" onclick="triggerQuickDocUpload()">+ Tải file</button>
                         </div>
-                        <label for="quizTopic" class="field-label">Chủ đề muốn tập trung (không bắt buộc)</label>
+                        <label id="quizTopicLabel" for="quizTopic" class="field-label">Chủ đề muốn tập trung (không bắt buộc)</label>
                         <input id="quizTopic" class="finto-input" placeholder="Ví dụ: co giãn của cầu" maxlength="120">
+                        <label id="quizWeakWrap" class="quiz-weak-toggle" for="quizFocusWeak" style="display:none;">
+                            <input type="checkbox" id="quizFocusWeak" checked>
+                            <span id="quizWeakSummary" class="quiz-weak-text"></span>
+                        </label>
                         <p id="quizLevelInfo" class="card-caption" style="margin-top:12px;"></p>
                         <button type="button" id="quizStartBtn" class="btn-white-pill" style="width:100%; margin-top:20px;" onclick="startQuiz()">Bắt đầu làm Quiz</button>
                     </div>

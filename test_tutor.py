@@ -1,3 +1,4 @@
+import json
 import sys
 import types
 import unicodedata
@@ -5,14 +6,21 @@ import unicodedata
 import app as backend
 from app import (
     CHAT_CONTEXT_CHARS,
+    DEFAULT_TUTOR_STATE,
     HISTORY_TURNS,
     LEVELS,
     MODES,
+    ChatPayload,
     FileAdapter,
     _extract_docx_blocks,
     _extract_pptx_shapes,
+    advance_tutor_state,
+    api_chat,
+    api_chat_stream,
     build_system_prompt,
+    classify_tutor_intent,
     normalize_history,
+    normalize_tutor_state,
     read_uploaded_file,
     select_chat_context,
 )
@@ -260,3 +268,181 @@ def test_extract_docx_blocks_preserves_order_and_headings():
         "CPU | Bộ xử lý",
         "Đoạn kết sau bảng.",
     ]
+
+
+def test_tutor_state_clamp_and_socratic_4_levels_progression():
+    clamped = normalize_tutor_state({
+        "hint_level": 99,
+        "beg_streak": -4,
+        "topic_key": "  Đệ quy   nhiều tầng  ",
+        "academic_turns": 200,
+        "quiz_suggested_at": -5,
+    })
+    assert clamped == {
+        "hint_level": 4,
+        "beg_streak": 0,
+        "topic_key": "Đệ quy nhiều tầng",
+        "academic_turns": 50,
+        "quiz_suggested_at": 0,
+    }
+
+    st = dict(DEFAULT_TUTOR_STATE)
+    st["topic_key"] = "Đệ quy"
+    for expected_hint in (1, 2, 3, 4, 4):
+        st, intent, suggest = advance_tutor_state(st, "Mình vẫn chưa hiểu lắm", MODES[0])
+        assert intent == "vague_confused"
+        assert st["hint_level"] == expected_hint
+        assert st["beg_streak"] == 0
+        assert suggest is None
+
+    prompt_lvl4 = build_system_prompt(MODES[0], LEVELS[1], "", tutor_state=st, intent="vague_confused")
+    assert "4/4" in prompt_lvl4
+    assert "lỗ hổng kiến thức nền" in prompt_lvl4.lower()
+
+
+def test_tutor_state_specific_question_resets_beg_streak_without_raising_hint():
+    st = {
+        "hint_level": 2,
+        "beg_streak": 4,
+        "topic_key": "Đệ quy",
+        "academic_turns": 1,
+        "quiz_suggested_at": 0,
+    }
+    next_st, intent, _ = advance_tutor_state(
+        st,
+        "Tại sao điều kiện dừng n <= 1 lại quan trọng trong hàm giai thừa?",
+        MODES[0],
+    )
+    assert intent == "specific_question"
+    assert next_st["beg_streak"] == 0
+    assert next_st["hint_level"] == 2
+    assert next_st["academic_turns"] == 2
+
+    prompt = build_system_prompt(MODES[0], LEVELS[1], "", tutor_state=next_st, intent=intent)
+    assert "giải đáp trực tiếp" in prompt.lower()
+
+
+def test_tutor_state_resets_on_mode_switch_and_topic_shift():
+    active = {
+        "hint_level": 3,
+        "beg_streak": 4,
+        "topic_key": "Đệ quy",
+        "academic_turns": 3,
+        "quiz_suggested_at": 0,
+    }
+    # Đổi sang chế độ Tóm tắt tài liệu -> reset cả hint_level và beg_streak
+    st_summary, intent_sum, suggest_sum = advance_tutor_state(active, "Tóm tắt giúp mình trang 2", MODES[1])
+    assert intent_sum == "mode_reset"
+    assert st_summary["hint_level"] == 0
+    assert st_summary["beg_streak"] == 0
+    assert suggest_sum is None
+
+    # Chuyển sang chủ đề hoàn toàn khác -> reset cả hint_level và beg_streak
+    assert classify_tutor_intent("Giải thích giúp mình về cây nhị phân tìm kiếm là gì?", "Đệ quy") == "topic_shift"
+    st_shift, intent_shift, _ = advance_tutor_state(
+        active,
+        "Giải thích giúp mình về cây nhị phân tìm kiếm là gì?",
+        MODES[0],
+    )
+    assert intent_shift == "topic_shift"
+    assert st_shift["hint_level"] == 0
+    assert st_shift["beg_streak"] == 0
+    assert "cây nhị phân" in st_shift["topic_key"].lower()
+
+
+def test_tutor_beg_streak_reaches_5_and_proactive_quiz_suggestion():
+    # Nài nỉ 5 lần liên tục -> kích hoạt suggest_quiz với reason='beg_limit'
+    st = dict(DEFAULT_TUTOR_STATE)
+    beg_msgs = [
+        "Giải hộ mình bài Đệ quy luôn đi",
+        "Cho mình xin đáp án luôn đi",
+        "Làm hộ mình câu này với",
+        "Nói đáp án đúng là gì đi mà",
+        "Đừng hỏi nữa đưa đáp án luôn đi",
+    ]
+    suggest = None
+    for idx, msg in enumerate(beg_msgs, 1):
+        st, intent, suggest = advance_tutor_state(st, msg, MODES[0])
+        assert intent == "beg_answer"
+        assert st["beg_streak"] == idx
+        if idx < 5:
+            assert suggest is None
+
+    assert suggest is not None
+    assert suggest["show"] is True
+    assert suggest["reason"] == "beg_limit"
+    assert suggest["topic"]
+    assert "Quiz" in suggest["label"]
+
+    # Khi chưa xác định được topic -> nhãn dự phòng không bị trống cuối câu
+    st_no_topic = {"hint_level": 3, "beg_streak": 4, "topic_key": "", "academic_turns": 0, "quiz_suggested_at": 0}
+    _, _, fallback_suggest = advance_tutor_state(st_no_topic, "Đọc đáp án đi", MODES[0])
+    assert fallback_suggest["topic"] == ""
+    assert fallback_suggest["label"] == "Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi"
+
+    # Trao đổi học thuật đủ 4 lượt -> gợi ý Quiz chủ động và có cooldown ở lượt 5
+    st_ac = dict(DEFAULT_TUTOR_STATE)
+    suggest_pro = None
+    for turn in range(1, 5):
+        st_ac, intent_ac, suggest_pro = advance_tutor_state(
+            st_ac,
+            "Giải thích giúp mình độ phức tạp của QuickSort với trường hợp trung bình?",
+            MODES[0],
+        )
+        assert intent_ac == "specific_question"
+        if turn < 4:
+            assert suggest_pro is None
+    assert suggest_pro is not None
+    assert suggest_pro["reason"] == "proactive_review"
+
+    st_ac5, _, suggest_5 = advance_tutor_state(st_ac, "Còn trường hợp xấu nhất thì sao?", MODES[0])
+    assert st_ac5["academic_turns"] == 5
+    assert suggest_5 is None
+
+
+def test_api_chat_stream_emits_tutor_state_meta_before_done(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    class _FakeStreamResp:
+        def __init__(self):
+            self.status_code = 200
+            self.encoding = None
+
+        def iter_lines(self, decode_unicode=True):
+            yield 'data: {"candidates": [{"content": {"parts": [{"text": "Gợi ý bước 1."}]}}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    class _FakeSession:
+        def post(self, *a, **kw):
+            return _FakeStreamResp()
+
+    monkeypatch.setattr(backend, "_get_http_session", lambda: _FakeSession())
+    req = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": "Giải hộ mình bài này luôn đi"}],
+        tutor_state={"hint_level": 2, "beg_streak": 4, "topic_key": "Tích phân", "academic_turns": 1, "quiz_suggested_at": 0},
+    )
+    resp = api_chat_stream(req)
+    events = [json.loads(chunk.removeprefix("data:").strip()) for chunk in resp.content]
+    assert events[0] == {"delta": "Gợi ý bước 1."}
+    assert "tutor_state" in events[1]
+    assert events[1]["tutor_state"]["beg_streak"] == 5
+    assert events[1]["suggest_quiz"]["reason"] == "beg_limit"
+    assert events[2] == {"done": True}
+
+    # api_chat khi gửi tutor_state trả về tutor_state mới; khi không gửi (None) vẫn giữ tương thích cũ
+    monkeypatch.setattr(backend, "call_gemini", lambda *a, **kw: "Trả lời test")
+    res_with_state = api_chat(req)
+    assert res_with_state["reply"] == "Trả lời test"
+    assert res_with_state["tutor_state"]["beg_streak"] == 5
+    assert res_with_state["suggest_quiz"]["reason"] == "beg_limit"
+
+    legacy_req = ChatPayload(mode=MODES[0], level=LEVELS[1], context_text="", messages=[{"role": "user", "content": "Hỏi"}])
+    assert api_chat(legacy_req) == {"reply": "Trả lời test"}
