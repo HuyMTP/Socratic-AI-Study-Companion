@@ -4790,7 +4790,7 @@ function syncAccountMenuUI() {
     const dropdown = document.getElementById('accountDropdown');
     const identityRow = document.getElementById('profileIdentityRow');
     const renameForm = document.getElementById('profileRenameForm');
-    const isOpen = Boolean(state.session && accountMenuOpen);
+    const isOpen = Boolean(accountMenuOpen);
 
     if (dropdown) dropdown.classList.toggle('open', isOpen);
     if (btn) btn.setAttribute('aria-expanded', String(isOpen));
@@ -4799,7 +4799,6 @@ function syncAccountMenuUI() {
 }
 
 function openAccountMenu() {
-    if (!state.session) return;
     accountMenuOpen = true;
     syncAccountMenuUI();
 }
@@ -4812,15 +4811,29 @@ function closeAccountMenu() {
 }
 
 function toggleAccountMenu() {
-    if (!state.session) return;
     if (accountMenuOpen) closeAccountMenu();
     else openAccountMenu();
 }
 
 function handleNavbarUserClick(event) {
     if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
-    if (state.session) toggleAccountMenu();
-    else openAuthModal();
+    toggleAccountMenu();
+}
+
+function createNavbarCaretSvg() {
+    const caret = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    caret.setAttribute('class', 'navbar-user-caret');
+    caret.setAttribute('viewBox', '0 0 24 24');
+    caret.setAttribute('fill', 'none');
+    caret.setAttribute('stroke', 'currentColor');
+    caret.setAttribute('stroke-width', '2.2');
+    caret.setAttribute('stroke-linecap', 'round');
+    caret.setAttribute('stroke-linejoin', 'round');
+    caret.setAttribute('aria-hidden', 'true');
+    const caretPath = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    caretPath.setAttribute('points', '6 9 12 15 18 9');
+    caret.appendChild(caretPath);
+    return caret;
 }
 
 function applySessionUI() {
@@ -4828,8 +4841,19 @@ function applySessionUI() {
     const title = document.getElementById('profileStatusTitle');
     const desc = document.getElementById('profileStatusDesc');
     const emailTextEl = document.getElementById('profileEmailText');
+    const authSection = document.getElementById('accountAuthSection');
+    const guestSection = document.getElementById('accountGuestSection');
+    const footerActions = document.getElementById('accountFooterActions');
+    const logoutBtn = document.getElementById('accountLogoutBtn');
+    const dangerZone = document.getElementById('accountDangerZone');
 
     if (state.session) {
+        if (authSection) authSection.style.display = 'block';
+        if (guestSection) guestSection.style.display = 'none';
+        if (footerActions) footerActions.classList.remove('is-guest');
+        if (logoutBtn) logoutBtn.style.display = 'inline-flex';
+        if (dangerZone) dangerZone.style.display = 'block';
+
         const displayName = getDisplayName(state.session);
         const initial = (displayName.trim().charAt(0) || 'U').toUpperCase();
         const avatarUrl = getAvatarUrl(state.session);
@@ -4855,18 +4879,7 @@ function applySessionUI() {
         label.className = 'navbar-user-label';
         label.textContent = displayName;
 
-        const caret = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        caret.setAttribute('class', 'navbar-user-caret');
-        caret.setAttribute('viewBox', '0 0 24 24');
-        caret.setAttribute('fill', 'none');
-        caret.setAttribute('stroke', 'currentColor');
-        caret.setAttribute('stroke-width', '2.2');
-        caret.setAttribute('stroke-linecap', 'round');
-        caret.setAttribute('stroke-linejoin', 'round');
-        caret.setAttribute('aria-hidden', 'true');
-        const caretPath = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
-        caretPath.setAttribute('points', '6 9 12 15 18 9');
-        caret.appendChild(caretPath);
+        const caret = createNavbarCaretSvg();
 
         if (title) title.textContent = displayName;
         if (emailTextEl) {
@@ -4876,6 +4889,7 @@ function applySessionUI() {
         if (desc) desc.textContent = getLastSyncText(state.session);
 
         if (btn) {
+            btn.classList.remove('is-guest');
             btn.classList.add('is-logged-in');
             btn.setAttribute('aria-haspopup', 'menu');
             btn.title = displayName + (state.session.email ? ' (' + state.session.email + ')' : '');
@@ -4883,22 +4897,45 @@ function applySessionUI() {
             btn.append(avatar, label, caret);
         }
     } else {
-        accountMenuOpen = false;
         profileRenameOpen = false;
+        if (authSection) authSection.style.display = 'none';
+        if (guestSection) guestSection.style.display = 'block';
+        if (footerActions) footerActions.classList.add('is-guest');
+        if (logoutBtn) logoutBtn.style.display = 'none';
+        if (dangerZone) dangerZone.style.display = 'none';
+
+        const guestIconWrap = document.createElement('span');
+        guestIconWrap.className = 'navbar-user-avatar';
+        guestIconWrap.setAttribute('aria-hidden', 'true');
+        const guestIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        guestIcon.setAttribute('width', '14');
+        guestIcon.setAttribute('height', '14');
+        guestIcon.setAttribute('viewBox', '0 0 24 24');
+        guestIcon.setAttribute('fill', 'none');
+        guestIcon.setAttribute('stroke', 'currentColor');
+        guestIcon.setAttribute('stroke-width', '2.3');
+        guestIcon.setAttribute('stroke-linecap', 'round');
+        guestIcon.setAttribute('stroke-linejoin', 'round');
+        const p1 = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        p1.setAttribute('d', 'M7 17L17 7');
+        const p2 = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+        p2.setAttribute('points', '8 7 17 7 17 16');
+        guestIcon.append(p1, p2);
+        guestIconWrap.appendChild(guestIcon);
 
         const label = document.createElement('span');
         label.className = 'navbar-user-label';
-        label.textContent = 'Đăng nhập / Đăng ký';
-        const arrow = document.createElement('span');
-        arrow.style.flexShrink = '0';
-        arrow.textContent = '→';
+        label.textContent = 'Đăng nhập';
+
+        const caret = createNavbarCaretSvg();
 
         if (btn) {
             btn.classList.remove('is-logged-in');
-            btn.setAttribute('aria-haspopup', 'dialog');
-            btn.title = 'Đăng nhập / Đăng ký';
+            btn.classList.add('is-guest');
+            btn.setAttribute('aria-haspopup', 'menu');
+            btn.title = 'Tài khoản khách · Mở menu đăng nhập và hiển thị';
             btn.textContent = '';
-            btn.append(label, arrow);
+            btn.append(guestIconWrap, label, caret);
         }
     }
     syncAccountMenuUI();
@@ -4992,10 +5029,14 @@ function clearAuthInputs() {
     if (passEl) passEl.value = '';
 }
 
-function openAuthModal() {
+function openAuthModal(initialTab = null) {
     if (state.session) return;
     closeAccountMenu();
-    clearAuthInputs();
+    if (initialTab === 'login' || initialTab === 'reg') {
+        switchAuthTab(initialTab);
+    } else {
+        clearAuthInputs();
+    }
     const outView = document.getElementById('authLoggedOutView');
     const modal = document.getElementById('authModal');
     if (outView) outView.style.display = 'block';

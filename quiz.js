@@ -130,7 +130,7 @@ function renderToday() {
     head.appendChild(t);
     const actions = makeEl('div', undefined, 'display:flex; gap:8px; flex-wrap:wrap;');
     const quizBtn = makeEl('button', 'Làm quiz 5 câu'); quizBtn.type = 'button'; quizBtn.className = 'btn-white-pill btn-sm'; quizBtn.onclick = () => navigateTo('quiz');
-    const focusBtn = makeEl('button', 'Phiên tập trung'); focusBtn.type = 'button'; focusBtn.className = 'btn-dark-pill btn-sm'; focusBtn.onclick = () => navigateTo('focus-mode');
+    const focusBtn = makeEl('button', 'Góc tập trung'); focusBtn.type = 'button'; focusBtn.className = 'btn-dark-pill btn-sm'; focusBtn.onclick = () => navigateTo('focus-mode');
     actions.append(quizBtn, focusBtn);
     head.appendChild(actions);
     box.appendChild(head);

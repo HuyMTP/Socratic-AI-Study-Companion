@@ -2915,14 +2915,16 @@
         #navbarUserBtn > * {
             pointer-events: none;
         }
-        #navbarUserBtn.is-logged-in {
+        #navbarUserBtn.is-logged-in,
+        #navbarUserBtn.is-guest {
             background: var(--bg-surface);
             color: var(--text-primary);
             border: 1px solid var(--border-subtle);
             padding: 5px 12px 5px 6px;
             gap: 8px;
         }
-        #navbarUserBtn.is-logged-in:hover:not(:disabled) {
+        #navbarUserBtn.is-logged-in:hover:not(:disabled),
+        #navbarUserBtn.is-guest:hover:not(:disabled) {
             background: var(--bg-elevated);
             border-color: var(--border-hover);
         }
@@ -3160,14 +3162,112 @@
         :root[data-font-size="lg"] .account-footer-actions {
             grid-template-columns: 1fr;
         }
+        .account-footer-actions.is-guest {
+            grid-template-columns: 1fr;
+        }
         .account-footer-actions button {
             width: 100%;
-            min-height: 38px;
+            min-height: 40px;
             padding: 8px 10px;
             font-size: 0.8rem;
             white-space: normal;
             line-height: 1.25;
             text-align: center;
+        }
+        .guest-subtitle {
+            font-size: 0.84rem;
+            color: var(--text-secondary);
+            margin-top: 2px;
+            line-height: 1.4;
+        }
+        .guest-notice-box {
+            margin-top: 12px;
+            padding: 12px 13px;
+            border-radius: var(--radius-md);
+            background: var(--warning-soft);
+            border: 1px solid rgba(180, 83, 9, 0.28);
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+        }
+        :root[data-theme="dark"] .guest-notice-box {
+            background: rgba(251, 191, 36, 0.10);
+            border-color: rgba(251, 191, 36, 0.34);
+        }
+        .guest-notice-icon {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            background: #F59E0B;
+            color: #1C1917;
+            font-family: var(--font-heading);
+            font-size: 0.92rem;
+            font-weight: 800;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            margin-top: 1px;
+        }
+        :root[data-theme="dark"] .guest-notice-icon {
+            background: #FBBF24;
+            color: #16181A;
+        }
+        .guest-notice-body {
+            min-width: 0;
+            flex: 1;
+        }
+        .guest-notice-title {
+            font-family: var(--font-heading);
+            font-size: 0.86rem;
+            font-weight: 700;
+            color: var(--warning-text);
+            margin-bottom: 4px;
+        }
+        .guest-notice-text {
+            font-size: 0.8rem;
+            line-height: 1.48;
+            color: var(--warning-text);
+            opacity: 0.94;
+        }
+        .guest-auth-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+            margin-top: 12px;
+        }
+        .guest-auth-actions button {
+            width: 100%;
+            min-height: 40px;
+            padding: 8px 12px;
+            font-size: 0.84rem;
+            font-weight: 700;
+            border-radius: var(--radius-md);
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: background-color 0.15s ease, border-color 0.15s ease, filter 0.15s ease;
+        }
+        .guest-btn-login {
+            background: var(--primary-soft);
+            color: var(--primary);
+            border: 1px solid var(--primary-soft-border);
+        }
+        .guest-btn-login:hover {
+            filter: brightness(0.96);
+        }
+        :root[data-theme="dark"] .guest-btn-login:hover {
+            filter: brightness(1.1);
+        }
+        .guest-btn-register {
+            background: var(--bg-elevated);
+            color: var(--text-primary);
+            border: 1px solid var(--border-subtle);
+        }
+        .guest-btn-register:hover {
+            border-color: var(--border-hover);
+            background: var(--nav-hover-bg);
         }
         .account-export-btn {
             background: var(--bg-elevated);
@@ -4194,14 +4294,13 @@
                     <span id="miniPomoText">25:00</span>
                 </button>
                 <div id="accountMenuWrap" class="account-menu-wrap">
-                    <button type="button" id="navbarUserBtn" class="btn-white-pill" onclick="handleNavbarUserClick(event)" aria-haspopup="dialog" aria-expanded="false" aria-controls="accountDropdown">
-                        <span>Đăng nhập / Đăng ký</span>
-                        <span>→</span>
+                    <button type="button" id="navbarUserBtn" class="btn-white-pill is-guest" onclick="handleNavbarUserClick(event)" aria-haspopup="menu" aria-expanded="false" aria-controls="accountDropdown">
+                        <span class="navbar-user-label">Đăng nhập</span>
                     </button>
 
                     <div id="accountDropdown" class="account-dropdown" role="menu" aria-label="Menu tài khoản và hiển thị" onclick="event.stopPropagation()">
-                        <!-- Phần 1: TÀI KHOẢN -->
-                        <div class="account-dropdown-section">
+                        <!-- Phần 1A: TÀI KHOẢN ĐÃ ĐĂNG NHẬP -->
+                        <div id="accountAuthSection" class="account-dropdown-section" style="display:none;">
                             <div class="account-section-label">Tài khoản</div>
 
                             <div id="profileIdentityRow" class="account-name-row">
@@ -4229,6 +4328,26 @@
                             <div id="profileStatusDesc" class="account-sync-status">Chưa đồng bộ trên thiết bị này</div>
                         </div>
 
+                        <!-- Phần 1B: CHẾ ĐỘ KHÁCH (CHƯA ĐĂNG NHẬP) -->
+                        <div id="accountGuestSection" class="account-dropdown-section">
+                            <div class="account-section-label">Chế độ khách</div>
+                            <div class="account-display-name">Tài khoản khách</div>
+                            <div class="guest-subtitle">Tiến độ chưa được lưu</div>
+
+                            <div class="guest-notice-box" role="note">
+                                <span class="guest-notice-icon" aria-hidden="true">!</span>
+                                <div class="guest-notice-body">
+                                    <div class="guest-notice-title">Chưa có tài khoản?</div>
+                                    <div class="guest-notice-text">Chọn <strong>Đăng ký</strong> để tạo hồ sơ và lưu, đồng bộ tiến độ học tập. Nếu đăng nhập trực tiếp khi chưa có tài khoản, hệ thống sẽ không tìm thấy hồ sơ. Nếu đăng ký hoặc đăng nhập không được, hãy thử trình duyệt hoặc thiết bị khác.</div>
+                                </div>
+                            </div>
+
+                            <div class="guest-auth-actions">
+                                <button type="button" class="guest-btn-login" onclick="openAuthModal('login')">Đăng nhập</button>
+                                <button type="button" class="guest-btn-register" onclick="openAuthModal('reg')">Đăng ký</button>
+                            </div>
+                        </div>
+
                         <div class="account-divider"></div>
 
                         <!-- Phần 2: HIỂN THỊ -->
@@ -4254,18 +4373,18 @@
                         </div>
 
                         <!-- Phần 3: Nút thao tác & Xóa tài khoản -->
-                        <div class="account-footer-actions">
+                        <div id="accountFooterActions" class="account-footer-actions is-guest">
                             <button type="button" id="exportBackupBtn" class="btn-dark-pill account-export-btn" onclick="exportLocalBackupJson()">
                                 <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                                 <span>Xuất dữ liệu (.json)</span>
                             </button>
-                            <button type="button" id="accountLogoutBtn" class="btn-dark-pill account-logout-btn" onclick="logoutUser()">
+                            <button type="button" id="accountLogoutBtn" class="btn-dark-pill account-logout-btn" style="display:none;" onclick="logoutUser()">
                                 <svg class="icon-inline" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
                                 <span>Đăng xuất</span>
                             </button>
                         </div>
 
-                        <div class="account-danger-zone">
+                        <div id="accountDangerZone" class="account-danger-zone" style="display:none;">
                             <button type="button" id="accountDeleteTriggerBtn" class="account-delete-link" onclick="openDeleteAccountModal()">
                                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                                 <span>Xóa tài khoản</span>
