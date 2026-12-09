@@ -3267,9 +3267,9 @@
             width: 100%;
         }
 
-        /* Modal chi tiết buổi học */
+        /* Modal chi tiết buổi học (tối giản) */
         .modal-box.session-detail-modal {
-            max-width: 460px;
+            max-width: 440px;
             padding: 24px;
         }
         .session-detail-header {
@@ -3277,94 +3277,45 @@
             align-items: flex-start;
             justify-content: space-between;
             gap: 12px;
-            margin-bottom: 12px;
+            margin-bottom: 6px;
         }
         .session-detail-subject {
-            font-size: 0.82rem;
+            font-size: 0.84rem;
             font-weight: 600;
             color: var(--text-secondary);
             margin-top: 2px;
         }
-        .session-meta-row {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-bottom: 14px;
-        }
-        .session-meta-chip {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            padding: 4px 10px;
-            border-radius: var(--radius-pill);
-            background: var(--bg-elevated);
-            border: 1px solid var(--border-subtle);
-            font-size: 0.8rem;
-            font-weight: 600;
+        .session-meta-line {
+            font-size: 0.86rem;
             color: var(--text-secondary);
+            margin-bottom: 18px;
             font-variant-numeric: tabular-nums;
-        }
-        .session-status-badge {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            padding: 4px 10px;
-            border-radius: var(--radius-pill);
-            background: var(--bg-elevated);
-            border: 1px solid var(--border-subtle);
-            font-size: 0.8rem;
-            font-weight: 700;
-            color: var(--text-secondary);
-        }
-        .session-status-badge.is-done {
-            background: var(--success-soft);
-            border-color: var(--success);
-            color: var(--success-text);
-        }
-        .session-status-badge.is-progress {
-            background: var(--primary-soft);
-            border-color: var(--primary-soft-border);
-            color: var(--primary);
-        }
-        .session-action-card {
-            background: var(--bg-elevated);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-lg);
-            padding: 14px;
             display: flex;
-            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .session-modal-actions {
+            display: flex;
             gap: 10px;
+            align-items: center;
         }
-        .session-mode-switch {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 6px;
-            padding: 4px;
-            background: var(--bg-base);
-            border: 1px solid var(--border-subtle);
-            border-radius: var(--radius-pill);
+        .session-modal-actions .btn-white-pill {
+            flex: 1;
+            min-height: 42px;
         }
-        .session-mode-btn {
-            min-height: 40px;
-            border: none;
-            border-radius: var(--radius-pill);
-            background: transparent;
-            color: var(--text-secondary);
-            font-size: 0.82rem;
+        .session-modal-actions .btn-dark-pill {
+            min-height: 42px;
+        }
+        .session-done-notice {
+            padding: 12px 14px;
+            border-radius: var(--radius-md);
+            background: var(--success-soft);
+            border: 1px solid var(--success);
+            color: var(--success-text);
+            font-size: 0.88rem;
             font-weight: 600;
-            padding: 6px 10px;
-            cursor: pointer;
-            transition: background-color 0.15s ease, color 0.15s ease;
-        }
-        .session-mode-btn.active {
-            background: var(--bg-surface);
-            color: var(--primary);
-            box-shadow: var(--shadow-sm);
-        }
-        .session-start-btn {
-            width: 100%;
-            min-height: 44px;
-            font-size: 0.94rem;
+            text-align: center;
         }
         .session-edit-slot {
             margin-top: 16px;
@@ -3372,184 +3323,254 @@
             border-top: 1px solid var(--border-subtle);
         }
 
-        /* Banner buổi tập trung & chuyển ca kế tiếp */
-        .focus-session-banner {
-            max-width: 520px;
-            width: 100%;
-            margin: 0 auto 18px;
-            padding: 12px 16px;
-            border-radius: var(--radius-md);
-            background: var(--bg-surface);
-            border: 1px solid var(--border-subtle);
-            box-shadow: var(--shadow-sm);
-            display: none;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-            flex-wrap: wrap;
-            text-align: left;
+        /* Bảng Bài tập — Kiểu A (cột Tiến độ gọn) */
+        .dl-progress-td {
+            vertical-align: middle;
+            min-width: 108px;
         }
-        .focus-session-banner.open { display: flex; }
-        .focus-session-banner-info {
-            min-width: 0;
-            flex: 1 1 200px;
-        }
-        .focus-session-banner-title {
-            font-family: var(--font-heading);
-            font-size: 0.94rem;
-            font-weight: 700;
-            color: var(--text-primary);
-            word-break: break-word;
-        }
-        .focus-session-banner-meta {
-            font-size: 0.8rem;
-            color: var(--text-secondary);
-            margin-top: 2px;
-            font-variant-numeric: tabular-nums;
-        }
-
-        .focus-next-banner {
-            max-width: 560px;
-            width: 100%;
-            margin: 18px auto 0;
-            padding: 14px 16px;
-            border-radius: var(--radius-lg);
-            background: var(--primary-soft);
-            border: 1px solid var(--primary-soft-border);
-            display: none;
-            flex-direction: column;
-            gap: 10px;
-            text-align: left;
-        }
-        .focus-next-banner.open { display: flex; }
-        .focus-next-title {
-            font-family: var(--font-heading);
-            font-size: 0.94rem;
-            font-weight: 700;
-            color: var(--text-primary);
-        }
-        .focus-next-sub {
-            font-size: 0.84rem;
-            color: var(--text-secondary);
-            line-height: 1.45;
-        }
-        .focus-next-actions {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-        .focus-next-actions button {
-            min-height: 40px;
-        }
-
-        .focus-overlay-session-badge {
-            max-width: min(440px, calc(100vw - 32px));
-            padding: 8px 14px;
-            border-radius: var(--radius-pill);
-            background: var(--focus-overlay-surface);
-            border: 1px solid var(--focus-overlay-border);
-            color: var(--focus-overlay-fg);
-            font-size: 0.82rem;
-            font-weight: 600;
-            text-align: center;
-            margin-bottom: 14px;
-            display: none;
-            align-items: center;
-            justify-content: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-        .focus-overlay-session-badge.open { display: inline-flex; }
-        .focus-overlay-next-banner {
-            max-width: min(460px, calc(100vw - 32px));
-            margin-top: 16px;
-            padding: 12px 14px;
-            border-radius: var(--radius-lg);
-            background: var(--focus-overlay-surface);
-            border: 1px solid var(--focus-overlay-border);
-            color: var(--focus-overlay-fg);
-            display: none;
-            flex-direction: column;
-            gap: 8px;
-            text-align: left;
-        }
-        .focus-overlay-next-banner.open { display: flex; }
-        .focus-overlay-next-banner .focus-next-title,
-        .focus-overlay-next-banner .focus-next-sub {
-            color: var(--focus-overlay-fg);
-        }
-
-        /* Tiến độ hoàn thành Deadline & dòng hôm nay */
-        .deadline-progress-list {
+        .dl-inline-progress {
             display: flex;
             flex-direction: column;
-            gap: 10px;
+            gap: 4px;
         }
-        .deadline-progress-item {
-            padding: 12px 14px;
-            border-radius: var(--radius-md);
-            background: var(--bg-elevated);
-            border: 1px solid var(--border-subtle);
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-        .deadline-progress-top {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 10px;
-            flex-wrap: wrap;
-        }
-        .deadline-progress-title {
-            font-family: var(--font-heading);
-            font-size: 0.92rem;
-            font-weight: 700;
-            color: var(--text-primary);
-            min-width: 0;
-            word-break: break-word;
-        }
-        .deadline-progress-meta {
-            display: inline-flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-            font-size: 0.82rem;
+        .dl-inline-progress-text {
+            font-size: 0.78rem;
             font-weight: 600;
             color: var(--text-secondary);
             font-variant-numeric: tabular-nums;
+            white-space: nowrap;
         }
-        .deadline-progress-track {
+        .dl-inline-progress-text.is-done {
+            color: var(--success-text);
+        }
+        .dl-inline-progress-track {
             width: 100%;
-            height: 8px;
+            height: 3px;
             border-radius: 999px;
             background: var(--track-bg);
             overflow: hidden;
         }
-        .deadline-progress-fill {
+        .dl-inline-progress-fill {
             height: 100%;
             border-radius: 999px;
             background: var(--primary);
             transition: width 0.25s ease;
         }
-        .deadline-progress-fill.is-done {
+        .dl-inline-progress-fill.is-done {
             background: var(--success);
         }
-        .deadline-progress-btn {
-            min-height: 36px;
-            padding: 6px 12px;
-            font-size: 0.8rem;
+
+        /* Góc tập trung: 1 dòng pill gọn dưới vòng đồng hồ + popover chọn bài tập */
+        .focus-target-wrap {
+            position: relative;
+            margin-top: 18px;
+            display: inline-flex;
+            flex-direction: column;
+            align-items: center;
+            max-width: min(440px, 100%);
+        }
+        .focus-target-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            max-width: 100%;
+            min-height: 38px;
+            padding: 6px 14px;
+            border-radius: var(--radius-pill);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            color: var(--text-secondary);
+            font-size: 0.84rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+        }
+        @media (hover: hover) {
+            .focus-target-pill:hover {
+                border-color: var(--border-hover);
+                color: var(--text-primary);
+            }
+        }
+        .focus-target-pill.is-active {
+            background: var(--primary-soft);
+            border-color: var(--primary-soft-border);
+            color: var(--primary);
+        }
+        .focus-target-pill-text {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            max-width: 280px;
+        }
+        .focus-target-clear {
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            border: none;
+            background: transparent;
+            color: inherit;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1rem;
+            line-height: 1;
+            flex-shrink: 0;
+        }
+        .focus-target-clear:hover {
+            background: var(--nav-hover-bg);
+        }
+        .focus-target-menu {
+            position: absolute;
+            top: calc(100% + 8px);
+            left: 50%;
+            transform: translateX(-50%);
+            width: min(320px, calc(100vw - 32px));
+            padding: 10px;
+            border-radius: var(--radius-lg);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            box-shadow: var(--shadow-lg);
+            z-index: 80;
+            display: none;
+            flex-direction: column;
+            gap: 6px;
+            text-align: left;
+        }
+        .focus-target-menu.open { display: flex; }
+        .focus-target-menu-input {
+            width: 100%;
+            padding: 8px 11px;
+            font-size: 0.84rem;
+            min-height: 38px;
+        }
+        .focus-target-menu-list {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            max-height: 210px;
+            overflow-y: auto;
+        }
+        .focus-target-option {
+            width: 100%;
+            min-height: 38px;
+            padding: 7px 10px;
+            border-radius: var(--radius-md);
+            border: none;
+            background: transparent;
+            color: var(--text-primary);
+            font-size: 0.83rem;
+            font-weight: 500;
+            text-align: left;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        @media (hover: hover) {
+            .focus-target-option:hover {
+                background: var(--bg-elevated);
+            }
+        }
+        .focus-target-option.is-selected {
+            background: var(--primary-soft);
+            color: var(--primary);
+            font-weight: 700;
+        }
+        .focus-target-option-meta {
+            font-size: 0.74rem;
+            color: var(--text-muted);
+            font-variant-numeric: tabular-nums;
+            flex-shrink: 0;
         }
 
+        .focus-target-wrap.is-overlay {
+            margin-top: 14px;
+        }
+        .focus-target-wrap.is-overlay .focus-target-pill {
+            background: var(--focus-overlay-surface);
+            border-color: var(--focus-overlay-border);
+            color: var(--focus-overlay-fg);
+        }
+        @media (hover: hover) {
+            .focus-target-wrap.is-overlay .focus-target-pill:hover {
+                background: var(--focus-overlay-surface-hover);
+                border-color: var(--focus-overlay-border-hover);
+            }
+        }
+        .focus-target-wrap.is-overlay .focus-target-pill.is-active {
+            background: var(--focus-overlay-surface-hover);
+            border-color: var(--focus-overlay-border-hover);
+            color: var(--focus-overlay-fg);
+        }
+        .focus-target-wrap.is-overlay .focus-target-menu {
+            z-index: 10035;
+        }
+
+        /* Thanh nổi chuyển ca kế tiếp (dùng chung ngoài trang & trong Overlay) */
+        .focus-floating-next {
+            position: fixed;
+            left: 50%;
+            bottom: calc(20px + env(safe-area-inset-bottom));
+            transform: translateX(-50%);
+            width: min(500px, calc(100vw - 24px));
+            padding: 14px 16px;
+            border-radius: var(--radius-lg);
+            background: var(--bg-surface);
+            border: 1px solid var(--primary-soft-border);
+            box-shadow: var(--shadow-lg);
+            z-index: 10040;
+            display: none;
+            flex-direction: column;
+            gap: 10px;
+            text-align: left;
+        }
+        .focus-floating-next.open { display: flex; }
+        .focus-floating-next-title {
+            font-family: var(--font-heading);
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+        .focus-floating-next-sub {
+            font-size: 0.84rem;
+            color: var(--text-secondary);
+            line-height: 1.45;
+        }
+        .focus-floating-next-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .focus-floating-next-actions button {
+            min-height: 40px;
+        }
+
+        /* Dòng buổi tự học trong Tổng quan (nhẹ mắt, bấm cả dòng) */
         .today-session-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 10px;
-            padding: 8px 0;
+            min-height: 40px;
+            padding: 6px 8px;
+            margin: 0 -8px;
             border-bottom: 1px solid var(--border-subtle);
-            flex-wrap: wrap;
+            border-radius: var(--radius-md);
+            transition: background-color 0.14s ease;
+        }
+        .today-session-row.is-clickable {
+            cursor: pointer;
+        }
+        @media (hover: hover) {
+            .today-session-row.is-clickable:hover {
+                background: var(--bg-elevated);
+            }
+            .today-session-row.is-clickable:hover .today-session-play {
+                color: var(--primary);
+            }
         }
         .today-session-text {
             font-size: 0.9rem;
@@ -3562,21 +3583,18 @@
             color: var(--text-muted);
             text-decoration: line-through;
         }
-        .today-session-done {
+        .today-session-check {
+            color: var(--success);
+            font-weight: 800;
+            margin-right: 6px;
+        }
+        .today-session-play {
             font-size: 0.78rem;
-            font-weight: 700;
-            color: var(--success-text);
-            background: var(--success-soft);
-            border: 1px solid var(--success);
-            padding: 3px 10px;
-            border-radius: var(--radius-pill);
-            white-space: nowrap;
+            color: var(--text-muted);
+            flex-shrink: 0;
+            transition: color 0.14s ease;
         }
-        .today-session-btn {
-            min-height: 36px;
-            padding: 6px 12px;
-            font-size: 0.8rem;
-        }
+
         .settings-toggle-sub {
             display: block;
             font-size: 0.78rem;
@@ -3585,23 +3603,30 @@
             line-height: 1.4;
         }
 
-        @media (max-width: 430px) {
+        @media (max-width: 480px) {
             .modal-box.session-detail-modal {
                 padding: 20px 16px;
                 max-width: calc(100vw - 24px);
             }
-            .session-mode-switch {
-                grid-template-columns: 1fr;
-            }
-            .today-session-btn,
-            .deadline-progress-btn {
-                min-height: 40px;
-            }
-            .focus-next-actions {
+            .session-modal-actions {
                 flex-direction: column;
                 align-items: stretch;
             }
-            .focus-next-actions button {
+            .focus-target-pill {
+                min-height: 40px;
+                max-width: calc(100vw - 32px);
+            }
+            .focus-target-pill-text {
+                max-width: calc(100vw - 120px);
+            }
+            .focus-target-option {
+                min-height: 40px;
+            }
+            .focus-floating-next-actions {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .focus-floating-next-actions button {
                 width: 100%;
             }
         }
@@ -3985,8 +4010,6 @@
                 </div>
 
                 <div class="focus-stage">
-                    <div id="focusActiveSessionCard" class="focus-session-banner"></div>
-
                     <div class="focus-ring-wrap">
                         <svg class="focus-ring-svg" viewBox="0 0 240 240" aria-hidden="true">
                             <circle class="focus-ring-track" cx="120" cy="120" r="108"/>
@@ -4004,7 +4027,10 @@
                         <button type="button" id="pomoSwitchPhaseBtn" class="btn-dark-pill" onclick="switchPomodoroPhase()">Nghỉ ngắn (5p)</button>
                     </div>
 
-                    <div id="focusNextSessionBanner" class="focus-next-banner" role="status"></div>
+                    <div id="focusTargetPillWrap" class="focus-target-wrap">
+                        <div id="focusTargetPillSlot"></div>
+                        <div id="focusTargetMenu" class="focus-target-menu" role="menu" aria-label="Chọn bài tập đang làm" onclick="event.stopPropagation()"></div>
+                    </div>
 
                     <div id="focusOutsidePinned" class="focus-outside-pinned"></div>
                 </div>
@@ -4215,7 +4241,6 @@
                         <div style="overflow-x:auto; -webkit-overflow-scrolling: touch;"><div id="weekGrid"></div></div>
                         <p id="weekEmptyHint" class="card-caption" style="margin-top:14px; margin-bottom:0;">Chưa có buổi tự học nào. Vào <button type="button" style="background:none;border:none;color:var(--primary);font-weight:600;cursor:pointer;padding:0;text-decoration:underline;font-family:inherit;font-size:inherit;" onclick="navigateTo('ai-scheduler')">Tạo lịch tự học</button> để xếp lịch ngay.</p>
                     </div>
-                    <div id="weekDeadlineProgressSummary" class="finto-card week-progress-strip" style="margin-top:16px; display:none;"></div>
                 </div>
 
                 <div id="planPanel-study-calendar" class="plan-tab-panel" role="tabpanel">
@@ -4240,7 +4265,6 @@
                 </div>
 
                 <div id="planPanel-tasks-deadlines" class="plan-tab-panel" role="tabpanel">
-                    <div id="deadlineProgressCard" class="finto-card" style="margin-bottom:16px; display:none;"></div>
                     <div class="finto-card">
                         <p class="card-caption">Hỗ trợ dán nhiều dòng từ Excel bằng <strong>Ctrl + V</strong>.</p>
                         <div class="table-wrap">
@@ -4249,8 +4273,9 @@
                                     <tr>
                                         <th>Tên bài tập / Nội dung ôn</th>
                                         <th>Môn học</th>
-                                        <th style="width:140px;">Hạn nộp (dd/mm)</th>
-                                        <th style="width:150px;">Số giờ cần học</th>
+                                        <th style="width:130px;">Hạn nộp (dd/mm)</th>
+                                        <th style="width:120px;">Số giờ cần học</th>
+                                        <th style="width:112px;">Tiến độ</th>
                                         <th style="width:46px;" aria-label="Xóa dòng"></th>
                                     </tr>
                                 </thead>
@@ -4421,14 +4446,14 @@
             <button type="button" class="drawer-close-btn" onclick="closeSessionDetailModal()" aria-label="Đóng chi tiết buổi học">×</button>
         </div>
 
-        <div class="session-meta-row" id="sessionModalMeta"></div>
+        <div id="sessionModalMetaLine" class="session-meta-line"></div>
 
-        <div id="sessionModalActionWrap" class="session-action-card">
-            <div class="session-mode-switch" role="group" aria-label="Chọn kiểu chạy đồng hồ">
-                <button type="button" id="sessionRunModeBlockBtn" class="session-mode-btn active" aria-pressed="true" onclick="setSessionRunMode('block')">Trọn khối này</button>
-                <button type="button" id="sessionRunModePomoBtn" class="session-mode-btn" aria-pressed="false" onclick="setSessionRunMode('pomo')">Chia chặng Pomodoro</button>
+        <div id="sessionModalActionWrap">
+            <div id="sessionModalActions" class="session-modal-actions">
+                <button type="button" id="sessionModalStartBtn" class="btn-white-pill" onclick="startSessionFromModal()">▶ Bắt đầu tập trung</button>
+                <button type="button" id="sessionModalManualDoneBtn" class="btn-dark-pill" onclick="markSessionDoneManually()">✓ Đánh dấu đã xong</button>
             </div>
-            <button type="button" id="sessionModalStartBtn" class="btn-white-pill session-start-btn" onclick="startSessionFromModal()">▶ Bắt đầu tập trung</button>
+            <div id="sessionModalDoneNotice" class="session-done-notice" style="display:none;">✓ Buổi học này đã được điểm danh hoàn thành</div>
         </div>
 
         <!-- Vùng dự phòng cho Bộ 3.2: chỉnh Ngày/Giờ/Thời lượng & công tắc Ghim (locked) -->
@@ -4441,8 +4466,6 @@
     <button type="button" id="focusOverlayCloseBtn" class="focus-overlay-close" onclick="exitFocusOverlay()" aria-label="Thoát chế độ toàn màn hình">×</button>
 
     <div class="focus-overlay-center">
-        <div id="focusOverlaySessionBadge" class="focus-overlay-session-badge"></div>
-
         <div class="focus-ring-wrap is-overlay">
             <svg class="focus-ring-svg" viewBox="0 0 240 240" aria-hidden="true">
                 <circle class="focus-ring-track" cx="120" cy="120" r="108"/>
@@ -4470,8 +4493,12 @@
             <span id="focusMusicBtnLabel" class="focus-music-btn-label">Nhạc nền</span>
         </button>
 
+        <div id="focusOverlayTargetWrap" class="focus-target-wrap is-overlay">
+            <div id="focusOverlayTargetPillSlot"></div>
+            <div id="focusOverlayTargetMenu" class="focus-target-menu" role="menu" aria-label="Chọn bài tập đang làm" onclick="event.stopPropagation()"></div>
+        </div>
+
         <div id="focusPinnedGoal" class="focus-pinned-goal"></div>
-        <div id="focusOverlayNextBanner" class="focus-overlay-next-banner" role="status"></div>
     </div>
 
     <section id="focusMusicPanel" class="focus-music-panel" aria-label="Tìm và phát nhạc nền">
@@ -4524,6 +4551,8 @@
         </div>
     </aside>
 </div>
+
+<div id="focusFloatingNextBar" class="focus-floating-next" role="status" aria-live="polite"></div>
 
 <div id="toastBox" class="toast-container" aria-live="polite"></div>
 

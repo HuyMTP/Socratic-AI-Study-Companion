@@ -156,28 +156,42 @@ function renderToday() {
     if (sessions.length) {
         sessions.forEach(r => {
             const row = document.createElement('div');
-            row.className = 'today-session-row';
+            const isClickable = !r.completed && Boolean(r.session_id);
+            row.className = 'today-session-row' + (isClickable ? ' is-clickable' : '');
+
+            if (r.completed) {
+                const check = document.createElement('span');
+                check.className = 'today-session-check';
+                check.setAttribute('aria-hidden', 'true');
+                check.textContent = '✓';
+                row.appendChild(check);
+            }
 
             const txt = document.createElement('span');
             txt.className = 'today-session-text' + (r.completed ? ' is-done' : '');
             txt.textContent = `${r['Khung giờ']}  ·  ${r['Nội dung']}`;
             row.appendChild(txt);
 
-            if (r.completed) {
-                const doneBadge = document.createElement('span');
-                doneBadge.className = 'today-session-done';
-                doneBadge.textContent = '✓ Đã xong';
-                row.appendChild(doneBadge);
-            } else if (r.session_id) {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = 'btn-dark-pill btn-sm today-session-btn';
-                btn.textContent = '▶ Tập trung';
-                btn.onclick = () => {
+            if (isClickable) {
+                const openSession = () => {
                     if (typeof openSessionDetailModal === 'function') openSessionDetailModal(r.session_id);
                     else if (typeof startScheduledFocusSession === 'function') startScheduledFocusSession(r.session_id);
                 };
-                row.appendChild(btn);
+                row.setAttribute('role', 'button');
+                row.setAttribute('tabindex', '0');
+                row.setAttribute('aria-label', `${r['Khung giờ']} ${r['Nội dung']} — Bấm để xem chi tiết`);
+                row.onclick = openSession;
+                row.onkeydown = (e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openSession();
+                    }
+                };
+                const play = document.createElement('span');
+                play.className = 'today-session-play';
+                play.setAttribute('aria-hidden', 'true');
+                play.textContent = '▶';
+                row.appendChild(play);
             }
             s1.appendChild(row);
         });
