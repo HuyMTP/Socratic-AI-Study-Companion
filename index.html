@@ -1324,15 +1324,19 @@
             overflow-wrap: anywhere;
             word-break: break-word;
         }
+        .msg-bubble-imgs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
         .msg-bubble-img {
             display: block;
-            max-width: min(240px, 100%);
-            max-height: 190px;
-            width: auto;
-            height: auto;
+            width: 88px;
+            height: 88px;
+            max-width: 100%;
             object-fit: cover;
             border-radius: 10px;
-            margin-bottom: 8px;
             border: 1px solid rgba(255, 255, 255, 0.22);
         }
         .msg-image-badge {
@@ -1347,20 +1351,23 @@
             margin-bottom: 6px;
         }
         @media (min-width: 768px) {
-            body.is-page-tutor {
-                height: 100dvh;
-                overflow: hidden;
-            }
+            body.is-page-tutor,
             body.is-page-tutor .app-layout,
             body.is-page-tutor .main-wrapper {
                 height: 100dvh;
+                max-height: 100dvh;
                 overflow: hidden;
             }
+            body.is-page-tutor .topbar {
+                min-height: var(--topbar-h, 64px);
+                flex-shrink: 0;
+            }
             body.is-page-tutor .page-container {
-                flex: 1;
+                flex: 1 1 0;
+                height: calc(100dvh - var(--topbar-h, 64px));
                 min-height: 0;
                 max-width: 1160px;
-                padding: 14px 24px 16px;
+                padding: 12px 24px 14px;
                 display: flex;
                 flex-direction: column;
                 overflow: hidden;
@@ -1368,28 +1375,40 @@
             body.is-page-tutor #page-socratic-ai.active {
                 display: flex;
                 flex-direction: column;
-                flex: 1;
+                flex: 1 1 0;
                 min-height: 0;
                 height: 100%;
+                overflow: hidden;
             }
             body.is-page-tutor #page-socratic-ai .page-header {
-                margin-bottom: 12px;
-                padding-bottom: 10px;
+                margin-bottom: 10px;
+                padding-bottom: 8px;
                 flex-shrink: 0;
             }
             body.is-page-tutor .chat-card.chat-single {
                 max-width: 1160px;
                 width: 100%;
-                flex: 1;
+                display: flex;
+                flex-direction: column;
+                flex: 1 1 0;
                 min-height: 0;
                 height: auto;
-                padding: 16px 20px;
+                overflow: hidden;
+                padding: 14px 18px;
+            }
+            body.is-page-tutor .chat-card.chat-single > .card-header,
+            body.is-page-tutor .prompt-suggestions,
+            body.is-page-tutor .chat-controls-bar,
+            body.is-page-tutor .chat-image-preview,
+            body.is-page-tutor .chat-input-bar {
+                flex-shrink: 0;
             }
             body.is-page-tutor #chatBox.chat-messages {
-                flex: 1;
-                min-height: 440px;
+                flex: 1 1 0;
+                min-height: 0;
                 max-height: none;
                 overflow-y: auto;
+                overscroll-behavior: contain;
             }
         }
         .msg-user {
@@ -1543,12 +1562,18 @@
         .chat-image-preview {
             display: flex;
             align-items: center;
-            gap: 10px;
-            padding: 8px 10px;
+            flex-wrap: nowrap;
+            gap: 8px;
+            padding: 10px 10px 8px;
             margin-top: 8px;
             border-radius: var(--radius-md);
             background: var(--bg-elevated);
             border: 1px solid var(--border-subtle);
+            overflow-x: auto;
+            overflow-y: hidden;
+            scrollbar-width: thin;
+            -webkit-overflow-scrolling: touch;
+            flex-shrink: 0;
         }
         .chat-image-preview.is-floating {
             margin: 6px 12px 0;
@@ -1563,43 +1588,47 @@
             flex-shrink: 0;
         }
         .chat-image-thumb {
-            width: 54px;
-            height: 54px;
+            width: 56px;
+            height: 56px;
             object-fit: cover;
-            border-radius: 8px;
+            border-radius: 10px;
             border: 1px solid var(--border-subtle);
             display: block;
         }
         .chat-image-remove {
             position: absolute;
-            top: -6px;
-            right: -6px;
-            width: 22px;
-            height: 22px;
+            top: -5px;
+            right: -5px;
+            width: 20px;
+            height: 20px;
             border-radius: 50%;
             border: 1px solid var(--border-subtle);
             background: var(--bg-surface);
             color: var(--text-primary);
-            font-size: 0.9rem;
+            font-size: 0.85rem;
             line-height: 1;
             display: inline-flex;
             align-items: center;
             justify-content: center;
             cursor: pointer;
             box-shadow: var(--shadow-sm);
+            padding: 0;
         }
         .chat-image-remove:hover {
             border-color: var(--danger);
             color: var(--danger);
         }
-        .chat-image-name {
-            font-size: 0.8rem;
+        .chat-image-count {
+            margin-left: auto;
+            flex-shrink: 0;
+            font-size: 0.74rem;
+            font-weight: 700;
             color: var(--text-secondary);
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            min-width: 0;
-            flex: 1;
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: var(--radius-pill);
+            padding: 2px 8px;
+            font-variant-numeric: tabular-nums;
         }
 
         /* ==================== QUIZ (1 CỘT TRUNG TÂM) ==================== */
@@ -3530,13 +3559,23 @@
             .hours-adjust-row { flex-wrap: wrap; }
             .quiz-doc-row { flex-direction: column; }
 
+            body.is-page-tutor,
+            body.is-page-tutor .app-layout,
+            body.is-page-tutor .main-wrapper,
+            body.is-page-tutor .page-container,
+            body.is-page-tutor #page-socratic-ai.active {
+                height: auto;
+                max-height: none;
+                overflow: visible;
+            }
             .chat-card {
                 height: auto;
-                min-height: calc(100dvh - 150px);
+                min-height: 0;
             }
             .chat-messages {
-                min-height: 52dvh;
-                max-height: none;
+                height: 54dvh;
+                min-height: 320px;
+                max-height: 54dvh;
                 overscroll-behavior: contain;
                 -webkit-overflow-scrolling: touch;
                 padding-right: 4px;
@@ -3828,23 +3867,22 @@
             background: var(--success);
         }
         .dl-check-th {
-            width: 42px;
+            width: 36px;
             text-align: center;
-            padding-left: 6px !important;
-            padding-right: 4px !important;
+            padding: 4px !important;
         }
         .dl-check-td {
-            width: 42px;
+            width: 36px;
             text-align: center;
             vertical-align: middle;
-            padding: 4px !important;
+            padding: 2px !important;
         }
         .dl-check-label {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            width: 36px;
-            height: 36px;
+            width: 32px;
+            height: 32px;
             border-radius: 8px;
             cursor: pointer;
             vertical-align: middle;
@@ -3855,13 +3893,17 @@
                 background: var(--primary-soft);
             }
         }
+        table.finto-table td input.dl-done-check,
         .dl-done-check {
-            width: 16px;
-            height: 16px;
+            width: 16px !important;
+            height: 16px !important;
+            min-width: 16px;
+            min-height: 16px;
+            padding: 0 !important;
             margin: 0;
             accent-color: var(--primary);
             cursor: pointer;
-            border-radius: 5px;
+            border-radius: 4px;
             flex-shrink: 0;
         }
         #dlBody tr.is-row-done td:nth-child(2) input {
@@ -4716,8 +4758,8 @@
                             <h3 class="card-title">Khung giờ Lịch tuần</h3>
                             <p class="card-caption" style="margin-bottom:4px; font-size:0.84rem;">Mở rộng trục giờ để xem thêm các tiết học sáng sớm và tự học khuya.</p>
                             <div class="settings-seg-group" role="group" aria-label="Chọn khung giờ Lịch tuần">
-                                <button type="button" id="weekRangeStdBtn" class="settings-seg-btn active" aria-pressed="true" onclick="setWeekRange('standard')">06:00 – 22:30 (Chuẩn)</button>
-                                <button type="button" id="weekRangeExtBtn" class="settings-seg-btn" aria-pressed="false" onclick="setWeekRange('extended')">05:00 – 24:00 (Mở rộng)</button>
+                                <button type="button" id="weekRangeStdBtn" class="settings-seg-btn active" aria-pressed="true" onclick="setWeekRange('standard')">06:00 – 22:30</button>
+                                <button type="button" id="weekRangeExtBtn" class="settings-seg-btn" aria-pressed="false" onclick="setWeekRange('extended')">05:00 – 24:00</button>
                             </div>
                         </div>
 
@@ -5166,7 +5208,7 @@
     </form>
 </section>
 
-<input type="file" id="chatImageFileInput" accept="image/png,image/jpeg,image/webp" hidden onchange="handleChatImageFileSelect(event)">
+<input type="file" id="chatImageFileInput" accept="image/png,image/jpeg,image/webp" multiple hidden onchange="handleChatImageFileSelect(event)">
 
 <div id="toastBox" class="toast-container" aria-live="polite"></div>
 

@@ -12,6 +12,7 @@ from app import (
     HISTORY_TURNS,
     LEVELS,
     MAX_CHAT_IMAGE_B64_CHARS,
+    MAX_CHAT_IMAGES,
     MODES,
     ChatPayload,
     FileAdapter,
@@ -19,6 +20,7 @@ from app import (
     _extract_docx_blocks,
     _extract_pptx_shapes,
     _validate_chat_image,
+    _validate_chat_images,
     advance_tutor_state,
     api_chat,
     api_chat_stream,
@@ -573,3 +575,80 @@ def test_api_chat_and_stream_forward_multimodal_image_and_reject_invalid(monkeyp
     bad_stream_events = [json.loads(c.removeprefix("data:").strip()) for c in api_chat_stream(bad_req).content]
     assert "error" in bad_stream_events[0] and bad_stream_events[0]["error"].startswith("⚠️")
     assert len(captured_payloads) == before_cnt
+
+
+def test_validate_and_forward_multiple_chat_images_up_to_10(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    b64_list = [base64.b64encode(f"img-{i}".encode("ascii")).decode("ascii") for i in range(MAX_CHAT_IMAGES + 1)]
+
+    ten_imgs = [{"base64": b64_list[i], "mime": "image/jpeg"} for i in range(MAX_CHAT_IMAGES)]
+    parts_10, err_10 = _validate_chat_images(images=ten_imgs)
+    assert err_10 == ""
+    assert len(parts_10) == MAX_CHAT_IMAGES
+
+    eleven_imgs = [{"base64": b64_list[i], "mime": "image/jpeg"} for i in range(MAX_CHAT_IMAGES + 1)]
+    parts_11, err_11 = _validate_chat_images(images=eleven_imgs)
+    assert parts_11 is None
+    assert "tối đa 10 ảnh" in err_11
+
+    captured = []
+
+    class _FakeMultiResp:
+        status_code = 200
+        encoding = None
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": "Đã xem đủ 3 ảnh bài tập."}]}}]}
+
+        def iter_lines(self, decode_unicode=True):
+            yield 'data: {"candidates": [{"content": {"parts": [{"text": "Đang phân tích 3 ảnh..."}]}}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    monkeypatch.setattr(
+        backend,
+        "_get_http_session",
+        lambda: type("_S", (), {"post": lambda self, url, headers=None, json=None, timeout=None, stream=False: (captured.append(json), _FakeMultiResp())[1]})(),
+    )
+
+    three_imgs = [
+        {"base64": b64_list[0], "mime": "image/jpeg"},
+        {"base64": b64_list[1], "mime": "image/png"},
+        {"base64": b64_list[2], "mime": "image/webp"},
+    ]
+    req_multi = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": ""}],
+        images=three_imgs,
+    )
+    out = api_chat(req_multi)
+    assert out["reply"] == "Đã xem đủ 3 ảnh bài tập."
+    last_parts = captured[0]["contents"][-1]["parts"]
+    assert last_parts[0] == {"text": DEFAULT_IMAGE_ONLY_PROMPT}
+    assert last_parts[1:] == [
+        {"inlineData": {"mimeType": "image/jpeg", "data": b64_list[0]}},
+        {"inlineData": {"mimeType": "image/png", "data": b64_list[1]}},
+        {"inlineData": {"mimeType": "image/webp", "data": b64_list[2]}},
+    ]
+
+    stream_ev = [json.loads(c.removeprefix("data:").strip()) for c in api_chat_stream(req_multi).content]
+    assert stream_ev[0] == {"delta": "Đang phân tích 3 ảnh..."}
+    assert len(captured[1]["contents"][-1]["parts"]) == 4
+
+    # 11 ảnh -> từ chối trước khi gọi Gemini
+    before = len(captured)
+    too_many_req = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": "Xem hết ảnh"}],
+        images=eleven_imgs,
+    )
+    assert "tối đa 10 ảnh" in api_chat(too_many_req)["reply"]
+    assert len(captured) == before

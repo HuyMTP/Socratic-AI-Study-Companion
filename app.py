@@ -139,6 +139,7 @@ def _get_http_session():
 
 ALLOWED_CHAT_IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp"}
 MAX_CHAT_IMAGE_B64_CHARS = 2_800_000
+MAX_CHAT_IMAGES = 10
 DEFAULT_IMAGE_ONLY_PROMPT = "Hãy xem hình ảnh này và hướng dẫn mình từng bước nhé."
 
 def _validate_chat_image(image_base64, image_mime=None):
@@ -174,20 +175,53 @@ def _validate_chat_image(image_base64, image_mime=None):
 
     return {"mimeType": mime, "data": clean_b64}, ""
 
-def _build_gemini_body(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None, tools=None, image_part=None):
+def _validate_chat_images(images=None, image_base64=None, image_mime=None):
+    """Kiểm tra tối đa MAX_CHAT_IMAGES ảnh (ưu tiên list images, giữ tương thích image_base64 đơn lẻ)."""
+    if images is not None:
+        if not isinstance(images, list):
+            return None, "⚠️ Danh sách ảnh không hợp lệ."
+        if len(images) > MAX_CHAT_IMAGES:
+            return None, f"⚠️ Chỉ được gửi tối đa {MAX_CHAT_IMAGES} ảnh mỗi lần."
+        parts = []
+        for idx, item in enumerate(images):
+            if not isinstance(item, dict):
+                return None, f"⚠️ Dữ liệu ảnh thứ {idx + 1} không hợp lệ."
+            b64 = item.get("base64") if item.get("base64") is not None else item.get("data")
+            mime = item.get("mime") if item.get("mime") is not None else item.get("mimeType")
+            part, err = _validate_chat_image(b64, mime)
+            if err:
+                return None, err
+            if part:
+                parts.append(part)
+        return parts, ""
+
+    part, err = _validate_chat_image(image_base64, image_mime)
+    if err:
+        return None, err
+    return ([part] if part else []), ""
+
+def _build_gemini_body(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None, tools=None, image_part=None, image_parts=None):
     contents = [
         {"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]}
         for m in messages
     ]
+    all_images = []
+    if isinstance(image_parts, list):
+        for p in image_parts:
+            if isinstance(p, dict) and p.get("mimeType") and p.get("data"):
+                all_images.append(p)
     if isinstance(image_part, dict) and image_part.get("mimeType") and image_part.get("data"):
+        all_images.append(image_part)
+    if all_images:
         for item in reversed(contents):
             if item.get("role") == "user":
-                item["parts"].append({
-                    "inlineData": {
-                        "mimeType": image_part["mimeType"],
-                        "data": image_part["data"],
-                    }
-                })
+                for p in all_images:
+                    item["parts"].append({
+                        "inlineData": {
+                            "mimeType": p["mimeType"],
+                            "data": p["data"],
+                        }
+                    })
                 break
     gen_config = {}
     if not GEMINI_MODEL.startswith("gemini-4"):
@@ -235,7 +269,7 @@ def _log_gemini_usage(kind, start_ts, status_code, attempts, usage=None):
         u.get("cachedContentTokenCount"),
     )
 
-def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None, kind=None, image_part=None):
+def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None, kind=None, image_part=None, image_parts=None):
     """messages: [{"role": "user"|"assistant", "content": "..."}]. Lỗi trả về chuỗi bắt đầu bằng ⚠️.
     json_mode=True yêu cầu AI trả về JSON thuần (dùng cho quiz)."""
     if not _api_key():
@@ -248,6 +282,7 @@ def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, respo
         json_mode=json_mode,
         response_schema=response_schema,
         image_part=image_part,
+        image_parts=image_parts,
     )
     headers = {"x-goog-api-key": _api_key(), "Content-Type": "application/json"}
     url = API_URL.format(model=GEMINI_MODEL)
@@ -300,11 +335,11 @@ def _extract_gemini_parts(parts):
             })
     return "".join(texts), tool_calls
 
-def _call_gemini_with_tools(system_prompt, messages, temperature=0.4, tools=None, kind="chat", image_part=None):
+def _call_gemini_with_tools(system_prompt, messages, temperature=0.4, tools=None, kind="chat", image_part=None, image_parts=None):
     """Gọi Gemini có hỗ trợ function declarations, trả về (text, tool_calls)."""
     if not _api_key():
         return "⚠️ Chưa cấu hình Gemini API Key.", []
-    body = _build_gemini_body(system_prompt, messages, temperature=temperature, tools=tools, image_part=image_part)
+    body = _build_gemini_body(system_prompt, messages, temperature=temperature, tools=tools, image_part=image_part, image_parts=image_parts)
     headers = {"x-goog-api-key": _api_key(), "Content-Type": "application/json"}
     url = API_URL.format(model=GEMINI_MODEL)
     session = _get_http_session()
@@ -341,12 +376,12 @@ def _call_gemini_with_tools(system_prompt, messages, temperature=0.4, tools=None
         reason = data.get("promptFeedback", {}).get("blockReason", "không rõ")
         return f"⚠️ AI không thể trả lời câu hỏi này (lý do: {reason}). Hãy thử diễn đạt lại.", []
 
-def stream_gemini(system_prompt, messages, temperature=0.4, meta_event=None, tools=None, tool_executor=None, image_part=None):
+def stream_gemini(system_prompt, messages, temperature=0.4, meta_event=None, tools=None, tool_executor=None, image_part=None, image_parts=None):
     """Stream SSE từng phần phản hồi từ Gemini. Đóng kết nối sạch sẽ kể cả khi client ngắt giữa chừng."""
     if not _api_key():
         yield f"data: {json.dumps({'error': '⚠️ Chưa cấu hình Gemini API Key.'}, ensure_ascii=False)}\n\n"
         return
-    body = _build_gemini_body(system_prompt, messages, temperature=temperature, tools=tools, image_part=image_part)
+    body = _build_gemini_body(system_prompt, messages, temperature=temperature, tools=tools, image_part=image_part, image_parts=image_parts)
     headers = {"x-goog-api-key": _api_key(), "Content-Type": "application/json"}
     url = STREAM_API_URL.format(model=GEMINI_MODEL)
     session = _get_http_session()
@@ -395,10 +430,14 @@ def stream_gemini(system_prompt, messages, temperature=0.4, meta_event=None, too
 
                 _log_gemini_usage("chat_stream", start_ts, 200, attempt + 1, last_usage)
                 final_meta = dict(meta_event) if isinstance(meta_event, dict) else {}
+                fallback_tutor_state = final_meta.pop("_schedule_fallback_tutor_state", None)
                 if collected_tool_calls and callable(tool_executor):
                     proposal = tool_executor(collected_tool_calls)
                     if proposal:
                         final_meta["schedule_proposal"] = proposal
+                        final_meta["suggest_quiz"] = None
+                        if isinstance(fallback_tutor_state, dict):
+                            final_meta["tutor_state"] = fallback_tutor_state
                         if not emitted:
                             intro_text = (
                                 "Mình đã tính toán phương án điều chỉnh lịch dựa trên yêu cầu của bạn, bạn kiểm tra và xác nhận bên dưới nhé:"
@@ -2458,7 +2497,7 @@ _SCHEDULE_INTENT_RE = re.compile(
     r"\bdoi lich\b|\bchuyen lich\b|\bghim\b|\bbo chan\b|\bgo chan\b|\bchan toi\b|\bchan sang\b|"
     r"\bchan chieu\b|\bchan thu\b|\bban viec\b|\bkhung gio\b|\buu tien\b|\btang gio\b|\bgiam gio\b|"
     r"\bso gio\b|\bngay mai\b|\btuan sau\b|\bthu\s*[2-7]\b|\bt[2-7]\b|\bchu nhat\b|"
-    r"\bhoan thanh\b|\bda xong\b|\blam xong\b|\bxong het\b|\bxong bai\b|\bbo tick\b|\bbo danh dau\b|\bchua xong\b|"
+    r"\bhoan thanh\b|\bda xong\b|\blam xong\b|\bxong het\b|\bxong roi\b|\bxong bai\b|\bbo tick\b|\bbo danh dau\b|\bchua xong\b|"
     r"\d+\s*(?:h|gio|tieng|phut)\b)"
 )
 
@@ -2712,8 +2751,10 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
     })
 
     warn_parts = []
-    if s_min < WINDOWS["Sáng"][0] or e_min > WINDOWS["Tối"][1]:
-        warn_parts.append("Khung giờ ngoài khoảng chuẩn (07:00–22:30). Hãy nghỉ ngơi đủ nhé.")
+    if s_min < WINDOWS["Sáng"][0]:
+        warn_parts.append("Khung giờ này hơi sớm rồi. Hãy nghỉ ngơi đủ nhé.")
+    elif e_min > WINDOWS["Tối"][1] or s_min >= 22 * 60:
+        warn_parts.append("Khung giờ này hơi trễ rồi. Hãy nghỉ ngơi đủ nhé.")
     b_by_date, b_by_wd = _normalize_blocked_slots(blocked_list)
     day_blocked = b_by_date.get(d_date, []) + b_by_wd.get(wd, [])
     if any(_intervals_overlap(s_min, e_min, bs, be) for bs, be in day_blocked):
@@ -3893,6 +3934,7 @@ class ChatPayload(BaseModel):
     schedule_context: Optional[Dict[str, Any]] = None
     image_base64: Optional[str] = None
     image_mime: Optional[str] = None
+    images: Optional[List[Dict[str, str]]] = None
 
 class SchedulePayload(BaseModel):
     timetable: List[List[str]]
@@ -4049,31 +4091,40 @@ async def api_upload(files: List[UploadFile] = File(...)):
 
 def _prepare_chat_with_state(req: ChatPayload):
     if req.mode not in MODE_HINT or req.level not in LEVEL_HINT:
-        return None, None, "⚠️ Chế độ hoặc mức độ không hợp lệ.", None, None, False, None
+        return None, None, "⚠️ Chế độ hoặc mức độ không hợp lệ.", None, None, False, [], None
     if len(req.context_text) > MAX_DOC_CHARS:
-        return None, None, "⚠️ Tài liệu quá dài, hãy xóa bớt tài liệu ở Tài liệu học.", None, None, False, None
-    image_part, img_err = _validate_chat_image(getattr(req, "image_base64", None), getattr(req, "image_mime", None))
+        return None, None, "⚠️ Tài liệu quá dài, hãy xóa bớt tài liệu ở Tài liệu học.", None, None, False, [], None
+    image_parts, img_err = _validate_chat_images(
+        getattr(req, "images", None),
+        getattr(req, "image_base64", None),
+        getattr(req, "image_mime", None),
+    )
     if img_err:
-        return None, None, img_err, None, None, False, None
-    if req.mode in (MODES[1], MODES[2]) and not req.context_text.strip() and not image_part:
-        return None, None, "⚠️ Chế độ này cần tài liệu bài giảng. Hãy mở mục **Tài liệu học** để tải file lên trước nhé!", None, None, False, None
+        return None, None, img_err, None, None, False, [], None
+    if req.mode in (MODES[1], MODES[2]) and not req.context_text.strip() and not image_parts:
+        return None, None, "⚠️ Chế độ này cần tài liệu bài giảng. Hãy mở mục **Tài liệu học** để tải file lên trước nhé!", None, None, False, [], None
     raw_messages = list(req.messages[-MAX_MESSAGES_IN:])
-    if image_part is not None:
+    if image_parts:
         if not raw_messages or not isinstance(raw_messages[-1], dict) or raw_messages[-1].get("role") != "user":
             raw_messages.append({"role": "user", "content": DEFAULT_IMAGE_ONLY_PROMPT})
         elif not str(raw_messages[-1].get("content") or "").strip():
             raw_messages[-1] = {**raw_messages[-1], "content": DEFAULT_IMAGE_ONLY_PROMPT}
     history = normalize_history(raw_messages)
     if not history or history[-1]["role"] != "user":
-        return None, None, "⚠️ Không có câu hỏi hợp lệ để gửi.", None, None, False, None
+        return None, None, "⚠️ Không có câu hỏi hợp lệ để gửi.", None, None, False, [], None
     has_docs = bool(req.context_text.strip())
     chat_ctx = select_chat_context(req.context_text, req.mode, history)
-    next_state, intent, suggest_quiz = advance_tutor_state(
-        getattr(req, "tutor_state", None),
-        history[-1]["content"],
-        req.mode,
-        has_docs=has_docs,
-    )
+    prev_state = normalize_tutor_state(getattr(req, "tutor_state", None))
+    is_schedule_req = _looks_like_schedule_request(history[-1]["content"])
+    if is_schedule_req:
+        next_state, intent, suggest_quiz = dict(prev_state), "schedule", None
+    else:
+        next_state, intent, suggest_quiz = advance_tutor_state(
+            prev_state,
+            history[-1]["content"],
+            req.mode,
+            has_docs=has_docs,
+        )
     sys_prompt = build_system_prompt(
         req.mode,
         req.level,
@@ -4086,14 +4137,14 @@ def _prepare_chat_with_state(req: ChatPayload):
     use_tools = bool(
         isinstance(sched_ctx, dict)
         and req.mode == MODES[0]
-        and (sched_ctx.get("prefer_tools") or _looks_like_schedule_request(history[-1]["content"]))
+        and (sched_ctx.get("prefer_tools") or is_schedule_req)
     )
     if use_tools:
         sys_prompt += "\n" + _build_schedule_tool_prompt_block(sched_ctx)
-    return sys_prompt, history, "", next_state, suggest_quiz, use_tools, image_part
+    return sys_prompt, history, "", next_state, suggest_quiz, use_tools, image_parts, prev_state
 
 def _prepare_chat(req: ChatPayload):
-    sys_prompt, history, err, _, _, _, _ = _prepare_chat_with_state(req)
+    sys_prompt, history, err, _, _, _, _, _ = _prepare_chat_with_state(req)
     return sys_prompt, history, err
 
 @app.post("/api/chat")
@@ -4102,16 +4153,18 @@ def api_chat(req: ChatPayload, request: Request = None):
         allowed, wait_s = _CHAT_LIMITER.allow(_client_key(request))
         if not allowed:
             return _rate_limit_response(wait_s, is_quiz=False)
-    system_prompt, history, err, next_state, suggest_quiz, use_tools, image_part = _prepare_chat_with_state(req)
+    system_prompt, history, err, next_state, suggest_quiz, use_tools, image_parts, prev_state = _prepare_chat_with_state(req)
     if err:
         return {"reply": err}
     proposal = None
     if use_tools:
         reply, tool_calls = _call_gemini_with_tools(
-            system_prompt, history, tools=SCHEDULE_TOOL_DECLARATIONS, kind="chat", image_part=image_part
+            system_prompt, history, tools=SCHEDULE_TOOL_DECLARATIONS, kind="chat", image_parts=image_parts
         )
         if tool_calls:
             proposal = apply_schedule_tool_calls(tool_calls, req.schedule_context)
+            next_state = dict(prev_state)
+            suggest_quiz = None
             if not reply:
                 reply = (
                     "Mình đã tính toán phương án điều chỉnh lịch dựa trên yêu cầu của bạn, bạn kiểm tra và xác nhận bên dưới nhé:"
@@ -4119,7 +4172,7 @@ def api_chat(req: ChatPayload, request: Request = None):
                     else "Yêu cầu chỉnh lịch vừa rồi gặp một số xung đột, bạn kiểm tra chi tiết bên dưới nhé:"
                 )
     else:
-        reply = call_gemini(system_prompt, history, kind="chat", image_part=image_part)
+        reply = call_gemini(system_prompt, history, kind="chat", image_parts=image_parts)
     if getattr(req, "tutor_state", None) is not None or proposal is not None:
         out = {"reply": reply, "tutor_state": next_state, "suggest_quiz": suggest_quiz}
         if proposal is not None:
@@ -4134,12 +4187,13 @@ def api_chat_stream(req: ChatPayload, request: Request = None):
         if not allowed:
             return _rate_limit_response(wait_s, is_quiz=False)
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-    system_prompt, history, err, next_state, suggest_quiz, use_tools, image_part = _prepare_chat_with_state(req)
+    system_prompt, history, err, next_state, suggest_quiz, use_tools, image_parts, prev_state = _prepare_chat_with_state(req)
     if err:
         err_event = f"data: {json.dumps({'error': err}, ensure_ascii=False)}\n\n"
         return StreamingResponse(iter([err_event]), media_type="text/event-stream", headers=headers)
     meta_event = {"tutor_state": next_state, "suggest_quiz": suggest_quiz}
     if use_tools:
+        meta_event["_schedule_fallback_tutor_state"] = prev_state
         return StreamingResponse(
             stream_gemini(
                 system_prompt,
@@ -4147,13 +4201,13 @@ def api_chat_stream(req: ChatPayload, request: Request = None):
                 meta_event=meta_event,
                 tools=SCHEDULE_TOOL_DECLARATIONS,
                 tool_executor=lambda calls: apply_schedule_tool_calls(calls, req.schedule_context),
-                image_part=image_part,
+                image_parts=image_parts,
             ),
             media_type="text/event-stream",
             headers=headers,
         )
     return StreamingResponse(
-        stream_gemini(system_prompt, history, meta_event=meta_event, image_part=image_part),
+        stream_gemini(system_prompt, history, meta_event=meta_event, image_parts=image_parts),
         media_type="text/event-stream",
         headers=headers,
     )

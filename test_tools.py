@@ -485,7 +485,7 @@ def test_locked_session_outside_standard_hours_0500_to_2400_preserved():
     for r in auto_rows:
         assert backend.WINDOWS["Sáng"][0] <= r["start_min"] < r["end_min"] <= backend.WINDOWS["Tối"][1]
 
-    # Tool pin_session cho phép 22:30–24:00 kèm cảnh báo mềm, nhưng chặn < 05:00
+    # Tool pin_session cho phép 22:30–24:00 và 05:30–06:30 kèm cảnh báo mềm đúng ngữ cảnh, nhưng chặn < 05:00
     ctx = _sample_schedule_ctx()
     late_prop = apply_schedule_tool_calls(
         [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-08", "start_min": 22 * 60 + 30, "duration_min": 90}}],
@@ -494,7 +494,16 @@ def test_locked_session_outside_standard_hours_0500_to_2400_preserved():
     )
     assert late_prop["can_apply"] is True
     assert late_prop["conflicts"] == []
-    assert any("Hãy nghỉ ngơi đủ nhé" in w for w in late_prop["warnings"])
+    assert any("Khung giờ này hơi trễ rồi. Hãy nghỉ ngơi đủ nhé." in w for w in late_prop["warnings"])
+
+    early_prop = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-08", "start_min": 5 * 60 + 30, "duration_min": 60}}],
+        ctx,
+        now=now,
+    )
+    assert early_prop["can_apply"] is True
+    assert early_prop["conflicts"] == []
+    assert any("Khung giờ này hơi sớm rồi. Hãy nghỉ ngơi đủ nhé." in w for w in early_prop["warnings"])
 
     too_early_prop = apply_schedule_tool_calls(
         [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-08", "start_min": 4 * 60, "duration_min": 60}}],
@@ -528,3 +537,85 @@ def test_locked_session_outside_standard_hours_0500_to_2400_preserved():
     assert synced["scheduleConstraints"]["lockedSessions"][0]["start_min"] == 300
     assert synced["scheduleConstraints"]["lockedSessions"][1]["end_min"] == 1440
     assert synced["scheduleResult"][0]["end_min"] == 1440
+
+
+def test_schedule_request_does_not_increment_academic_turns_or_trigger_proactive_quiz(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+
+    class _StreamToolResp:
+        def __init__(self):
+            self.status_code = 200
+            self.encoding = None
+
+        def iter_lines(self, decode_unicode=True):
+            yield 'data: {"candidates": [{"content": {"parts": [{"functionCall": {"name": "complete_sessions", "args": {"date_iso": "2026-12-08", "completed": true}}}]}}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    class _SyncToolResp:
+        status_code = 200
+
+        def json(self):
+            return {
+                "candidates": [
+                    {"content": {"parts": [{"functionCall": {"name": "complete_sessions", "args": {"date_iso": "2026-12-08", "completed": True}}}]}}
+                ]
+            }
+
+    ctx = _sample_schedule_ctx()
+    # Đặt sẵn academic_turns == 3: nếu tăng nhầm lên 4 sẽ kích hoạt proactive_review ("Gợi ý ôn tập nhanh")
+    start_state = {
+        "hint_level": 1,
+        "beg_streak": 0,
+        "topic_key": "Giải tích 1",
+        "academic_turns": 3,
+        "quiz_suggested_at": 0,
+    }
+    req = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": "bài hôm nay xong hết r"}],
+        tutor_state=dict(start_state),
+        schedule_context=ctx,
+    )
+
+    monkeypatch.setattr(
+        backend,
+        "_get_http_session",
+        lambda: type("_S", (), {"post": lambda *a, **kw: _StreamToolResp()})(),
+    )
+    stream_events = [json.loads(c.removeprefix("data:").strip()) for c in api_chat_stream(req).content]
+    meta = next(ev for ev in stream_events if "tutor_state" in ev)
+    assert meta["tutor_state"]["academic_turns"] == 3
+    assert meta["suggest_quiz"] is None
+    assert meta["schedule_proposal"]["can_apply"] is True
+
+    monkeypatch.setattr(
+        backend,
+        "_get_http_session",
+        lambda: type("_S", (), {"post": lambda *a, **kw: _SyncToolResp()})(),
+    )
+    sync_out = api_chat(req)
+    assert sync_out["tutor_state"]["academic_turns"] == 3
+    assert sync_out["suggest_quiz"] is None
+    assert sync_out["schedule_proposal"]["can_apply"] is True
+
+    # Kể cả câu ngắn có prefer_tools=True khi Gemini gọi tool lịch cũng không kích hoạt proactive_review
+    pref_ctx = copy.deepcopy(ctx)
+    pref_ctx["prefer_tools"] = True
+    req_pref = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": "Cập nhật giúp mình mục vừa rồi nhé"}],
+        tutor_state=dict(start_state),
+        schedule_context=pref_ctx,
+    )
+    sync_pref_out = api_chat(req_pref)
+    assert sync_pref_out["tutor_state"]["academic_turns"] == 3
+    assert sync_pref_out["suggest_quiz"] is None

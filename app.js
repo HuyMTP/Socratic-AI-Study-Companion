@@ -128,10 +128,11 @@ let currentActivePage = 'dashboard';
 let floatingChatOpen = false;
 let pendingManualEdits = 0;
 let isApplyingCloudState = false;
-let pendingChatImage = null;
+let pendingChatImages = [];
+const MAX_CHAT_IMAGES = 10;
 const DEFAULT_IMAGE_ONLY_PROMPT = 'Hãy xem hình ảnh này và hướng dẫn mình từng bước nhé.';
-const CHAT_IMAGE_MAX_EDGE = 1280;
-const CHAT_IMAGE_QUALITY = 0.82;
+const CHAT_IMAGE_MAX_EDGE = 1024;
+const CHAT_IMAGE_QUALITY = 0.78;
 const ALLOWED_CHAT_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 // ============================================================
@@ -228,7 +229,8 @@ function serializeChatMessagesForStorage(messages) {
             role: m && m.role === 'user' ? 'user' : 'assistant',
             content: String((m && m.content) || '')
         };
-        if (m && m.hasImage) item.hasImage = true;
+        const imgCount = Number(m && m.imageCount) || (m && m.hasImage ? 1 : 0);
+        if (imgCount > 0) item.imageCount = imgCount;
         if (m && m.cta && typeof m.cta === 'object') item.cta = m.cta;
         if (m && m.proposal && typeof m.proposal === 'object') item.proposal = m.proposal;
         return item;
@@ -377,7 +379,8 @@ function restoreLocalState() {
             .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
             .map(m => {
                 const msg = { role: m.role, content: m.content };
-                if (m.hasImage) msg.hasImage = true;
+                const imgCount = Number(m.imageCount) || (m.hasImage ? 1 : 0);
+                if (imgCount > 0) msg.imageCount = imgCount;
                 if (m.cta && typeof m.cta === 'object') msg.cta = m.cta;
                 if (m.proposal && typeof m.proposal === 'object') {
                     msg.proposal = {
@@ -695,8 +698,47 @@ function toggleUserSetting(key) {
     showToast(`${label}: ${userSettings[key] ? 'Đã bật' : 'Đã tắt'}.`, 'success');
 }
 
+function hasOutOfStandardRangeSessions() {
+    const STD_START = 6 * 60;
+    const STD_END = 22 * 60 + 30;
+    for (let i = 0; i < (state.scheduleResult || []).length; i++) {
+        const norm = normalizeScheduleSession(state.scheduleResult[i], i);
+        if (!norm) continue;
+        if ((norm.start_min !== null && norm.start_min < STD_START) || (norm.end_min !== null && norm.end_min > STD_END)) {
+            return true;
+        }
+    }
+    const c = normalizeScheduleConstraints(state.scheduleConstraints);
+    for (const lk of c.lockedSessions) {
+        if (!lk || typeof lk !== 'object') continue;
+        const ls = Number(lk.start_min);
+        const le = Number(lk.end_min);
+        if ((Number.isFinite(ls) && ls < STD_START) || (Number.isFinite(le) && le > STD_END)) {
+            return true;
+        }
+    }
+    const ttRows = collectTable('ttBody');
+    for (const r of ttRows) {
+        const rS = parseTimeMinSafe(r[2]);
+        const rE = parseTimeMinSafe(r[3]);
+        if ((rS !== null && rS < STD_START) || (rE !== null && rE > STD_END)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 function setWeekRange(mode) {
-    userSettings.weekRange = mode === 'extended' ? 'extended' : 'standard';
+    const wantExtended = mode === 'extended';
+    if (!wantExtended && hasOutOfStandardRangeSessions()) {
+        userSettings.weekRange = 'extended';
+        saveUserSettings();
+        applySettingsUI();
+        if (typeof renderWeek === 'function') renderWeek();
+        showToast('Không thể đổi về khung chuẩn 06:00–22:30 do đang có buổi học ngoài giờ quy định.', 'warning');
+        return;
+    }
+    userSettings.weekRange = wantExtended ? 'extended' : 'standard';
     saveUserSettings();
     applySettingsUI();
     if (typeof renderWeek === 'function') renderWeek();
@@ -1309,8 +1351,12 @@ function normalizeScheduleSession(row, idx = 0) {
     const completedList = (state.scheduleConstraints && Array.isArray(state.scheduleConstraints.completedSessions))
         ? state.scheduleConstraints.completedSessions
         : [];
-    const inCompleted = completedList.some(c => c && c.session_id === sessionId);
-    const isCompleted = Boolean(row.completed) || inCompleted;
+    const completedEntry = completedList.find(c => c && c.session_id === sessionId);
+    const isCompleted = Boolean(row.completed) || Boolean(completedEntry);
+    const isAutoCompleted = Boolean(
+        row.autoCompleted
+        || (completedEntry && (completedEntry.autoCompleted || completedEntry.source === 'task_checkbox_session'))
+    );
 
     return {
         ...row,
@@ -1323,7 +1369,8 @@ function normalizeScheduleSession(row, idx = 0) {
         end_min: eMin,
         duration_min: durMin,
         locked: Boolean(row.locked),
-        completed: isCompleted
+        completed: isCompleted,
+        autoCompleted: isCompleted ? isAutoCompleted : false
     };
 }
 
@@ -1379,17 +1426,30 @@ function matchDeadlineRowIndex(item, dlRows) {
 function getDeadlineProgressList() {
     const dlRows = collectTable('dlBody');
     const doneMinsByIdx = dlRows.map(() => 0);
+    const syntheticFallbackByIdx = dlRows.map(() => 0);
     const completedSet = new Set();
+    const seenCompletedIds = new Set();
 
     const completedList = (state.scheduleConstraints && Array.isArray(state.scheduleConstraints.completedSessions))
         ? state.scheduleConstraints.completedSessions
         : [];
     completedList.forEach(c => {
         if (!c || typeof c !== 'object') return;
-        if (c.session_id) completedSet.add(c.session_id);
+        const sid = c.session_id ? String(c.session_id) : '';
+        if (sid) {
+            if (seenCompletedIds.has(sid)) return;
+            seenCompletedIds.add(sid);
+            completedSet.add(sid);
+        }
         const idx = matchDeadlineRowIndex(c, dlRows);
         const dur = Number(c.duration_min) || 0;
-        if (idx >= 0 && dur > 0) doneMinsByIdx[idx] += dur;
+        if (idx < 0 || dur <= 0) return;
+        const isSynthetic = c.source === 'task_checkbox' || sid.startsWith('task_done_');
+        if (isSynthetic) {
+            syntheticFallbackByIdx[idx] += dur;
+        } else {
+            doneMinsByIdx[idx] += dur;
+        }
     });
 
     const nextSessionByIdx = dlRows.map(() => null);
@@ -1400,6 +1460,7 @@ function getDeadlineProgressList() {
         if (idx < 0) return;
         if (s.completed) {
             if (!completedSet.has(s.session_id) && s.duration_min > 0) {
+                completedSet.add(s.session_id);
                 doneMinsByIdx[idx] += s.duration_min;
             }
             return;
@@ -1425,8 +1486,9 @@ function getDeadlineProgressList() {
         const totalMins = Math.round(totalHours * 60);
         const key = taskDoneKey(title, subject);
         const isTaskTicked = Boolean(title && state.completedTasks && state.completedTasks[key]);
-        const rawDoneMins = Math.max(0, doneMinsByIdx[idx]);
-        const doneMins = isTaskTicked && totalMins > 0 ? Math.max(rawDoneMins, totalMins) : rawDoneMins;
+        const combinedRaw = Math.max(0, doneMinsByIdx[idx]) + Math.max(0, syntheticFallbackByIdx[idx]);
+        const clampedRaw = totalMins > 0 ? Math.min(totalMins, combinedRaw) : combinedRaw;
+        const doneMins = isTaskTicked && totalMins > 0 ? Math.max(clampedRaw, totalMins) : clampedRaw;
         const doneHours = doneMins / 60;
         const pct = isTaskTicked ? 100 : (totalMins > 0 ? Math.min(100, Math.round((doneMins / totalMins) * 100)) : 0);
         const isDone = isTaskTicked || (totalMins > 0 && doneMins >= totalMins);
@@ -1533,13 +1595,31 @@ function toggleDeadlineRowCompleted(tr, checked) {
     if (checked) {
         state.completedTasks[key] = { completedAt: Date.now(), title, subject };
 
-        // Chiều 1: Đánh dấu hoàn thành mọi buổi của bài này trên Lịch tuần
+        // Chiều 1: Chỉ auto-tick những buổi chưa xong (giữ nguyên các buổi user tự tick trước đó)
         for (let i = 0; i < (state.scheduleResult || []).length; i++) {
             const norm = normalizeScheduleSession(state.scheduleResult[i], i);
             if (!norm || !matchesTask(norm)) continue;
-            state.scheduleResult[i] = { ...norm, completed: true };
+            delete state.sessionLoggedMins[norm.session_id];
+            if (norm.completed) {
+                if (!compList.some(c => c && c.session_id === norm.session_id)) {
+                    compList.push({
+                        session_id: norm.session_id,
+                        task_index: rowIdx >= 0 ? rowIdx : norm.task_index,
+                        task_title: title,
+                        subject,
+                        date_iso: norm.date_iso || '',
+                        start_min: norm.start_min,
+                        end_min: norm.end_min,
+                        duration_min: Math.max(1, Number(norm.duration_min) || 30),
+                        source: 'manual',
+                        autoCompleted: false,
+                        completed_at: Date.now()
+                    });
+                }
+                continue;
+            }
             const blockMin = Math.max(1, Number(norm.duration_min) || 30);
-            state.sessionLoggedMins[norm.session_id] = blockMin;
+            state.scheduleResult[i] = { ...norm, completed: true, autoCompleted: true };
             const rec = {
                 session_id: norm.session_id,
                 task_index: rowIdx >= 0 ? rowIdx : norm.task_index,
@@ -1549,7 +1629,8 @@ function toggleDeadlineRowCompleted(tr, checked) {
                 start_min: norm.start_min,
                 end_min: norm.end_min,
                 duration_min: blockMin,
-                source: 'task_checkbox',
+                source: 'task_checkbox_session',
+                autoCompleted: true,
                 completed_at: Date.now()
             };
             const existingIdx = compList.findIndex(c => c && c.session_id === norm.session_id);
@@ -1557,14 +1638,23 @@ function toggleDeadlineRowCompleted(tr, checked) {
             else compList.push(rec);
         }
 
-        // Bổ sung bản ghi bù nếu các buổi trên lịch chưa phủ đủ tổng số giờ bài tập
+        // Gỡ riêng bản ghi bù cũ rồi chỉ bù đúng phần còn thiếu (totalMins - scheduledDoneMins)
         compList = compList.filter(c => !(
-            (c && (c.source === 'task_checkbox' || String(c.session_id || '').startsWith('task_done_')))
-            && matchesTask(c)
+            c && (
+                String(c.session_id || '').startsWith('task_done_')
+                || (c.source === 'task_checkbox' && (c.start_min === undefined || c.start_min === null))
+            ) && matchesTask(c)
         ));
         let coveredMins = 0;
+        const seenSids = new Set();
         compList.forEach(c => {
-            if (matchesTask(c)) coveredMins += Number(c.duration_min) || 0;
+            if (!matchesTask(c)) return;
+            const sid = c.session_id ? String(c.session_id) : '';
+            if (sid) {
+                if (seenSids.has(sid)) return;
+                seenSids.add(sid);
+            }
+            coveredMins += Number(c.duration_min) || 0;
         });
         if (totalMins > coveredMins) {
             compList.push({
@@ -1585,23 +1675,25 @@ function toggleDeadlineRowCompleted(tr, checked) {
         saveScheduleResultLocal();
         showToast(`✓ Đã đánh dấu hoàn thành "${title}".`, 'success');
     } else {
-        // Chiều 2: Bỏ tick checkbox -> bỏ hoàn thành mọi buổi thuộc bài tập này bên Lịch tuần
+        // Chiều 2: Chỉ gỡ các buổi được auto-tick từ checkbox, giữ nguyên buổi user đã tự hoàn thành trước đó
         delete state.completedTasks[key];
-        const removedSids = new Set();
+        const revertedSids = new Set();
         for (let i = 0; i < (state.scheduleResult || []).length; i++) {
             const norm = normalizeScheduleSession(state.scheduleResult[i], i);
             if (!norm || !matchesTask(norm)) continue;
-            state.scheduleResult[i] = { ...norm, completed: false };
-            removedSids.add(norm.session_id);
-            delete state.sessionLoggedMins[norm.session_id];
+            if (norm.completed && norm.autoCompleted) {
+                state.scheduleResult[i] = { ...norm, completed: false, autoCompleted: false };
+                revertedSids.add(norm.session_id);
+                delete state.sessionLoggedMins[norm.session_id];
+            }
         }
         state.scheduleConstraints.completedSessions = compList.filter(c => {
             if (!c) return false;
-            if (c.session_id && removedSids.has(c.session_id)) return false;
-            if ((c.source === 'task_checkbox' || String(c.session_id || '').startsWith('task_done_')) && matchesTask(c)) {
-                return false;
-            }
-            if (matchesTask(c) && (c.source === 'manual' || c.source === 'timer' || c.source === 'chat_tool')) {
+            if (c.session_id && revertedSids.has(c.session_id)) return false;
+            const sid = String(c.session_id || '');
+            const isSynthetic = sid.startsWith('task_done_') || c.source === 'task_checkbox';
+            const isAutoSession = c.source === 'task_checkbox_session' || c.autoCompleted === true;
+            if ((isSynthetic || isAutoSession) && matchesTask(c)) {
                 return false;
             }
             return true;
@@ -1955,13 +2047,19 @@ function triggerChatImagePicker() {
     if (inp) inp.click();
 }
 
-function setPendingChatImage(imgObj) {
-    pendingChatImage = imgObj || null;
+function setPendingChatImages(imgs) {
+    pendingChatImages = Array.isArray(imgs) ? imgs.slice(0, MAX_CHAT_IMAGES) : [];
+    renderPendingChatImagePreviews();
+}
+
+function removePendingChatImageAt(index) {
+    if (index < 0 || index >= pendingChatImages.length) return;
+    pendingChatImages.splice(index, 1);
     renderPendingChatImagePreviews();
 }
 
 function clearPendingChatImage() {
-    pendingChatImage = null;
+    pendingChatImages = [];
     const inp = document.getElementById('chatImageFileInput');
     if (inp) inp.value = '';
     renderPendingChatImagePreviews();
@@ -1972,31 +2070,36 @@ function renderPendingChatImagePreviews() {
         const box = document.getElementById(id);
         if (!box) return;
         box.innerHTML = '';
-        if (!pendingChatImage || !pendingChatImage.dataUrl) {
+        if (!pendingChatImages.length) {
             box.hidden = true;
             return;
         }
         box.hidden = false;
-        const wrap = document.createElement('div');
-        wrap.className = 'chat-image-thumb-wrap';
-        const img = document.createElement('img');
-        img.className = 'chat-image-thumb';
-        img.src = pendingChatImage.dataUrl;
-        img.alt = pendingChatImage.name || 'Ảnh đính kèm';
+        pendingChatImages.forEach((item, idx) => {
+            if (!item || !item.dataUrl) return;
+            const wrap = document.createElement('div');
+            wrap.className = 'chat-image-thumb-wrap';
+            const img = document.createElement('img');
+            img.className = 'chat-image-thumb';
+            img.src = item.dataUrl;
+            img.alt = `Ảnh ${idx + 1}`;
 
-        const rmBtn = document.createElement('button');
-        rmBtn.type = 'button';
-        rmBtn.className = 'chat-image-remove';
-        rmBtn.textContent = '×';
-        rmBtn.title = 'Gỡ ảnh';
-        rmBtn.setAttribute('aria-label', 'Gỡ ảnh đính kèm');
-        rmBtn.onclick = () => clearPendingChatImage();
-        wrap.append(img, rmBtn);
-
-        const nameEl = document.createElement('span');
-        nameEl.className = 'chat-image-name';
-        nameEl.textContent = pendingChatImage.name || 'Hình ảnh đính kèm';
-        box.append(wrap, nameEl);
+            const rmBtn = document.createElement('button');
+            rmBtn.type = 'button';
+            rmBtn.className = 'chat-image-remove';
+            rmBtn.textContent = '×';
+            rmBtn.title = 'Gỡ ảnh';
+            rmBtn.setAttribute('aria-label', 'Gỡ ảnh đính kèm');
+            rmBtn.onclick = () => removePendingChatImageAt(idx);
+            wrap.append(img, rmBtn);
+            box.appendChild(wrap);
+        });
+        if (pendingChatImages.length >= 2) {
+            const countEl = document.createElement('span');
+            countEl.className = 'chat-image-count';
+            countEl.textContent = `${pendingChatImages.length}/${MAX_CHAT_IMAGES}`;
+            box.appendChild(countEl);
+        }
     });
 }
 
@@ -2046,8 +2149,7 @@ function compressChatImageFile(file) {
                 resolve({
                     base64,
                     mime: 'image/jpeg',
-                    dataUrl,
-                    name: file.name || 'image.jpg'
+                    dataUrl
                 });
             } catch (err) {
                 URL.revokeObjectURL(objUrl);
@@ -2062,36 +2164,63 @@ function compressChatImageFile(file) {
     });
 }
 
-async function processSelectedChatImage(file) {
-    if (!file) return;
-    if (!ALLOWED_CHAT_IMAGE_MIMES.has(file.type)) {
+async function processSelectedChatImages(fileList) {
+    const rawFiles = Array.from(fileList || []).filter(Boolean);
+    if (!rawFiles.length) return;
+
+    const validFiles = [];
+    let hasBadMime = false;
+    rawFiles.forEach(f => {
+        if (ALLOWED_CHAT_IMAGE_MIMES.has(f.type)) validFiles.push(f);
+        else hasBadMime = true;
+    });
+    if (hasBadMime) {
         showToast('Chỉ hỗ trợ ảnh định dạng PNG, JPEG hoặc WebP.', 'warning');
+    }
+    if (!validFiles.length) return;
+
+    const slotsLeft = MAX_CHAT_IMAGES - pendingChatImages.length;
+    if (slotsLeft <= 0) {
+        showToast(`Chỉ được gửi tối đa ${MAX_CHAT_IMAGES} ảnh mỗi lần.`, 'warning');
         return;
     }
-    try {
-        const compressed = await compressChatImageFile(file);
-        setPendingChatImage(compressed);
-    } catch (err) {
-        showToast('⚠️ ' + (err && err.message ? err.message : 'Không xử lý được ảnh.'), 'error');
+    let filesToAdd = validFiles;
+    if (validFiles.length > slotsLeft) {
+        filesToAdd = validFiles.slice(0, slotsLeft);
+        showToast(`Chỉ được gửi tối đa ${MAX_CHAT_IMAGES} ảnh mỗi lần.`, 'warning');
     }
+
+    for (const file of filesToAdd) {
+        try {
+            const compressed = await compressChatImageFile(file);
+            if (pendingChatImages.length >= MAX_CHAT_IMAGES) break;
+            pendingChatImages.push(compressed);
+        } catch (err) {
+            showToast('⚠️ ' + (err && err.message ? err.message : 'Không xử lý được ảnh.'), 'error');
+        }
+    }
+    renderPendingChatImagePreviews();
 }
 
 function handleChatImageFileSelect(e) {
-    const file = e && e.target && e.target.files ? e.target.files[0] : null;
+    const files = e && e.target && e.target.files ? Array.from(e.target.files) : [];
     if (e && e.target) e.target.value = '';
-    if (file) processSelectedChatImage(file);
+    if (files.length) processSelectedChatImages(files);
 }
 
 function handleChatImagePaste(e) {
     const dt = e && e.clipboardData;
     if (!dt || !dt.items) return;
+    const imgFiles = [];
     for (const item of Array.from(dt.items)) {
         if (item && item.kind === 'file' && item.type && item.type.startsWith('image/')) {
-            e.preventDefault();
             const file = item.getAsFile();
-            if (file) processSelectedChatImage(file);
-            return;
+            if (file) imgFiles.push(file);
         }
+    }
+    if (imgFiles.length) {
+        e.preventDefault();
+        processSelectedChatImages(imgFiles);
     }
 }
 
@@ -2101,16 +2230,25 @@ function appendBubble(boxId, role, content, mediaOpts = null) {
     const div = document.createElement('div');
     div.className = `msg-bubble ${role === 'user' ? 'msg-user' : 'msg-assistant'}`;
     if (role === 'user') {
-        if (mediaOpts && mediaOpts.imageDataUrl) {
-            const img = document.createElement('img');
-            img.className = 'msg-bubble-img';
-            img.src = mediaOpts.imageDataUrl;
-            img.alt = 'Ảnh bài học đính kèm';
-            div.appendChild(img);
-        } else if (mediaOpts && mediaOpts.hasImage) {
+        const urls = (mediaOpts && Array.isArray(mediaOpts.imageDataUrls) && mediaOpts.imageDataUrls.length)
+            ? mediaOpts.imageDataUrls
+            : (mediaOpts && mediaOpts.imageDataUrl ? [mediaOpts.imageDataUrl] : []);
+        const imgCount = urls.length || Number(mediaOpts && mediaOpts.imageCount) || (mediaOpts && mediaOpts.hasImage ? 1 : 0);
+        if (urls.length) {
+            const grid = document.createElement('div');
+            grid.className = 'msg-bubble-imgs';
+            urls.forEach((src, i) => {
+                const img = document.createElement('img');
+                img.className = 'msg-bubble-img';
+                img.src = src;
+                img.alt = `Ảnh ${i + 1}`;
+                grid.appendChild(img);
+            });
+            div.appendChild(grid);
+        } else if (imgCount > 0) {
             const badge = document.createElement('div');
             badge.className = 'msg-image-badge';
-            badge.textContent = '🖼 Đã đính kèm hình ảnh';
+            badge.textContent = imgCount > 1 ? `🖼 Đã đính kèm ${imgCount} hình ảnh` : '🖼 Đã đính kèm hình ảnh';
             div.appendChild(badge);
         }
         if (content) {
@@ -2172,7 +2310,12 @@ function renderChatFromState() {
                     boxId,
                     m.role,
                     m.content,
-                    m.role === 'user' ? { imageDataUrl: m.previewDataUrl || null, hasImage: Boolean(m.hasImage) } : null
+                    m.role === 'user'
+                        ? {
+                            imageDataUrls: Array.isArray(m.previewDataUrls) ? m.previewDataUrls : null,
+                            imageCount: Number(m.imageCount) || (m.hasImage ? 1 : 0)
+                        }
+                        : null
                 );
                 if (m.role === 'assistant' && m.proposal && typeof m.proposal === 'object') {
                     renderScheduleProposalInBox(boxId, m.proposal);
@@ -2332,15 +2475,15 @@ async function sendFloatingChatMessage(e) {
     if (chatBusy) return;
     const inp = document.getElementById('floatingChatInput');
     const rawText = inp ? inp.value.trim() : '';
-    const imgToSend = pendingChatImage;
-    if (!rawText && !imgToSend) return;
+    const imgsToSend = pendingChatImages.slice();
+    if (!rawText && !imgsToSend.length) return;
     const prompt = rawText || DEFAULT_IMAGE_ONLY_PROMPT;
     const sendBtn = e.target.querySelector('button[type="submit"]');
     if (inp) inp.value = '';
     await submitChatPrompt(prompt, {
         sendBtn,
         preferTools: isScheduleContextPage(currentActivePage),
-        image: imgToSend
+        images: imgsToSend
     });
 }
 
@@ -2526,6 +2669,46 @@ function applyScheduleProposal(proposalId) {
     }
     if (Array.isArray(proposal.proposed_schedule)) {
         state.scheduleResult = proposal.proposed_schedule.map(r => ({ ...r }));
+        const unmarkedSids = new Set(
+            ((proposal.diff && proposal.diff.completed_changed) || [])
+                .filter(c => c && !c.completed && c.session_id)
+                .map(c => c.session_id)
+        );
+        if (unmarkedSids.size > 0) {
+            const dlRowsNow = collectTable('dlBody');
+            const unmarkedTasks = new Set();
+            state.scheduleResult.forEach(r => {
+                if (r && unmarkedSids.has(r.session_id)) {
+                    const idx = matchDeadlineRowIndex(r, dlRowsNow);
+                    const tKey = idx >= 0
+                        ? taskDoneKey(dlRowsNow[idx][0], dlRowsNow[idx][1])
+                        : taskDoneKey(r.task_title, r.subject);
+                    unmarkedTasks.add(tKey);
+                }
+            });
+            state.scheduleResult.forEach(r => {
+                if (!r || !r.completed || unmarkedSids.has(r.session_id)) return;
+                const idx = matchDeadlineRowIndex(r, dlRowsNow);
+                const tKey = idx >= 0
+                    ? taskDoneKey(dlRowsNow[idx][0], dlRowsNow[idx][1])
+                    : taskDoneKey(r.task_title, r.subject);
+                if (unmarkedTasks.has(tKey) && r.autoCompleted) r.autoCompleted = false;
+            });
+            if (state.scheduleConstraints && Array.isArray(state.scheduleConstraints.completedSessions)) {
+                state.scheduleConstraints.completedSessions.forEach(c => {
+                    if (!c) return;
+                    const idx = matchDeadlineRowIndex(c, dlRowsNow);
+                    const tKey = idx >= 0
+                        ? taskDoneKey(dlRowsNow[idx][0], dlRowsNow[idx][1])
+                        : taskDoneKey(c.task_title, c.subject);
+                    if (unmarkedTasks.has(tKey) && c.source === 'task_checkbox_session') {
+                        c.source = 'manual';
+                        c.autoCompleted = false;
+                    }
+                });
+                saveScheduleConstraints();
+            }
+        }
         syncScheduleCompletionState();
         const touchedCompleted = new Set(((proposal.diff && proposal.diff.completed_changed) || []).map(c => c.session_id).filter(Boolean));
         state.scheduleResult.forEach(r => {
@@ -2771,24 +2954,29 @@ async function streamChatReply(payload, onDelta) {
 
 async function submitChatPrompt(promptText, opts = {}) {
     if (chatBusy) return false;
-    const attachedImg = opts.image || null;
-    const prompt = String(promptText || '').trim() || (attachedImg ? DEFAULT_IMAGE_ONLY_PROMPT : '');
-    if (!prompt && !attachedImg) return false;
+    const attachedImgs = Array.isArray(opts.images) && opts.images.length
+        ? opts.images.slice(0, MAX_CHAT_IMAGES)
+        : (opts.image ? [opts.image] : []);
+    const prompt = String(promptText || '').trim() || (attachedImgs.length ? DEFAULT_IMAGE_ONLY_PROMPT : '');
+    if (!prompt && !attachedImgs.length) return false;
 
     const sendBtn = opts.sendBtn || document.querySelector('.chat-input-bar button[type="submit"]');
     chatBusy = true;
     if (sendBtn) sendBtn.disabled = true;
-    if (attachedImg) clearPendingChatImage();
+    if (attachedImgs.length) clearPendingChatImage();
 
     if (opts.modeOverride) selectChatMode(opts.modeOverride);
+    const previewUrls = attachedImgs.map(im => im.dataUrl).filter(Boolean);
     const userMsg = { role: 'user', content: prompt };
-    if (attachedImg) {
-        userMsg.hasImage = true;
-        userMsg.previewDataUrl = attachedImg.dataUrl;
+    if (attachedImgs.length) {
+        userMsg.imageCount = attachedImgs.length;
+        userMsg.previewDataUrls = previewUrls;
     }
     state.messages.push(userMsg);
     updatePromptSuggestionsVisibility();
-    const userMedia = attachedImg ? { imageDataUrl: attachedImg.dataUrl, hasImage: true } : null;
+    const userMedia = attachedImgs.length
+        ? { imageDataUrls: previewUrls, imageCount: attachedImgs.length }
+        : null;
     appendBubble('chatBox', 'user', prompt, userMedia);
     appendBubble('floatingChatBox', 'user', prompt, userMedia);
 
@@ -2807,9 +2995,10 @@ async function submitChatPrompt(promptText, opts = {}) {
         tutor_state: normalizeTutorState(state.tutorState),
         schedule_context: buildChatScheduleContext(Boolean(opts.preferTools))
     };
-    if (attachedImg && attachedImg.base64) {
-        payload.image_base64 = attachedImg.base64;
-        payload.image_mime = attachedImg.mime;
+    if (attachedImgs.length) {
+        payload.images = attachedImgs
+            .filter(im => im && im.base64)
+            .map(im => ({ base64: im.base64, mime: im.mime }));
     }
 
     let renderTimer = null;
@@ -2910,12 +3099,12 @@ async function sendChatMessage(e) {
     if (chatBusy) return;
     const inp = document.getElementById('chatInput');
     const rawText = inp ? inp.value.trim() : '';
-    const imgToSend = pendingChatImage;
-    if (!rawText && !imgToSend) return;
+    const imgsToSend = pendingChatImages.slice();
+    if (!rawText && !imgsToSend.length) return;
     const prompt = rawText || DEFAULT_IMAGE_ONLY_PROMPT;
     const sendBtn = e.target.querySelector('button[type="submit"]');
     if (inp) inp.value = '';
-    await submitChatPrompt(prompt, { sendBtn: sendBtn, image: imgToSend });
+    await submitChatPrompt(prompt, { sendBtn: sendBtn, images: imgsToSend });
 }
 
 // ============================================================
@@ -3602,8 +3791,10 @@ function validateManualSessionEdit(session, dateIso, startMin, durationMin) {
 
     // 3. Cảnh báo mềm (vàng/hổ phách) nếu ngoài giờ chuẩn 07:00–22:30 hoặc đè blocked_slots (vẫn cho phép lưu)
     const warnings = [];
-    if (startMin < 7 * 60 || endMin > 22 * 60 + 30) {
-        warnings.push('Khung giờ ngoài khoảng chuẩn (07:00–22:30). Hãy nghỉ ngơi đủ nhé.');
+    if (startMin < 7 * 60) {
+        warnings.push('Khung giờ này hơi sớm rồi. Hãy nghỉ ngơi đủ nhé.');
+    } else if (endMin > 22 * 60 + 30 || startMin >= 22 * 60) {
+        warnings.push('Khung giờ này hơi trễ rồi. Hãy nghỉ ngơi đủ nhé.');
     }
     for (const b of c.blockedSlots) {
         if (!b) continue;
@@ -3853,13 +4044,12 @@ function unmarkSessionDoneManually() {
     for (let i = 0; i < state.scheduleResult.length; i++) {
         const norm = normalizeScheduleSession(state.scheduleResult[i], i);
         if (norm && norm.session_id === s.session_id) {
-            state.scheduleResult[i] = { ...norm, completed: false };
+            state.scheduleResult[i] = { ...norm, completed: false, autoCompleted: false };
             break;
         }
     }
     delete state.sessionLoggedMins[s.session_id];
     saveSessionProgress();
-    saveScheduleResultLocal();
 
     const dlRows = collectTable('dlBody');
     const dlIdx = matchDeadlineRowIndex(s, dlRows);
@@ -3881,6 +4071,23 @@ function unmarkSessionDoneManually() {
         if (deletedKey) saveCompletedTasks();
     }
 
+    // Giữ nguyên dấu tick xanh cho các buổi khác của bài tập này thay vì xóa sạch cả môn
+    const sameTask = (obj) => {
+        if (!obj || typeof obj !== 'object') return false;
+        const idx = matchDeadlineRowIndex(obj, dlRows);
+        if (dlIdx >= 0 && idx === dlIdx) return true;
+        const ok = taskDoneKey(obj.task_title || obj['Nội dung'], obj.subject);
+        return Boolean((key && ok === key) || (directKey && ok === directKey));
+    };
+    for (let i = 0; i < state.scheduleResult.length; i++) {
+        const norm = normalizeScheduleSession(state.scheduleResult[i], i);
+        if (!norm || norm.session_id === s.session_id || !norm.completed) continue;
+        if (sameTask(norm) && norm.autoCompleted) {
+            state.scheduleResult[i] = { ...norm, autoCompleted: false };
+        }
+    }
+    saveScheduleResultLocal();
+
     if (!state.scheduleConstraints || typeof state.scheduleConstraints !== 'object') {
         state.scheduleConstraints = { lockedSessions: [], blockedSlots: [], completedSessions: [] };
     }
@@ -3893,7 +4100,8 @@ function unmarkSessionDoneManually() {
         if (s.date_iso && c.date_iso === s.date_iso && c.start_min === s.start_min && s.start_min !== null && s.start_min !== undefined) {
             return false;
         }
-        const isSynthetic = c.source === 'task_checkbox' || String(c.session_id || '').startsWith('task_done_');
+        const isSynthetic = String(c.session_id || '').startsWith('task_done_')
+            || (c.source === 'task_checkbox' && (c.start_min === undefined || c.start_min === null));
         if (isSynthetic) {
             const cIdx = matchDeadlineRowIndex(c, dlRows);
             const cKey = taskDoneKey(c.task_title, c.subject);
@@ -3902,6 +4110,11 @@ function unmarkSessionDoneManually() {
             }
         }
         return true;
+    }).map(c => {
+        if (c && sameTask(c) && (c.source === 'task_checkbox_session' || c.autoCompleted)) {
+            return { ...c, source: 'manual', autoCompleted: false };
+        }
+        return c;
     });
     saveScheduleConstraints();
 
