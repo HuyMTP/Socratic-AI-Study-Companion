@@ -279,7 +279,7 @@ def test_sanitize_progress_preserves_and_clamps_cloud_sync_fields():
         "updatedAt": 1733760000000,
         "xp": 120,
         "level": 3,
-        "studyDates": ["2026-12-09", "2026-02-31", "not-a-date", "2026-12-07"],
+        "studyDates": ["2026-12-09", "2026-02-31", "not-a-date", "2099-01-01", "2026-12-07"],
         "activity": ["2026-12-08", "2026-12-09"],
         "levels": {"Đệ quy": 9},
         "scheduleConstraints": {

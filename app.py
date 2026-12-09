@@ -3672,7 +3672,11 @@ def sanitize_progress(data):
         raw_dates.extend(data.get("studyDates"))
     if isinstance(data.get("activity"), list):
         raw_dates.extend(data.get("activity"))
-    study_dates = sorted({d for item in raw_dates if (d := _valid_ymd_str(item))})[-PROGRESS_MAX_STUDY_DATES:]
+    max_study_ymd = (datetime.now(TZ).date() + timedelta(days=1)).isoformat()
+    study_dates = sorted({
+        d for item in raw_dates
+        if (d := _valid_ymd_str(item)) and d <= max_study_ymd
+    })[-PROGRESS_MAX_STUDY_DATES:]
     review = []
     for r in (data.get("review") if isinstance(data.get("review"), list) else [])[:PROGRESS_MAX_REVIEW]:
         if not isinstance(r, dict):

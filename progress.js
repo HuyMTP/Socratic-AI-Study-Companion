@@ -31,17 +31,17 @@ function addDaysYmd(s, n) {
 }
 
 function normalizeStudyDates(rawStudyDates, legacyActivity, legacyStreak = 0) {
+    const today = ymd();
     const set = new Set();
     [rawStudyDates, legacyActivity].forEach(arr => {
         if (!Array.isArray(arr)) return;
         arr.forEach(item => {
             const s = typeof item === 'string' ? item.trim() : '';
-            if (isValidLocalYmd(s)) set.add(s);
+            if (isValidLocalYmd(s) && s <= today) set.add(s);
         });
     });
     const safeStreak = Math.min(365, Math.max(0, Math.round(Number(legacyStreak) || 0)));
     if (safeStreak > 0 && set.size < safeStreak) {
-        const today = ymd();
         let cursor = set.has(today) ? today : addDaysYmd(today, -1);
         let guard = 0;
         while (set.size < safeStreak && guard < 400) {
