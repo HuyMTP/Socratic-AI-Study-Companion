@@ -1,4 +1,4 @@
-import os, re, sys, math, io, json, html, time, heapq, random, logging, threading, unicodedata, requests
+import os, re, sys, math, io, json, html, time, heapq, random, logging, threading, unicodedata, base64, requests
 from collections import Counter, deque
 from datetime import datetime, date, timedelta
 from zoneinfo import ZoneInfo
@@ -137,11 +137,58 @@ def _get_http_session():
         _HTTP_SESSION = requests.Session() if hasattr(requests, "Session") else requests
     return _HTTP_SESSION
 
-def _build_gemini_body(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None, tools=None):
+ALLOWED_CHAT_IMAGE_MIMES = {"image/jpeg", "image/png", "image/webp"}
+MAX_CHAT_IMAGE_B64_CHARS = 2_800_000
+DEFAULT_IMAGE_ONLY_PROMPT = "Hãy xem hình ảnh này và hướng dẫn mình từng bước nhé."
+
+def _validate_chat_image(image_base64, image_mime=None):
+    """Kiểm tra MIME, kích thước và base64 ảnh gửi từ chat; trả về (image_part, error_msg)."""
+    if image_base64 is None:
+        return None, ""
+    raw = str(image_base64).strip()
+    if not raw:
+        return None, ""
+
+    detected_mime = ""
+    data_url_match = re.match(r"^data:([^;,]+);base64,(.*)$", raw, re.IGNORECASE | re.DOTALL)
+    if data_url_match:
+        detected_mime = data_url_match.group(1).strip().lower()
+        raw = data_url_match.group(2)
+
+    mime = str(image_mime or detected_mime or "").strip().lower()
+    if mime not in ALLOWED_CHAT_IMAGE_MIMES:
+        return None, "⚠️ Chỉ hỗ trợ ảnh định dạng JPEG, PNG hoặc WebP."
+
+    clean_b64 = re.sub(r"\s+", "", raw)
+    if not clean_b64:
+        return None, "⚠️ Dữ liệu ảnh không hợp lệ."
+    if len(clean_b64) > MAX_CHAT_IMAGE_B64_CHARS:
+        return None, "⚠️ Hình ảnh quá lớn, vui lòng chọn ảnh nhẹ hơn."
+
+    try:
+        decoded = base64.b64decode(clean_b64, validate=True)
+    except Exception:
+        return None, "⚠️ Dữ liệu ảnh base64 không hợp lệ."
+    if not decoded:
+        return None, "⚠️ Dữ liệu ảnh trống."
+
+    return {"mimeType": mime, "data": clean_b64}, ""
+
+def _build_gemini_body(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None, tools=None, image_part=None):
     contents = [
         {"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]}
         for m in messages
     ]
+    if isinstance(image_part, dict) and image_part.get("mimeType") and image_part.get("data"):
+        for item in reversed(contents):
+            if item.get("role") == "user":
+                item["parts"].append({
+                    "inlineData": {
+                        "mimeType": image_part["mimeType"],
+                        "data": image_part["data"],
+                    }
+                })
+                break
     gen_config = {}
     if not GEMINI_MODEL.startswith("gemini-4"):
         gen_config["temperature"] = temperature
@@ -188,7 +235,7 @@ def _log_gemini_usage(kind, start_ts, status_code, attempts, usage=None):
         u.get("cachedContentTokenCount"),
     )
 
-def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None, kind=None):
+def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, response_schema=None, kind=None, image_part=None):
     """messages: [{"role": "user"|"assistant", "content": "..."}]. Lỗi trả về chuỗi bắt đầu bằng ⚠️.
     json_mode=True yêu cầu AI trả về JSON thuần (dùng cho quiz)."""
     if not _api_key():
@@ -200,6 +247,7 @@ def call_gemini(system_prompt, messages, temperature=0.4, json_mode=False, respo
         temperature=temperature,
         json_mode=json_mode,
         response_schema=response_schema,
+        image_part=image_part,
     )
     headers = {"x-goog-api-key": _api_key(), "Content-Type": "application/json"}
     url = API_URL.format(model=GEMINI_MODEL)
@@ -252,11 +300,11 @@ def _extract_gemini_parts(parts):
             })
     return "".join(texts), tool_calls
 
-def _call_gemini_with_tools(system_prompt, messages, temperature=0.4, tools=None, kind="chat"):
+def _call_gemini_with_tools(system_prompt, messages, temperature=0.4, tools=None, kind="chat", image_part=None):
     """Gọi Gemini có hỗ trợ function declarations, trả về (text, tool_calls)."""
     if not _api_key():
         return "⚠️ Chưa cấu hình Gemini API Key.", []
-    body = _build_gemini_body(system_prompt, messages, temperature=temperature, tools=tools)
+    body = _build_gemini_body(system_prompt, messages, temperature=temperature, tools=tools, image_part=image_part)
     headers = {"x-goog-api-key": _api_key(), "Content-Type": "application/json"}
     url = API_URL.format(model=GEMINI_MODEL)
     session = _get_http_session()
@@ -293,12 +341,12 @@ def _call_gemini_with_tools(system_prompt, messages, temperature=0.4, tools=None
         reason = data.get("promptFeedback", {}).get("blockReason", "không rõ")
         return f"⚠️ AI không thể trả lời câu hỏi này (lý do: {reason}). Hãy thử diễn đạt lại.", []
 
-def stream_gemini(system_prompt, messages, temperature=0.4, meta_event=None, tools=None, tool_executor=None):
+def stream_gemini(system_prompt, messages, temperature=0.4, meta_event=None, tools=None, tool_executor=None, image_part=None):
     """Stream SSE từng phần phản hồi từ Gemini. Đóng kết nối sạch sẽ kể cả khi client ngắt giữa chừng."""
     if not _api_key():
         yield f"data: {json.dumps({'error': '⚠️ Chưa cấu hình Gemini API Key.'}, ensure_ascii=False)}\n\n"
         return
-    body = _build_gemini_body(system_prompt, messages, temperature=temperature, tools=tools)
+    body = _build_gemini_body(system_prompt, messages, temperature=temperature, tools=tools, image_part=image_part)
     headers = {"x-goog-api-key": _api_key(), "Content-Type": "application/json"}
     url = STREAM_API_URL.format(model=GEMINI_MODEL)
     session = _get_http_session()
@@ -1130,6 +1178,9 @@ def _normalize_blocked_slots(blocked_slots):
             by_wd.setdefault(wd_int, []).append((s, e))
     return by_date, by_wd
 
+LOCKED_DAY_LO = 5 * 60
+LOCKED_DAY_HI = 24 * 60
+
 def validate_locked_sessions(
     locked_sessions,
     classes_by_wd,
@@ -1140,7 +1191,7 @@ def validate_locked_sessions(
     today,
 ):
     """Kiểm tra danh sách buổi đã ghim: giữ precedence completed & locked > blocked > MCMF và chặn trùng TKB."""
-    day_lo, day_hi = WINDOWS["Sáng"][0], WINDOWS["Tối"][1]
+    day_lo, day_hi = LOCKED_DAY_LO, LOCKED_DAY_HI
     accepted, warnings = [], []
     locked_intervals_by_date = {}
 
@@ -1177,7 +1228,7 @@ def validate_locked_sessions(
         dur = e_min - s_min
         if not (day_lo <= s_min < e_min <= day_hi) or dur < UNIT_MIN or (dur % UNIT_MIN != 0):
             warnings.append(
-                f"Bỏ qua buổi đã ghim '{task['name']}' ({d_date:%d/%m}): khung giờ phải thuộc 07:00–22:30 và là bội số 30 phút."
+                f"Bỏ qua buổi đã ghim '{task['name']}' ({d_date:%d/%m}): khung giờ phải thuộc 05:00–24:00 và là bội số 30 phút."
             )
             continue
 
@@ -2384,6 +2435,22 @@ SCHEDULE_TOOL_DECLARATIONS = [
             "required": ["task_index", "date_iso", "start_min", "duration_min"],
         },
     },
+    {
+        "name": "complete_sessions",
+        "description": "Đánh dấu hoàn thành hoặc bỏ đánh dấu hoàn thành các buổi tự học trên lịch tuần (theo session_ids, theo ngày date_iso, hoặc theo bài tập task_index).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "session_ids": {
+                    "type": "ARRAY",
+                    "items": {"type": "STRING"},
+                },
+                "date_iso": {"type": "STRING"},
+                "task_index": {"type": "INTEGER"},
+                "completed": {"type": "BOOLEAN"},
+            },
+        },
+    },
 ]
 
 _SCHEDULE_INTENT_RE = re.compile(
@@ -2391,6 +2458,7 @@ _SCHEDULE_INTENT_RE = re.compile(
     r"\bdoi lich\b|\bchuyen lich\b|\bghim\b|\bbo chan\b|\bgo chan\b|\bchan toi\b|\bchan sang\b|"
     r"\bchan chieu\b|\bchan thu\b|\bban viec\b|\bkhung gio\b|\buu tien\b|\btang gio\b|\bgiam gio\b|"
     r"\bso gio\b|\bngay mai\b|\btuan sau\b|\bthu\s*[2-7]\b|\bt[2-7]\b|\bchu nhat\b|"
+    r"\bhoan thanh\b|\bda xong\b|\blam xong\b|\bxong het\b|\bxong bai\b|\bbo tick\b|\bbo danh dau\b|\bchua xong\b|"
     r"\d+\s*(?:h|gio|tieng|phut)\b)"
 )
 
@@ -2432,41 +2500,133 @@ def _build_schedule_tool_prompt_block(schedule_ctx, now=None):
                 continue
             lines.append(
                 f"  + session_id={_s(s.get('session_id'))} | task_index={s.get('task_index')} | "
-                f"{_s(s.get('date_iso'))} {_s(s.get('Khung giờ'))} | {_s(s.get('Nội dung'))} | locked={bool(s.get('locked'))}"
+                f"{_s(s.get('date_iso'))} {_s(s.get('Khung giờ'))} | {_s(s.get('Nội dung'))} | "
+                f"locked={bool(s.get('locked'))} | completed={bool(s.get('completed'))}"
             )
 
     lines.extend([
         "QUY TẮC BẮT BUỘC KHI CHỈNH LỊCH:",
         "- Nếu người học yêu cầu thay đổi lịch, đổi/ghim buổi, chặn/gỡ giờ bận, đổi khung giờ ưu tiên hoặc sửa số giờ bài tập: BẮT BUỘC gọi các tool đã khai báo (tối đa đủ bộ thay đổi). TUYỆT ĐỐI KHÔNG tự bịa khung giờ hay viết lịch tự do bằng chữ mà không gọi tool.",
+        "- Nếu người học báo đã làm xong/hoàn thành buổi học hoặc bài tập, hoặc muốn bỏ đánh dấu hoàn thành (ví dụ: 'bài hôm nay xong hết rồi', 'xong bài đầu tiên', 'lỡ đánh dấu nhầm buổi tối nay'): BẮT BUỘC gọi tool `complete_sessions` với `session_ids`, `date_iso` (ví dụ today_iso) hoặc `task_index` và `completed` (`true`/`false`).",
         "- Nếu người học hỏi bài tập/kiến thức bình thường: trả lời theo phương pháp Socratic và KHÔNG gọi tool lịch.",
     ])
     return "\n".join(lines)
+
+def _normalize_preferred_slot_name(raw):
+    s = _s(raw)
+    if not s:
+        return ""
+    if s in WINDOWS:
+        return s
+    norm = re.sub(r"\s+", " ", s.lower()).strip()
+    norm = re.sub(r"^(?:buổi|buoi|học|hoc)\s+", "", norm).strip()
+    aliases = {
+        "sáng": "Sáng", "sang": "Sáng",
+        "chiều": "Chiều", "chieu": "Chiều",
+        "tối": "Tối", "toi": "Tối",
+    }
+    if norm in aliases:
+        return aliases[norm]
+    ascii_norm = unicodedata.normalize("NFD", norm)
+    ascii_norm = "".join(ch for ch in ascii_norm if unicodedata.category(ch) != "Mn").replace("đ", "d")
+    return aliases.get(ascii_norm, "")
+
+
+def _task_done_key(title, subject=""):
+    return f"{_s(title).lower()}||{_s(subject).lower()}"
+
+
+def _period_label(start_min):
+    if start_min is None or start_min < 0:
+        return ""
+    if start_min < 12 * 60:
+        return "sáng"
+    if start_min < 18 * 60:
+        return "chiều"
+    return "tối"
+
+
+def _row_start_min(row):
+    if row.get("start_min") is not None:
+        try:
+            return int(row.get("start_min"))
+        except (TypeError, ValueError):
+            pass
+    slot = _s(row.get("Khung giờ"))
+    if slot:
+        first_part = re.split(r"\s*[–-]\s*", slot)[0]
+        t = parse_time(first_part)
+        if t is not None:
+            return t
+    return -1
+
+
+def _row_task_name(row):
+    t = _s(row.get("task_title"))
+    if t:
+        return t
+    content = _s(row.get("Nội dung"))
+    if content.startswith("[Đã ghim] "):
+        content = content[len("[Đã ghim] "):].strip()
+    if " — " in content:
+        content = content.split(" — ", 1)[0].strip()
+    return content or "Buổi tự học"
+
+
+def _row_task_key(row):
+    t_idx = row.get("task_index")
+    if t_idx is not None and str(t_idx).strip() != "":
+        try:
+            return f"idx:{int(t_idx)}"
+        except (TypeError, ValueError):
+            pass
+    return f"name:{_row_task_name(row).lower()}"
+
+
+def _friendly_day_label(date_iso, fallback_ngay=""):
+    d_date = _parse_iso_date(date_iso)
+    if d_date is not None:
+        return f"{DAY_NAMES[d_date.weekday()]} {d_date:%d/%m}"
+    return _s(fallback_ngay)
+
+
+def _friendly_session_when(row):
+    s_min = _row_start_min(row)
+    period = _period_label(s_min)
+    day_lbl = _friendly_day_label(row.get("date_iso"), row.get("Ngày"))
+    slot_lbl = _s(row.get("Khung giờ"))
+    parts = [p for p in (period, day_lbl) if p]
+    when = " ".join(parts)
+    if slot_lbl:
+        return f"{when} ({slot_lbl})".strip()
+    return when or "lịch học"
+
 
 def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_list, completed_list, blocked_list, today):
     try:
         t_idx = int(args.get("task_index"))
     except (TypeError, ValueError):
-        return False, "Không thể ghim buổi: task_index không hợp lệ.", None
+        return False, "Không xác định được bài tập cần dời hoặc ghim.", None
     if not (0 <= t_idx < len(deadlines_copy)):
-        return False, f"Không thể ghim buổi: không tìm thấy bài tập task_index={t_idx}.", None
+        return False, f"Không tìm thấy bài tập số {t_idx + 1} trong danh sách.", None
 
     d_iso_raw = _s(args.get("date_iso"))
     d_date = _parse_iso_date(d_iso_raw)
     if d_date is None or d_date < today:
-        return False, f"Không thể ghim buổi cho '{_s(deadlines_copy[t_idx][0])}': ngày '{d_iso_raw}' không hợp lệ hoặc đã qua.", None
+        return False, f"Ngày '{d_iso_raw}' của '{_s(deadlines_copy[t_idx][0])}' không hợp lệ hoặc đã qua.", None
 
     try:
         s_min = int(args.get("start_min"))
         dur = int(args.get("duration_min"))
     except (TypeError, ValueError):
-        return False, "Không thể ghim buổi: giờ bắt đầu hoặc thời lượng không hợp lệ.", None
+        return False, "Giờ bắt đầu hoặc thời lượng buổi học không hợp lệ.", None
 
     e_min = s_min + dur
-    day_lo, day_hi = WINDOWS["Sáng"][0], WINDOWS["Tối"][1]
+    day_lo, day_hi = LOCKED_DAY_LO, LOCKED_DAY_HI
     if dur < UNIT_MIN or dur > 120 or (dur % UNIT_MIN != 0):
-        return False, f"Không thể ghim buổi ({_fmt_hm(s_min)}): thời lượng {dur}p phải là bội số của 30 phút (30–120p).", None
+        return False, f"Thời lượng buổi học ({dur} phút) phải là bội số 30 phút, từ 30 đến 120 phút.", None
     if not (day_lo <= s_min < e_min <= day_hi):
-        return False, f"Không thể ghim buổi ({d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)}): phải nằm trong khung 07:00–22:30.", None
+        return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} nằm ngoài giờ tự học cho phép (05:00–24:00).", None
 
     # Kiểm tra trùng TKB cố định (+/- BUFFER)
     classes_by_wd = {}
@@ -2476,7 +2636,7 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
             classes_by_wd.setdefault(wd, []).append((cs, ce))
     wd = d_date.weekday()
     if any(_intervals_overlap(s_min, e_min, cs - BUFFER, ce + BUFFER) for cs, ce in classes_by_wd.get(wd, [])):
-        return False, f"Xung đột lịch cố định: {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} trùng giờ học trên trường.", None
+        return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} bị trùng với lịch học cố định trên trường.", None
 
     source_sid = _s(args.get("source_session_id"))
 
@@ -2493,7 +2653,7 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
         except (TypeError, ValueError):
             continue
         if _intervals_overlap(s_min, e_min, ls, le):
-            return False, f"Xung đột buổi đã ghim: {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} trùng với một buổi đã ghim khác.", None
+            return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} bị trùng với một buổi đã ghim khác.", None
 
     # Kiểm tra trùng buổi đã hoàn thành
     for comp in completed_list:
@@ -2505,7 +2665,7 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
         except (TypeError, ValueError):
             continue
         if _intervals_overlap(s_min, e_min, cs, ce):
-            return False, f"Xung đột: {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} trùng với buổi đã hoàn thành.", None
+            return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} trùng với một buổi đã học xong.", None
 
     # Kiểm tra không vượt quá số giờ còn lại của bài
     hrs = parse_hours(deadlines_copy[t_idx][3]) or 0.0
@@ -2530,7 +2690,7 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
     if dur > remaining_mins:
         return (
             False,
-            f"Không thể ghim {dur}p cho '{task_name}': vượt quá thời lượng còn lại ({remaining_mins}p).",
+            f"Không thể xếp thêm {dur} phút cho '{task_name}' vì vượt quá thời lượng còn lại ({remaining_mins} phút).",
             None,
         )
 
@@ -2551,16 +2711,21 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
         "locked": True,
     })
 
-    warn = None
+    warn_parts = []
+    if s_min < WINDOWS["Sáng"][0] or e_min > WINDOWS["Tối"][1]:
+        warn_parts.append("Khung giờ ngoài khoảng chuẩn (07:00–22:30). Hãy nghỉ ngơi đủ nhé.")
     b_by_date, b_by_wd = _normalize_blocked_slots(blocked_list)
     day_blocked = b_by_date.get(d_date, []) + b_by_wd.get(wd, [])
     if any(_intervals_overlap(s_min, e_min, bs, be) for bs, be in day_blocked):
-        warn = f"Buổi ghim '{task_name}' ({d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)}) nằm trong khung giờ bận, hệ thống vẫn ưu tiên giữ buổi ghim."
+        warn_parts.append(
+            f"Buổi '{task_name}' ({d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)}) nằm vào giờ bạn từng đánh dấu bận, hệ thống vẫn ưu tiên giữ lịch này."
+        )
+    warn = " ".join(warn_parts) if warn_parts else None
 
-    return True, f"Ghim buổi '{task_name}' vào {DAY_NAMES[wd]} {d_date:%d/%m} ({_fmt_hm(s_min)}–{_fmt_hm(e_min)})", warn
+    return True, f"Giữ buổi {task_name} vào {_period_label(s_min)} {DAY_NAMES[wd]} {d_date:%d/%m} ({_fmt_hm(s_min)}–{_fmt_hm(e_min)})", warn
 
 def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
-    """Áp dụng danh sách tool call lên bản sao tạm và chạy MCMF 1 lần (Dry-run) để dựng Diff Preview."""
+    """Áp dụng danh sách tool call lên bản sao tạm và chạy MCMF 1 lần (Dry-run) khi cần xếp lại lịch."""
     now = now or datetime.now(TZ)
     today = now.date()
     ctx = schedule_ctx if isinstance(schedule_ctx, dict) else {}
@@ -2573,6 +2738,9 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
     locked_copy = [dict(x) for x in (ctx.get("locked_sessions") or []) if isinstance(x, dict)]
     blocked_copy = [dict(x) for x in (ctx.get("blocked_slots") or []) if isinstance(x, dict)]
     completed_copy = [dict(x) for x in (ctx.get("completed_sessions") or []) if isinstance(x, dict)]
+    raw_completed_tasks = ctx.get("completed_tasks") if isinstance(ctx.get("completed_tasks"), dict) else {}
+    completed_tasks_copy = {str(k): dict(v) if isinstance(v, dict) else v for k, v in raw_completed_tasks.items()}
+    working_schedule = [dict(r) for r in (ctx.get("current_schedule") or []) if isinstance(r, dict)]
 
     try:
         hours_per_day = min(max(float(ctx.get("hours_per_day", 3.0)), 0.5), 12.0)
@@ -2585,8 +2753,15 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
     subject_priority = [str(s).strip() for s in (ctx.get("subject_priority") or []) if str(s).strip()]
 
     tt_df = to_df(timetable_copy, TIMETABLE_HEADERS, MAX_TT_ROWS)
-    summary, conflicts, tool_warnings = [], [], []
+    summary, config_notes, conflicts, tool_warnings = [], [], [], []
+    completed_changed = []
     applied_count = 0
+    needs_reschedule = False
+
+    def _task_info_for_idx(idx):
+        if 0 <= idx < len(deadlines_copy):
+            return _s(deadlines_copy[idx][0]), _s(deadlines_copy[idx][1]), parse_hours(deadlines_copy[idx][3]) or 0.0
+        return "", "", 0.0
 
     for call in (tool_calls or []):
         if not isinstance(call, dict):
@@ -2599,26 +2774,29 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 t_idx = int(args.get("task_index"))
                 raw_hrs = float(args.get("hours"))
             except (TypeError, ValueError):
-                conflicts.append("Tham số update_task_hours không hợp lệ.")
+                conflicts.append("Thông tin cập nhật số giờ bài tập chưa hợp lệ.")
                 continue
             if not (0 <= t_idx < len(deadlines_copy)):
-                conflicts.append(f"Không tìm thấy bài tập có task_index={t_idx}.")
+                conflicts.append(f"Không tìm thấy bài tập số {t_idx + 1} trong danh sách.")
                 continue
             clamped = round(min(max(raw_hrs, 0.5), 40.0) * 2) / 2
             old_hrs = _s(deadlines_copy[t_idx][3]) or "?"
+            task_title = _s(deadlines_copy[t_idx][0])
             deadlines_copy[t_idx][3] = f"{clamped:g}"
-            summary.append(f"Đổi thời lượng '{_s(deadlines_copy[t_idx][0])}' từ {old_hrs}h thành {clamped:g}h")
+            summary.append(f"Đổi thời lượng '{task_title}' từ {old_hrs}h thành {clamped:g}h")
+            config_notes.append(f"Đổi thời lượng {task_title} còn {clamped:g} tiếng")
             applied_count += 1
+            needs_reschedule = True
 
         elif name == "add_blocked_slot":
             try:
                 s_min = int(args.get("start_min"))
                 e_min = int(args.get("end_min"))
             except (TypeError, ValueError):
-                conflicts.append("Khung giờ bận không hợp lệ.")
+                conflicts.append("Khung giờ nghỉ/bận chưa hợp lệ.")
                 continue
             if not (0 <= s_min < e_min <= 1440):
-                conflicts.append(f"Khoảng giờ bận {_fmt_hm(max(0, s_min))}–{_fmt_hm(max(0, e_min))} không hợp lệ.")
+                conflicts.append(f"Khoảng giờ {_fmt_hm(max(0, s_min))}–{_fmt_hm(max(0, e_min))} chưa hợp lệ.")
                 continue
             d_iso = _s(args.get("date_iso"))
             d_date = _parse_iso_date(d_iso) if d_iso else None
@@ -2628,7 +2806,7 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             except (TypeError, ValueError):
                 wd_int = parse_weekday(wd)
             if d_date is None and (wd_int is None or not 0 <= wd_int <= 6):
-                conflicts.append("Cần date_iso hoặc weekday (0–6) để chặn khung giờ bận.")
+                conflicts.append("Cần chọn rõ ngày hoặc thứ trong tuần để đánh dấu giờ nghỉ.")
                 continue
             entry = {
                 "date_iso": d_date.isoformat() if d_date is not None else "",
@@ -2648,7 +2826,10 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 blocked_copy.append(entry)
             day_label = f"{DAY_NAMES[d_date.weekday()]} {d_date:%d/%m}" if d_date else DAY_NAMES[wd_int]
             summary.append(f"Chặn khung giờ bận {day_label} ({_fmt_hm(s_min)}–{_fmt_hm(e_min)})")
+            time_note = f"từ {_fmt_hm(s_min)}" if e_min >= 22 * 60 else f"{_fmt_hm(s_min)}–{_fmt_hm(e_min)}"
+            config_notes.append(f"Nghỉ {_period_label(s_min)} {day_label} ({time_note})")
             applied_count += 1
+            needs_reschedule = True
 
         elif name == "remove_blocked_slot":
             d_iso = _s(args.get("date_iso"))
@@ -2693,23 +2874,32 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             blocked_copy = kept
             if removed_cnt > 0:
                 summary.append(f"Gỡ {removed_cnt} khung giờ bận theo yêu cầu")
+                if d_date is not None:
+                    config_notes.append(f"Mở lại lịch trống {DAY_NAMES[d_date.weekday()]} {d_date:%d/%m}")
+                elif wd_int is not None and 0 <= wd_int <= 6:
+                    config_notes.append(f"Mở lại lịch trống {DAY_NAMES[wd_int]}")
+                else:
+                    config_notes.append("Mở lại khung giờ đã chặn trước đó")
                 applied_count += 1
+                needs_reschedule = True
             else:
-                conflicts.append("Không tìm thấy khung giờ bận khớp để gỡ.")
+                conflicts.append("Không có khung giờ bận nào khớp để mở lại.")
 
         elif name == "update_preferred_slots":
             raw_slots = args.get("preferred_slots") if isinstance(args.get("preferred_slots"), list) else []
             new_slots = []
             for sl in raw_slots:
-                s_name = _s(sl)
+                s_name = _normalize_preferred_slot_name(sl)
                 if s_name in WINDOWS and s_name not in new_slots:
                     new_slots.append(s_name)
             if not new_slots:
-                conflicts.append("Danh sách khung giờ ưu tiên chỉ chấp nhận 'Sáng', 'Chiều', 'Tối'.")
+                conflicts.append("Chỉ hỗ trợ chọn ưu tiên buổi Sáng, Chiều hoặc Tối.")
                 continue
             pref_slots_copy = new_slots
             summary.append(f"Đổi khung giờ ưu tiên sang: {', '.join(new_slots)}")
+            config_notes.append(f"Ưu tiên học buổi {', '.join(s.lower() for s in new_slots)}")
             applied_count += 1
+            needs_reschedule = True
 
         elif name == "pin_session":
             ok, msg, warn = _validate_and_apply_pin_session(
@@ -2720,24 +2910,207 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 if warn:
                     tool_warnings.append(warn)
                 applied_count += 1
+                needs_reschedule = True
             else:
                 conflicts.append(msg)
 
-    dl_df = to_df(deadlines_copy, DEADLINE_HEADERS, MAX_TASKS)
-    sched_df, mcmf_warnings = build_schedule(
-        tt_df,
-        dl_df,
-        hours_per_day,
-        pref_slots_copy[0],
-        now=now,
-        break_minutes=brk,
-        preferred_slots=pref_slots_copy,
-        subject_priority=subject_priority,
-        locked_sessions=locked_copy,
-        completed_sessions=completed_copy,
-        blocked_slots=blocked_copy,
-    )
-    proposed_records = sched_df.to_dict(orient="records")
+        elif name == "complete_sessions":
+            raw_sids = args.get("session_ids") if isinstance(args.get("session_ids"), list) else []
+            sids = {_s(sid) for sid in raw_sids if _s(sid)}
+            d_iso = _s(args.get("date_iso"))
+            d_date = _parse_iso_date(d_iso) if d_iso else None
+            if d_iso and d_date is None:
+                conflicts.append(f"Ngày '{d_iso}' không hợp lệ để cập nhật trạng thái hoàn thành.")
+                continue
+            raw_tidx = args.get("task_index")
+            t_idx = None
+            if raw_tidx is not None and str(raw_tidx).strip() != "":
+                try:
+                    t_idx = int(raw_tidx)
+                except (TypeError, ValueError):
+                    conflicts.append("Chỉ số bài tập cần đánh dấu hoàn thành chưa hợp lệ.")
+                    continue
+                if not (0 <= t_idx < len(deadlines_copy)):
+                    conflicts.append(f"Không tìm thấy bài tập số {t_idx + 1} trong danh sách.")
+                    continue
+            if not sids and d_date is None and t_idx is None:
+                conflicts.append("Cần nêu rõ buổi học, ngày hoặc bài tập muốn cập nhật hoàn thành.")
+                continue
+
+            target_completed = True if args.get("completed") is None else bool(args.get("completed"))
+            matched_rows = []
+            for r in working_schedule:
+                if sids:
+                    match = _s(r.get("session_id")) in sids
+                else:
+                    match = True
+                    if d_date is not None:
+                        match = match and (_s(r.get("date_iso")) == d_date.isoformat())
+                    if t_idx is not None:
+                        try:
+                            match = match and (int(r.get("task_index")) == t_idx)
+                        except (TypeError, ValueError):
+                            match = False
+                if match:
+                    matched_rows.append(r)
+
+            if not matched_rows and t_idx is None:
+                conflicts.append("Không tìm thấy buổi học phù hợp trên lịch tuần để cập nhật.")
+                continue
+
+            now_ms = int(now.timestamp() * 1000)
+            affected_tasks = set()
+            if t_idx is not None:
+                t_title, t_subj, _ = _task_info_for_idx(t_idx)
+                affected_tasks.add((t_idx, _task_done_key(t_title, t_subj), t_title, t_subj))
+
+            for r in matched_rows:
+                r_sid = _s(r.get("session_id"))
+                r_title = _row_task_name(r)
+                r_subj = _s(r.get("subject"))
+                try:
+                    r_tidx = int(r.get("task_index")) if r.get("task_index") is not None else None
+                except (TypeError, ValueError):
+                    r_tidx = None
+                if r_tidx is not None and 0 <= r_tidx < len(deadlines_copy):
+                    dt, ds, _ = _task_info_for_idx(r_tidx)
+                    affected_tasks.add((r_tidx, _task_done_key(dt, ds), dt, ds))
+                else:
+                    affected_tasks.add((r_tidx, _task_done_key(r_title, r_subj), r_title, r_subj))
+
+                prev_done = bool(r.get("completed", False))
+                r["completed"] = target_completed
+                if prev_done != target_completed:
+                    completed_changed.append({"row": dict(r), "completed": target_completed})
+
+                if target_completed:
+                    exists = any(
+                        (r_sid and _s(c.get("session_id")) == r_sid)
+                        or (
+                            not r_sid
+                            and _s(c.get("date_iso")) == _s(r.get("date_iso"))
+                            and c.get("start_min") == r.get("start_min")
+                            and _s(c.get("task_title")) == r_title
+                        )
+                        for c in completed_copy
+                    )
+                    if not exists:
+                        entry = {
+                            "session_id": r_sid,
+                            "task_title": r_title,
+                            "subject": r_subj,
+                            "date_iso": _s(r.get("date_iso")),
+                            "duration_min": _int(r.get("duration_min"), 0, 600, 0),
+                            "source": "chat_tool",
+                            "completed_at": now_ms,
+                        }
+                        if r_tidx is not None:
+                            entry["task_index"] = r_tidx
+                        if r.get("start_min") is not None and r.get("end_min") is not None:
+                            entry["start_min"] = _int(r.get("start_min"), 0, 1440, 0)
+                            entry["end_min"] = _int(r.get("end_min"), 0, 1440, 0)
+                        completed_copy.append(entry)
+                else:
+                    completed_copy = [
+                        c for c in completed_copy
+                        if not (
+                            (r_sid and _s(c.get("session_id")) == r_sid)
+                            or (
+                                _s(c.get("date_iso")) == _s(r.get("date_iso"))
+                                and c.get("start_min") == r.get("start_min")
+                                and r.get("start_min") is not None
+                            )
+                        )
+                    ]
+
+            if target_completed:
+                if t_idx is not None:
+                    t_title, t_subj, hrs = _task_info_for_idx(t_idx)
+                    t_key = _task_done_key(t_title, t_subj)
+                    completed_tasks_copy[t_key] = {"completedAt": now_ms, "title": t_title, "subject": t_subj}
+                    total_mins = int(round(hrs * 60)) if hrs > 0 else 0
+                    covered_mins = 0
+                    for c in completed_copy:
+                        c_key = _task_done_key(c.get("task_title"), c.get("subject"))
+                        if c.get("task_index") == t_idx or (t_key and c_key == t_key):
+                            covered_mins += _int(c.get("duration_min"), 0, 600, 0)
+                    rem_mins = max(0, total_mins - covered_mins)
+                    if rem_mins > 0:
+                        completed_copy = [
+                            c for c in completed_copy
+                            if _s(c.get("session_id")) != f"task_done_{t_idx}"
+                        ]
+                        completed_copy.append({
+                            "session_id": f"task_done_{t_idx}",
+                            "task_index": t_idx,
+                            "task_title": t_title,
+                            "subject": t_subj,
+                            "date_iso": today.isoformat(),
+                            "duration_min": rem_mins,
+                            "source": "task_checkbox",
+                            "completed_at": now_ms,
+                        })
+                    if not matched_rows:
+                        config_notes.append(f"Đánh dấu xong {t_title}")
+                else:
+                    # Nếu đánh dấu theo buổi/ngày làm cả bài hoàn thành đủ buổi -> đồng bộ bật task checkbox
+                    for a_tidx, a_key, a_title, a_subj in affected_tasks:
+                        if a_tidx is None or not a_key:
+                            continue
+                        task_rows = [
+                            r for r in working_schedule
+                            if str(r.get("task_index")) == str(a_tidx)
+                        ]
+                        if task_rows and all(bool(r.get("completed")) for r in task_rows):
+                            completed_tasks_copy[a_key] = {"completedAt": now_ms, "title": a_title, "subject": a_subj}
+                summary.append(
+                    f"Đánh dấu xong {len(matched_rows) if matched_rows else 1} mục theo yêu cầu"
+                )
+            else:
+                affected_keys = {k for _, k, _, _ in affected_tasks if k}
+                affected_idxs = {idx for idx, _, _, _ in affected_tasks if idx is not None}
+                for a_key in affected_keys:
+                    completed_tasks_copy.pop(a_key, None)
+                completed_copy = [
+                    c for c in completed_copy
+                    if not (
+                        (
+                            _s(c.get("source")) == "task_checkbox"
+                            or _s(c.get("session_id")).startswith("task_done_")
+                        )
+                        and (
+                            c.get("task_index") in affected_idxs
+                            or _task_done_key(c.get("task_title"), c.get("subject")) in affected_keys
+                        )
+                    )
+                ]
+                if not matched_rows and t_idx is not None:
+                    t_title, _, _ = _task_info_for_idx(t_idx)
+                    config_notes.append(f"Bỏ đánh dấu xong {t_title}")
+                summary.append(
+                    f"Bỏ đánh dấu hoàn thành {len(matched_rows) if matched_rows else 1} mục"
+                )
+            applied_count += 1
+
+    if needs_reschedule:
+        dl_df = to_df(deadlines_copy, DEADLINE_HEADERS, MAX_TASKS)
+        sched_df, mcmf_warnings = build_schedule(
+            tt_df,
+            dl_df,
+            hours_per_day,
+            pref_slots_copy[0],
+            now=now,
+            break_minutes=brk,
+            preferred_slots=pref_slots_copy,
+            subject_priority=subject_priority,
+            locked_sessions=locked_copy,
+            completed_sessions=completed_copy,
+            blocked_slots=blocked_copy,
+        )
+        proposed_records = sched_df.to_dict(orient="records")
+    else:
+        proposed_records = working_schedule
+        mcmf_warnings = []
 
     def _sig(row):
         return (
@@ -2749,49 +3122,127 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
         )
 
     cur_sched = [r for r in (ctx.get("current_schedule") or []) if isinstance(r, dict)]
-    cur_counts = Counter(_sig(r) for r in cur_sched)
-    prop_counts = Counter(_sig(r) for r in proposed_records)
+    removed, added, removed_rows, added_rows = [], [], [], []
+    kept_count = len(proposed_records)
 
-    removed, added = [], []
-    rem_pool = dict(prop_counts)
-    for r in cur_sched:
-        k = _sig(r)
-        if rem_pool.get(k, 0) > 0:
-            rem_pool[k] -= 1
-        else:
-            removed.append({
-                "session_id": _s(r.get("session_id")),
-                "Ngày": _s(r.get("Ngày")),
-                "Khung giờ": _s(r.get("Khung giờ")),
-                "Nội dung": _s(r.get("Nội dung")),
-                "locked": bool(r.get("locked")),
-            })
-    keep_pool = dict(cur_counts)
-    kept_count = 0
-    for r in proposed_records:
-        k = _sig(r)
-        if keep_pool.get(k, 0) > 0:
-            keep_pool[k] -= 1
-            kept_count += 1
-        else:
-            added.append({
-                "session_id": _s(r.get("session_id")),
-                "Ngày": _s(r.get("Ngày")),
-                "Khung giờ": _s(r.get("Khung giờ")),
-                "Nội dung": _s(r.get("Nội dung")),
-                "locked": bool(r.get("locked")),
-            })
+    if needs_reschedule:
+        cur_counts = Counter(_sig(r) for r in cur_sched)
+        prop_counts = Counter(_sig(r) for r in proposed_records)
+
+        rem_pool = dict(prop_counts)
+        for r in cur_sched:
+            k = _sig(r)
+            if rem_pool.get(k, 0) > 0:
+                rem_pool[k] -= 1
+            else:
+                removed_rows.append(r)
+                removed.append({
+                    "session_id": _s(r.get("session_id")),
+                    "Ngày": _s(r.get("Ngày")),
+                    "Khung giờ": _s(r.get("Khung giờ")),
+                    "Nội dung": _s(r.get("Nội dung")),
+                    "locked": bool(r.get("locked")),
+                })
+        keep_pool = dict(cur_counts)
+        kept_count = 0
+        for r in proposed_records:
+            k = _sig(r)
+            if keep_pool.get(k, 0) > 0:
+                keep_pool[k] -= 1
+                kept_count += 1
+            else:
+                added_rows.append(r)
+                added.append({
+                    "session_id": _s(r.get("session_id")),
+                    "Ngày": _s(r.get("Ngày")),
+                    "Khung giờ": _s(r.get("Khung giờ")),
+                    "Nội dung": _s(r.get("Nội dung")),
+                    "locked": bool(r.get("locked")),
+                })
+
+    # Dựng danh sách thay đổi tự nhiên, gộp cặp buổi dời, tối đa 6 dòng không lặp lại
+    human_changes = []
+    for item in completed_changed:
+        r = item["row"]
+        verb = "Đánh dấu xong" if item["completed"] else "Bỏ đánh dấu xong"
+        human_changes.append(f"{verb} {_row_task_name(r)} vào {_friendly_session_when(r)}")
+
+    session_lines = []
+    used_added = set()
+    used_removed = set()
+
+    # Ưu tiên ghép cặp giữ nguyên khung giờ (chỉ thay đổi trạng thái ghim)
+    for ri, r in enumerate(removed_rows):
+        rk = _row_task_key(r)
+        r_slot = (_s(r.get("date_iso")) or _s(r.get("Ngày")), _s(r.get("Khung giờ")))
+        for ai, a in enumerate(added_rows):
+            if ai in used_added:
+                continue
+            a_slot = (_s(a.get("date_iso")) or _s(a.get("Ngày")), _s(a.get("Khung giờ")))
+            if _row_task_key(a) == rk and a_slot == r_slot:
+                used_removed.add(ri)
+                used_added.add(ai)
+                if bool(a.get("locked")) and not bool(r.get("locked")):
+                    session_lines.append(f"Giữ cố định {_row_task_name(a)} vào {_friendly_session_when(a)}")
+                break
+
+    # Ghép cặp buổi dời (removed + added cùng bài tập)
+    for ri, r in enumerate(removed_rows):
+        if ri in used_removed:
+            continue
+        rk = _row_task_key(r)
+        for ai, a in enumerate(added_rows):
+            if ai in used_added:
+                continue
+            if _row_task_key(a) == rk:
+                used_removed.add(ri)
+                used_added.add(ai)
+                session_lines.append(
+                    f"Đổi {_row_task_name(r)} từ {_friendly_session_when(r)} sang {_friendly_session_when(a)}"
+                )
+                break
+
+    for ri, r in enumerate(removed_rows):
+        if ri not in used_removed:
+            session_lines.append(f"Bỏ {_row_task_name(r)} vào {_friendly_session_when(r)}")
+    for ai, a in enumerate(added_rows):
+        if ai not in used_added:
+            session_lines.append(f"Thêm {_row_task_name(a)} vào {_friendly_session_when(a)}")
+
+    # Giữ tối đa 6 dòng gọn gàng, không lặp lại giữa ngữ cảnh cấu hình và danh sách buổi
+    if config_notes:
+        reserve = min(len(config_notes), 2 if session_lines else 6)
+        for note in config_notes[:reserve]:
+            if note not in human_changes and note not in session_lines:
+                human_changes.append(note)
+    for line in session_lines:
+        if line not in human_changes and len(human_changes) < 6:
+            human_changes.append(line)
+    if not human_changes and applied_count > 0:
+        human_changes = (config_notes or summary)[:6]
+    human_changes = human_changes[:6]
 
     return {
         "proposal_id": f"prop_{int(time.time() * 1000)}_{random.randint(100, 999)}",
         "can_apply": bool(applied_count > 0),
         "summary": summary,
+        "human_changes": human_changes,
         "conflicts": conflicts,
         "warnings": tool_warnings + mcmf_warnings,
         "diff": {
             "added": added[:12],
             "removed": removed[:12],
             "kept_count": kept_count,
+            "completed_changed": [
+                {
+                    "session_id": _s(c["row"].get("session_id")),
+                    "task_title": _row_task_name(c["row"]),
+                    "Ngày": _s(c["row"].get("Ngày")),
+                    "Khung giờ": _s(c["row"].get("Khung giờ")),
+                    "completed": bool(c["completed"]),
+                }
+                for c in completed_changed[:12]
+            ],
         },
         "proposed_deadlines": deadlines_copy,
         "proposed_preferred_slots": pref_slots_copy,
@@ -2800,6 +3251,7 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             "blockedSlots": blocked_copy,
             "completedSessions": completed_copy,
         },
+        "proposed_completed_tasks": completed_tasks_copy,
         "proposed_schedule": proposed_records,
     }
 
@@ -3213,6 +3665,21 @@ def sanitize_progress(data):
                 "completed": bool(s.get("completed", False)),
             })
         out["scheduleResult"] = sched_items
+    if isinstance(data.get("completedTasks"), dict):
+        ct_out = {}
+        for k, v in list(data["completedTasks"].items())[:200]:
+            k_str = str(k).strip()[:200]
+            if not k_str:
+                continue
+            if isinstance(v, dict):
+                ct_out[k_str] = {
+                    "completedAt": _int(v.get("completedAt"), 0, 10**14, 0),
+                    "title": str(v.get("title", ""))[:160],
+                    "subject": str(v.get("subject", ""))[:100],
+                }
+            elif v:
+                ct_out[k_str] = {"completedAt": 0, "title": "", "subject": ""}
+        out["completedTasks"] = ct_out
     if isinstance(data.get("schedulerPrefs"), dict):
         sp = data["schedulerPrefs"]
         pace = str(sp.get("studyPace", "balanced"))
@@ -3424,6 +3891,8 @@ class ChatPayload(BaseModel):
     messages: List[Dict[str, str]]
     tutor_state: Optional[Dict[str, Any]] = None
     schedule_context: Optional[Dict[str, Any]] = None
+    image_base64: Optional[str] = None
+    image_mime: Optional[str] = None
 
 class SchedulePayload(BaseModel):
     timetable: List[List[str]]
@@ -3580,14 +4049,23 @@ async def api_upload(files: List[UploadFile] = File(...)):
 
 def _prepare_chat_with_state(req: ChatPayload):
     if req.mode not in MODE_HINT or req.level not in LEVEL_HINT:
-        return None, None, "⚠️ Chế độ hoặc mức độ không hợp lệ.", None, None, False
+        return None, None, "⚠️ Chế độ hoặc mức độ không hợp lệ.", None, None, False, None
     if len(req.context_text) > MAX_DOC_CHARS:
-        return None, None, "⚠️ Tài liệu quá dài, hãy xóa bớt tài liệu ở Tài liệu học.", None, None, False
-    if req.mode in (MODES[1], MODES[2]) and not req.context_text.strip():
-        return None, None, "⚠️ Chế độ này cần tài liệu bài giảng. Hãy mở mục **Tài liệu học** để tải file lên trước nhé!", None, None, False
-    history = normalize_history(req.messages[-MAX_MESSAGES_IN:])
+        return None, None, "⚠️ Tài liệu quá dài, hãy xóa bớt tài liệu ở Tài liệu học.", None, None, False, None
+    image_part, img_err = _validate_chat_image(getattr(req, "image_base64", None), getattr(req, "image_mime", None))
+    if img_err:
+        return None, None, img_err, None, None, False, None
+    if req.mode in (MODES[1], MODES[2]) and not req.context_text.strip() and not image_part:
+        return None, None, "⚠️ Chế độ này cần tài liệu bài giảng. Hãy mở mục **Tài liệu học** để tải file lên trước nhé!", None, None, False, None
+    raw_messages = list(req.messages[-MAX_MESSAGES_IN:])
+    if image_part is not None:
+        if not raw_messages or not isinstance(raw_messages[-1], dict) or raw_messages[-1].get("role") != "user":
+            raw_messages.append({"role": "user", "content": DEFAULT_IMAGE_ONLY_PROMPT})
+        elif not str(raw_messages[-1].get("content") or "").strip():
+            raw_messages[-1] = {**raw_messages[-1], "content": DEFAULT_IMAGE_ONLY_PROMPT}
+    history = normalize_history(raw_messages)
     if not history or history[-1]["role"] != "user":
-        return None, None, "⚠️ Không có câu hỏi hợp lệ để gửi.", None, None, False
+        return None, None, "⚠️ Không có câu hỏi hợp lệ để gửi.", None, None, False, None
     has_docs = bool(req.context_text.strip())
     chat_ctx = select_chat_context(req.context_text, req.mode, history)
     next_state, intent, suggest_quiz = advance_tutor_state(
@@ -3612,10 +4090,10 @@ def _prepare_chat_with_state(req: ChatPayload):
     )
     if use_tools:
         sys_prompt += "\n" + _build_schedule_tool_prompt_block(sched_ctx)
-    return sys_prompt, history, "", next_state, suggest_quiz, use_tools
+    return sys_prompt, history, "", next_state, suggest_quiz, use_tools, image_part
 
 def _prepare_chat(req: ChatPayload):
-    sys_prompt, history, err, _, _, _ = _prepare_chat_with_state(req)
+    sys_prompt, history, err, _, _, _, _ = _prepare_chat_with_state(req)
     return sys_prompt, history, err
 
 @app.post("/api/chat")
@@ -3624,13 +4102,13 @@ def api_chat(req: ChatPayload, request: Request = None):
         allowed, wait_s = _CHAT_LIMITER.allow(_client_key(request))
         if not allowed:
             return _rate_limit_response(wait_s, is_quiz=False)
-    system_prompt, history, err, next_state, suggest_quiz, use_tools = _prepare_chat_with_state(req)
+    system_prompt, history, err, next_state, suggest_quiz, use_tools, image_part = _prepare_chat_with_state(req)
     if err:
         return {"reply": err}
     proposal = None
     if use_tools:
         reply, tool_calls = _call_gemini_with_tools(
-            system_prompt, history, tools=SCHEDULE_TOOL_DECLARATIONS, kind="chat"
+            system_prompt, history, tools=SCHEDULE_TOOL_DECLARATIONS, kind="chat", image_part=image_part
         )
         if tool_calls:
             proposal = apply_schedule_tool_calls(tool_calls, req.schedule_context)
@@ -3641,7 +4119,7 @@ def api_chat(req: ChatPayload, request: Request = None):
                     else "Yêu cầu chỉnh lịch vừa rồi gặp một số xung đột, bạn kiểm tra chi tiết bên dưới nhé:"
                 )
     else:
-        reply = call_gemini(system_prompt, history, kind="chat")
+        reply = call_gemini(system_prompt, history, kind="chat", image_part=image_part)
     if getattr(req, "tutor_state", None) is not None or proposal is not None:
         out = {"reply": reply, "tutor_state": next_state, "suggest_quiz": suggest_quiz}
         if proposal is not None:
@@ -3656,7 +4134,7 @@ def api_chat_stream(req: ChatPayload, request: Request = None):
         if not allowed:
             return _rate_limit_response(wait_s, is_quiz=False)
     headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-    system_prompt, history, err, next_state, suggest_quiz, use_tools = _prepare_chat_with_state(req)
+    system_prompt, history, err, next_state, suggest_quiz, use_tools, image_part = _prepare_chat_with_state(req)
     if err:
         err_event = f"data: {json.dumps({'error': err}, ensure_ascii=False)}\n\n"
         return StreamingResponse(iter([err_event]), media_type="text/event-stream", headers=headers)
@@ -3669,12 +4147,13 @@ def api_chat_stream(req: ChatPayload, request: Request = None):
                 meta_event=meta_event,
                 tools=SCHEDULE_TOOL_DECLARATIONS,
                 tool_executor=lambda calls: apply_schedule_tool_calls(calls, req.schedule_context),
+                image_part=image_part,
             ),
             media_type="text/event-stream",
             headers=headers,
         )
     return StreamingResponse(
-        stream_gemini(system_prompt, history, meta_event=meta_event),
+        stream_gemini(system_prompt, history, meta_event=meta_event, image_part=image_part),
         media_type="text/event-stream",
         headers=headers,
     )

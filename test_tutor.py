@@ -1,3 +1,4 @@
+import base64
 import json
 import sys
 import types
@@ -6,14 +7,18 @@ import unicodedata
 import app as backend
 from app import (
     CHAT_CONTEXT_CHARS,
+    DEFAULT_IMAGE_ONLY_PROMPT,
     DEFAULT_TUTOR_STATE,
     HISTORY_TURNS,
     LEVELS,
+    MAX_CHAT_IMAGE_B64_CHARS,
     MODES,
     ChatPayload,
     FileAdapter,
+    _build_gemini_body,
     _extract_docx_blocks,
     _extract_pptx_shapes,
+    _validate_chat_image,
     advance_tutor_state,
     api_chat,
     api_chat_stream,
@@ -446,3 +451,125 @@ def test_api_chat_stream_emits_tutor_state_meta_before_done(monkeypatch):
 
     legacy_req = ChatPayload(mode=MODES[0], level=LEVELS[1], context_text="", messages=[{"role": "user", "content": "Hỏi"}])
     assert api_chat(legacy_req) == {"reply": "Trả lời test"}
+
+
+def test_build_gemini_body_attaches_inline_image_to_last_user_turn():
+    sample_b64 = base64.b64encode(b"fake-jpeg-bytes").decode("ascii")
+    msgs = [
+        {"role": "user", "content": "Câu 1"},
+        {"role": "assistant", "content": "Đáp 1"},
+        {"role": "user", "content": "Giải giúp mình hình này"},
+    ]
+
+    plain_body = _build_gemini_body("sys", msgs)
+    assert all(len(turn["parts"]) == 1 for turn in plain_body["contents"])
+
+    img_body = _build_gemini_body("sys", msgs, image_part={"mimeType": "image/jpeg", "data": sample_b64})
+    assert len(img_body["contents"][0]["parts"]) == 1
+    assert len(img_body["contents"][1]["parts"]) == 1
+    last_parts = img_body["contents"][2]["parts"]
+    assert last_parts[0] == {"text": "Giải giúp mình hình này"}
+    assert last_parts[1] == {"inlineData": {"mimeType": "image/jpeg", "data": sample_b64}}
+
+
+def test_validate_chat_image_mime_size_and_base64_checks():
+    raw_b64 = base64.b64encode(b"png-payload").decode("ascii")
+
+    none_part, none_err = _validate_chat_image(None, None)
+    assert none_part is None and none_err == ""
+
+    for mime in ("image/jpeg", "image/png", "image/webp"):
+        part, err = _validate_chat_image(raw_b64, mime)
+        assert err == ""
+        assert part == {"mimeType": mime, "data": raw_b64}
+
+    data_url_part, data_url_err = _validate_chat_image(f"data:image/png;base64,{raw_b64}", None)
+    assert data_url_err == ""
+    assert data_url_part == {"mimeType": "image/png", "data": raw_b64}
+
+    bad_mime_part, bad_mime_err = _validate_chat_image(raw_b64, "image/svg+xml")
+    assert bad_mime_part is None and bad_mime_err.startswith("⚠️")
+
+    bad_b64_part, bad_b64_err = _validate_chat_image("not-valid-base64!!!", "image/jpeg")
+    assert bad_b64_part is None and bad_b64_err.startswith("⚠️")
+
+    too_big_part, too_big_err = _validate_chat_image("A" * (MAX_CHAT_IMAGE_B64_CHARS + 4), "image/jpeg")
+    assert too_big_part is None and too_big_err.startswith("⚠️")
+
+
+def test_api_chat_and_stream_forward_multimodal_image_and_reject_invalid(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    sample_b64 = base64.b64encode(b"valid-image-data").decode("ascii")
+    captured_payloads = []
+
+    class _FakeResp:
+        status_code = 200
+        encoding = None
+
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": "Nhận diện xong bài toán trong ảnh."}]}}]}
+
+        def iter_lines(self, decode_unicode=True):
+            yield 'data: {"candidates": [{"content": {"parts": [{"text": "Đang xem ảnh..."}]}}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    class _FakeSession:
+        def post(self, url, headers=None, json=None, timeout=None, stream=False):
+            captured_payloads.append(json)
+            return _FakeResp()
+
+    monkeypatch.setattr(backend, "_get_http_session", lambda: _FakeSession())
+
+    # 1) Chỉ gửi ảnh (text rỗng) trên /api/chat -> tự điền prompt mặc định & gắn inlineData
+    sync_req = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": ""}],
+        image_base64=sample_b64,
+        image_mime="image/jpeg",
+    )
+    sync_out = api_chat(sync_req)
+    assert sync_out["reply"] == "Nhận diện xong bài toán trong ảnh."
+    sent_parts = captured_payloads[0]["contents"][-1]["parts"]
+    assert sent_parts[0] == {"text": DEFAULT_IMAGE_ONLY_PROMPT}
+    assert sent_parts[1] == {"inlineData": {"mimeType": "image/jpeg", "data": sample_b64}}
+
+    # 2) Gửi ảnh + text qua /api/chat/stream -> forward inlineData
+    stream_req = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": "Bước 2 giải thế nào?"}],
+        tutor_state=dict(DEFAULT_TUTOR_STATE),
+        image_base64=sample_b64,
+        image_mime="image/png",
+    )
+    stream_resp = api_chat_stream(stream_req)
+    events = [json.loads(chunk.removeprefix("data:").strip()) for chunk in stream_resp.content]
+    assert events[0] == {"delta": "Đang xem ảnh..."}
+    assert events[-1] == {"done": True}
+    assert captured_payloads[1]["contents"][-1]["parts"][1] == {
+        "inlineData": {"mimeType": "image/png", "data": sample_b64}
+    }
+
+    # 3) MIME không hợp lệ -> từ chối ngay, không gọi Gemini
+    before_cnt = len(captured_payloads)
+    bad_req = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": "Xem ảnh này"}],
+        image_base64=sample_b64,
+        image_mime="image/gif",
+    )
+    bad_sync = api_chat(bad_req)
+    assert bad_sync["reply"].startswith("⚠️")
+    bad_stream_events = [json.loads(c.removeprefix("data:").strip()) for c in api_chat_stream(bad_req).content]
+    assert "error" in bad_stream_events[0] and bad_stream_events[0]["error"].startswith("⚠️")
+    assert len(captured_payloads) == before_cnt

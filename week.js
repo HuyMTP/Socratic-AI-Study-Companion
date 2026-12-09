@@ -14,6 +14,9 @@ function _weekPad2(n) {
 }
 
 function getWeekGridRange() {
+    if (typeof userSettings !== 'undefined' && userSettings && userSettings.weekRange === 'extended') {
+        return { start: 5 * 60, end: 24 * 60 };
+    }
     try {
         const raw = localStorage.getItem('aistudy.userSettings');
         const parsed = raw ? JSON.parse(raw) : null;
@@ -105,9 +108,16 @@ function renderWeek() {
     const title = document.getElementById('weekTitle');
     if (title) title.textContent = `${fmtDM(monday)} – ${fmtDM(sunday)}` + (weekOffset === 0 ? ' (tuần này)' : '');
 
+    const blocks = weekBlocks(monday);
     const range = getWeekGridRange();
-    const gridStart = Number.isFinite(range.start) ? Math.max(0, Math.min(23 * 60, range.start)) : 6 * 60;
-    const gridEnd = Number.isFinite(range.end) && range.end > gridStart ? Math.min(24 * 60, range.end) : Math.max(gridStart + 60, 22 * 60 + 30);
+    let gridStart = Number.isFinite(range.start) ? Math.max(0, Math.min(23 * 60, range.start)) : 6 * 60;
+    let gridEnd = Number.isFinite(range.end) && range.end > gridStart ? Math.min(24 * 60, range.end) : Math.max(gridStart + 60, 22 * 60 + 30);
+    blocks.forEach(dayCols => {
+        dayCols.forEach(b => {
+            if (b.start < gridStart) gridStart = Math.min(gridStart, 5 * 60);
+            if (b.end > gridEnd) gridEnd = Math.max(gridEnd, 24 * 60);
+        });
+    });
     const height = (gridEnd - gridStart) * PX_PER_MIN;
     const hourLines = `repeating-linear-gradient(to bottom, transparent 0, transparent ${60 * PX_PER_MIN - 1}px, var(--week-grid-line) ${60 * PX_PER_MIN - 1}px, var(--week-grid-line) ${60 * PX_PER_MIN}px)`;
     const grid = document.createElement('div');
@@ -138,7 +148,6 @@ function renderWeek() {
     grid.appendChild(hours);
 
     // 7 cột ngày
-    const blocks = weekBlocks(monday);
     WEEK_NAMES.forEach((_, i) => {
         const d = new Date(monday); d.setDate(d.getDate() + i);
         const isToday = d.getTime() === today.getTime();
@@ -193,7 +202,8 @@ function renderWeek() {
                 s.textContent = `${fmtHM(b.start)}–${fmtHM(b.end)}${progressSuffix}`;
                 div.appendChild(s);
             }
-            div.title = `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)})` + (study ? ' — Bấm để xem & tập trung' : '');
+            div.title = `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)})`
+                + (study ? (b.completed ? ' — Bấm để xem hoặc bỏ đánh dấu hoàn thành' : ' — Bấm để xem & tập trung') : '');
             col.appendChild(div);
         });
         grid.appendChild(col);

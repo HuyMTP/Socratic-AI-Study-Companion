@@ -55,9 +55,13 @@ def test_schedule_tool_declarations_gemini_openapi_schema():
         "remove_blocked_slot",
         "update_preferred_slots",
         "pin_session",
+        "complete_sessions",
     }
     names = {t["name"] for t in SCHEDULE_TOOL_DECLARATIONS}
     assert names == expected_names
+
+    pref_decl = next(t for t in SCHEDULE_TOOL_DECLARATIONS if t["name"] == "update_preferred_slots")
+    assert pref_decl["parameters"]["properties"]["preferred_slots"]["items"]["enum"] == ["Sáng", "Chiều", "Tối"]
 
     allowed_schema_keys = {"type", "properties", "required", "items", "enum"}
 
@@ -283,6 +287,10 @@ def test_sanitize_progress_preserves_and_clamps_cloud_sync_fields():
             ],
             "completedSessions": [{"session_id": "c1", "task_index": 0, "duration_min": 60, "source": "manual"}],
         },
+        "completedTasks": {
+            "bài tập lớn giải tích||giải tích 1": {"completedAt": 1733760000000, "title": "Bài tập lớn Giải tích", "subject": "Giải tích 1"},
+            "": {"completedAt": 1},
+        },
         "tutorState": {"hint_level": 9, "beg_streak": -2, "topic_key": "  Đệ quy  ", "academic_turns": 100, "quiz_suggested_at": 2},
         "schedulerPrefs": {"studyPace": "invalid_pace", "hoursPerDay": 25, "breakMinutes": 99, "preferredSlots": ["Sáng", "Đêm"], "subjectPriority": ["Toán"]},
         "userSettings": {"pomoPreset": "45-10", "pomoStrictMode": True, "weekRange": "extended", "deadlineAlertHours": 999},
@@ -294,6 +302,8 @@ def test_sanitize_progress_preserves_and_clamps_cloud_sync_fields():
     assert len(clean["scheduleConstraints"]["lockedSessions"]) == 1
     assert len(clean["scheduleConstraints"]["blockedSlots"]) == 1
     assert clean["scheduleConstraints"]["blockedSlots"][0]["weekday"] == 6
+    assert "bài tập lớn giải tích||giải tích 1" in clean["completedTasks"]
+    assert "" not in clean["completedTasks"]
     assert clean["tutorState"] == {"hint_level": 4, "beg_streak": 0, "topic_key": "Đệ quy", "academic_turns": 50, "quiz_suggested_at": 2}
     assert clean["schedulerPrefs"]["studyPace"] == "balanced"
     assert clean["schedulerPrefs"]["hoursPerDay"] == 8.0
@@ -304,3 +314,217 @@ def test_sanitize_progress_preserves_and_clamps_cloud_sync_fields():
     assert clean["userSettings"]["deadlineAlertHours"] == 48
     assert clean["focusTasks"]["items"] == [{"id": "f1", "text": "Làm bài", "done": False}]
     assert len(clean["recentChat"]) == 2
+
+
+def test_update_preferred_slots_normalization_and_friendly_conflict():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+
+    prop = apply_schedule_tool_calls(
+        [{"name": "update_preferred_slots", "args": {"preferred_slots": ["buổi sáng", "sang", "buổi chiều", "toi"]}}],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert prop["conflicts"] == []
+    assert prop["proposed_preferred_slots"] == ["Sáng", "Chiều", "Tối"]
+    assert any("Ưu tiên học buổi sáng, chiều, tối" in h for h in prop["human_changes"])
+
+    bad = apply_schedule_tool_calls(
+        [{"name": "update_preferred_slots", "args": {"preferred_slots": ["đêm khuya"]}}],
+        ctx,
+        now=now,
+    )
+    assert bad["can_apply"] is False
+    assert "Chỉ hỗ trợ chọn ưu tiên buổi Sáng, Chiều hoặc Tối." in bad["conflicts"]
+
+
+def test_complete_sessions_tool_no_reshuffle_and_two_way_unmark():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+    ctx["current_schedule"] = [
+        {
+            "Ngày": "T3 08/12",
+            "Khung giờ": "19:00–20:30",
+            "Nội dung": "Bài tập lớn Giải tích (Giải tích 1)",
+            "session_id": "s_2026-12-08_1140_1230_t0",
+            "task_index": 0,
+            "task_title": "Bài tập lớn Giải tích",
+            "subject": "Giải tích 1",
+            "date_iso": "2026-12-08",
+            "start_min": 1140,
+            "end_min": 1230,
+            "duration_min": 90,
+            "locked": False,
+            "completed": False,
+        },
+        {
+            "Ngày": "T4 09/12",
+            "Khung giờ": "19:00–20:00",
+            "Nội dung": "Ôn tập Cấu trúc dữ liệu (CTDL)",
+            "session_id": "s_2026-12-09_1140_1200_t1",
+            "task_index": 1,
+            "task_title": "Ôn tập Cấu trúc dữ liệu",
+            "subject": "CTDL",
+            "date_iso": "2026-12-09",
+            "start_min": 1140,
+            "end_min": 1200,
+            "duration_min": 60,
+            "locked": False,
+            "completed": False,
+        },
+    ]
+
+    # 1) Đánh dấu hoàn thành theo date_iso -> không làm xáo trộn buổi ngày khác
+    done_day = apply_schedule_tool_calls(
+        [{"name": "complete_sessions", "args": {"date_iso": "2026-12-08", "completed": True}}],
+        ctx,
+        now=now,
+    )
+    assert done_day["can_apply"] is True
+    assert done_day["diff"]["added"] == []
+    assert done_day["diff"]["removed"] == []
+    assert done_day["proposed_schedule"][0]["completed"] is True
+    assert done_day["proposed_schedule"][1]["completed"] is False
+    assert done_day["proposed_schedule"][1]["Khung giờ"] == "19:00–20:00"
+    assert any("Đánh dấu xong Bài tập lớn Giải tích vào tối T3 08/12 (19:00–20:30)" == h for h in done_day["human_changes"])
+
+    # 2) Đánh dấu xong toàn bài task_index=0 -> bật completed_tasks & thêm task_done_0, rồi bỏ đánh dấu qua chat phải gỡ cả hai
+    done_task = apply_schedule_tool_calls(
+        [{"name": "complete_sessions", "args": {"task_index": 0, "completed": True}}],
+        ctx,
+        now=now,
+    )
+    t_key = "bài tập lớn giải tích||giải tích 1"
+    assert t_key in done_task["proposed_completed_tasks"]
+    assert any(c.get("session_id") == "task_done_0" for c in done_task["proposed_constraints"]["completedSessions"])
+
+    ctx_done = copy.deepcopy(ctx)
+    ctx_done["current_schedule"] = done_task["proposed_schedule"]
+    ctx_done["completed_sessions"] = done_task["proposed_constraints"]["completedSessions"]
+    ctx_done["completed_tasks"] = done_task["proposed_completed_tasks"]
+
+    undone = apply_schedule_tool_calls(
+        [{"name": "complete_sessions", "args": {"session_ids": ["s_2026-12-08_1140_1230_t0"], "completed": False}}],
+        ctx_done,
+        now=now,
+    )
+    assert undone["can_apply"] is True
+    assert undone["proposed_schedule"][0]["completed"] is False
+    assert t_key not in undone["proposed_completed_tasks"]
+    assert not any(c.get("source") == "task_checkbox" for c in undone["proposed_constraints"]["completedSessions"])
+    assert any("Bỏ đánh dấu xong Bài tập lớn Giải tích vào tối T3 08/12 (19:00–20:30)" == h for h in undone["human_changes"])
+
+
+def test_human_changes_pairs_moved_sessions_into_natural_sentences():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+    ctx["current_schedule"] = [
+        {
+            "Ngày": "CN 13/12",
+            "Khung giờ": "18:00–19:00",
+            "Nội dung": "Bài tập lớn Lập trình (Lập trình)",
+            "session_id": "s_old",
+            "task_index": 0,
+            "task_title": "Bài tập lớn Lập trình",
+            "subject": "Lập trình",
+            "date_iso": "2026-12-13",
+            "start_min": 18 * 60,
+            "end_min": 19 * 60,
+            "duration_min": 60,
+            "locked": False,
+        }
+    ]
+    ctx["deadlines"] = [
+        ["Bài tập lớn Lập trình", "Lập trình", "13/12", "1"],
+    ]
+
+    prop = apply_schedule_tool_calls(
+        [{
+            "name": "pin_session",
+            "args": {"task_index": 0, "date_iso": "2026-12-13", "start_min": 9 * 60, "duration_min": 60},
+        }],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert prop["conflicts"] == []
+    assert prop["human_changes"] == [
+        "Đổi Bài tập lớn Lập trình từ tối CN 13/12 (18:00–19:00) sang sáng CN 13/12 (09:00–10:00)"
+    ]
+
+
+def test_locked_session_outside_standard_hours_0500_to_2400_preserved():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    tt_df = backend.to_df([["Giải tích 1", "2", "07:00", "11:00", "A101"]], backend.TIMETABLE_HEADERS, backend.MAX_TT_ROWS)
+    dl_df = backend.to_df([["Bài tập lớn Giải tích", "Giải tích 1", "11/12", "4"]], backend.DEADLINE_HEADERS, backend.MAX_TASKS)
+
+    locked = [
+        {"session_id": "lk_early", "task_index": 0, "date_iso": "2026-12-08", "start_min": 5 * 60, "end_min": 6 * 60, "duration_min": 60, "locked": True},
+        {"session_id": "lk_late", "task_index": 0, "date_iso": "2026-12-08", "start_min": 22 * 60 + 30, "end_min": 24 * 60, "duration_min": 90, "locked": True},
+        {"session_id": "lk_too_early", "task_index": 0, "date_iso": "2026-12-09", "start_min": 4 * 60, "end_min": 5 * 60, "duration_min": 60, "locked": True},
+    ]
+    sched_df, warns = backend.build_schedule(
+        tt_df,
+        dl_df,
+        4.0,
+        "Tối",
+        now=now,
+        locked_sessions=locked,
+    )
+    rows = sched_df.to_dict(orient="records")
+    locked_rows = {r["session_id"]: r for r in rows if r["locked"]}
+    assert set(locked_rows.keys()) == {"lk_early", "lk_late"}
+    assert locked_rows["lk_early"]["start_min"] == 300 and locked_rows["lk_early"]["end_min"] == 360
+    assert locked_rows["lk_late"]["start_min"] == 1350 and locked_rows["lk_late"]["end_min"] == 1440
+    assert any("05:00–24:00" in w for w in warns)
+
+    # Các buổi do MCMF tự xếp vẫn nằm gọn trong 07:00–22:30
+    auto_rows = [r for r in rows if not r["locked"]]
+    assert auto_rows
+    for r in auto_rows:
+        assert backend.WINDOWS["Sáng"][0] <= r["start_min"] < r["end_min"] <= backend.WINDOWS["Tối"][1]
+
+    # Tool pin_session cho phép 22:30–24:00 kèm cảnh báo mềm, nhưng chặn < 05:00
+    ctx = _sample_schedule_ctx()
+    late_prop = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-08", "start_min": 22 * 60 + 30, "duration_min": 90}}],
+        ctx,
+        now=now,
+    )
+    assert late_prop["can_apply"] is True
+    assert late_prop["conflicts"] == []
+    assert any("Hãy nghỉ ngơi đủ nhé" in w for w in late_prop["warnings"])
+
+    too_early_prop = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-08", "start_min": 4 * 60, "duration_min": 60}}],
+        ctx,
+        now=now,
+    )
+    assert too_early_prop["can_apply"] is False
+    assert any("05:00–24:00" in c for c in too_early_prop["conflicts"])
+
+    # sanitize_progress giữ nguyên khung 05:00–24:00 cho Cloud Sync
+    synced = sanitize_progress({
+        "v": 1,
+        "updatedAt": 1733760000000,
+        "scheduleConstraints": {"lockedSessions": [locked[0], locked[1]]},
+        "scheduleResult": [
+            {
+                "Ngày": "T3 08/12",
+                "Khung giờ": "22:30–24:00",
+                "Nội dung": "Bài tập lớn Giải tích",
+                "session_id": "lk_late",
+                "task_index": 0,
+                "date_iso": "2026-12-08",
+                "start_min": 1350,
+                "end_min": 1440,
+                "duration_min": 90,
+                "locked": True,
+                "completed": False,
+            }
+        ],
+    })
+    assert synced["scheduleConstraints"]["lockedSessions"][0]["start_min"] == 300
+    assert synced["scheduleConstraints"]["lockedSessions"][1]["end_min"] == 1440
+    assert synced["scheduleResult"][0]["end_min"] == 1440

@@ -35,6 +35,7 @@ function normalizeProgress(p) {
         mastered: Number(p.mastered) || 0
     };
     if (p.scheduleConstraints && typeof p.scheduleConstraints === 'object') out.scheduleConstraints = p.scheduleConstraints;
+    if (p.completedTasks && typeof p.completedTasks === 'object' && !Array.isArray(p.completedTasks)) out.completedTasks = p.completedTasks;
     if (p.tutorState && typeof p.tutorState === 'object') out.tutorState = p.tutorState;
     if (Array.isArray(p.scheduleResult)) out.scheduleResult = p.scheduleResult;
     if (p.schedulerPrefs && typeof p.schedulerPrefs === 'object') out.schedulerPrefs = p.schedulerPrefs;
@@ -174,6 +175,7 @@ function hasProgressContent(p) {
         (p.scheduleConstraints.completedSessions && p.scheduleConstraints.completedSessions.length)
     )) return true;
     if (p.tutorState && (p.tutorState.hint_level > 0 || p.tutorState.beg_streak > 0 || p.tutorState.topic_key)) return true;
+    if (p.completedTasks && typeof p.completedTasks === 'object' && Object.keys(p.completedTasks).length > 0) return true;
     return false;
 }
 
