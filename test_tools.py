@@ -9,8 +9,10 @@ from app import (
     SCHEDULE_TOOL_DECLARATIONS,
     TZ,
     ChatPayload,
+    TableExtractPayload,
     api_chat,
     api_chat_stream,
+    api_table_extract,
     apply_schedule_tool_calls,
     sanitize_progress,
 )
@@ -1754,6 +1756,62 @@ def test_pin_session_allows_180_min_and_moves_locked_session_without_source_id()
     assert moved["proposed_constraints"]["lockedSessions"][0]["date_iso"] == "2026-12-09"
     assert moved["proposed_schedule"][0]["date_iso"] == "2026-12-09"
     assert moved["proposed_schedule"][0]["Khung giờ"] == "18:30–20:30"
+
+
+def test_api_table_extract_timetable_normalizes_days_and_times(monkeypatch):
+    def fake_gemini(system_prompt, messages, **kwargs):
+        assert kwargs.get("json_mode") is True
+        assert kwargs.get("response_schema") == backend._TABLE_TIMETABLE_SCHEMA
+        return json.dumps({
+            "rows": [
+                {"title": "Mạng máy tính", "day": "Thứ 2", "start": "7h30", "end": "9h45", "room": "C204"},
+                {"title": "Họp CLB", "day": "Chủ nhật", "start": "19:00", "end": "21:00", "room": ""},
+                {"title": "   ", "day": "3", "start": "08:00", "end": "09:00", "room": ""},
+            ]
+        })
+
+    monkeypatch.setattr(backend, "call_gemini", fake_gemini)
+    res = api_table_extract(TableExtractPayload(target="timetable", text="Sáng thứ 2 học Mạng máy tính 7h30-9h45 phòng C204"))
+    assert res["ok"] is True
+    assert res["rows"] == [
+        ["Mạng máy tính", "2", "07:30", "09:45", "C204"],
+        ["Họp CLB", "CN", "19:00", "21:00", ""],
+    ]
+
+
+def test_api_table_extract_deadlines_with_image_forwarding(monkeypatch):
+    captured = {}
+
+    def fake_gemini(system_prompt, messages, **kwargs):
+        captured["image_parts"] = kwargs.get("image_parts")
+        assert kwargs.get("response_schema") == backend._TABLE_DEADLINES_SCHEMA
+        return json.dumps({
+            "rows": [
+                {"title": "Báo cáo tuần", "subject": "Công việc", "due": "2026-12-18", "hours": 3.7},
+                {"title": "Ôn tập Chương 3", "subject": "", "due": "19/12", "hours": 2},
+            ]
+        })
+
+    monkeypatch.setattr(backend, "call_gemini", fake_gemini)
+    valid_b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    res = api_table_extract(TableExtractPayload(
+        target="deadlines",
+        text="",
+        image_base64=valid_b64,
+        image_mime="image/png",
+    ))
+    assert res["ok"] is True
+    assert captured["image_parts"] == [{"mimeType": "image/png", "data": valid_b64}]
+    assert res["rows"] == [
+        ["Báo cáo tuần", "Công việc", "18/12", "3.5"],
+        ["Ôn tập Chương 3", "", "19/12", "2"],
+    ]
+
+
+def test_api_table_extract_rejects_empty_input():
+    res = api_table_extract(TableExtractPayload(target="timetable", text="   "))
+    assert res["ok"] is False
+    assert "dán văn bản hoặc chọn ảnh" in res["error"].lower()
 
 
 

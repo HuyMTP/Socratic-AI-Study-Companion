@@ -5001,6 +5001,152 @@ class QuizResultPayload(BaseModel):
     total: int
     recent: List[Dict[str, Any]] = []
 
+class TableExtractPayload(BaseModel):
+    target: str = "timetable"
+    text: str = ""
+    images: Optional[List[Dict[str, str]]] = None
+    image_base64: Optional[str] = None
+    image_mime: Optional[str] = None
+
+_TABLE_TIMETABLE_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "rows": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING"},
+                    "day": {"type": "STRING"},
+                    "start": {"type": "STRING"},
+                    "end": {"type": "STRING"},
+                    "room": {"type": "STRING"},
+                },
+                "required": ["title", "day", "start", "end"],
+            },
+        }
+    },
+    "required": ["rows"],
+}
+
+_TABLE_DEADLINES_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "rows": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "title": {"type": "STRING"},
+                    "subject": {"type": "STRING"},
+                    "due": {"type": "STRING"},
+                    "hours": {"type": "NUMBER"},
+                },
+                "required": ["title", "due", "hours"],
+            },
+        }
+    },
+    "required": ["rows"],
+}
+
+def extract_table_rows_with_ai(target: str, text: str = "", image_parts: Optional[List[Dict[str, str]]] = None):
+    if target not in ("timetable", "deadlines"):
+        return [], "⚠️ Loại bảng cần trích xuất không hợp lệ."
+    today = datetime.now(TZ).date()
+    wd_labels = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"]
+    date_ref = ", ".join(
+        f"{wd_labels[(today + timedelta(days=i)).weekday()]} {(today + timedelta(days=i)).strftime('%d/%m')}"
+        for i in range(14)
+    )
+    if target == "timetable":
+        sys_prompt = (
+            "Bạn là bộ trích xuất LỊCH CỐ ĐỊNH (thời khóa biểu, ca làm, lịch họp lặp theo tuần) từ văn bản hoặc ảnh chụp.\n"
+            "Chỉ trả về JSON đúng schema {\"rows\": [...]}.\n"
+            "Quy tắc cho từng dòng:\n"
+            "- title: tên môn học / hoạt động ngắn gọn rõ ràng.\n"
+            "- day: CHỈ dùng một trong các giá trị \"2\", \"3\", \"4\", \"5\", \"6\", \"7\", \"CN\". Nếu một môn học nhiều thứ, tách thành nhiều dòng riêng.\n"
+            "- start, end: giờ bắt đầu và kết thúc theo chuẩn 24h HH:MM (VD: \"07:00\", \"19:30\").\n"
+            "- room: địa điểm / phòng học (để chuỗi rỗng \"\" nếu không có)."
+        )
+        schema = _TABLE_TIMETABLE_SCHEMA
+    else:
+        sys_prompt = (
+            f"Bạn là bộ trích xuất CÔNG VIỆC & HẠN CHÓT từ văn bản hoặc ảnh chụp. Hôm nay là {wd_labels[today.weekday()]} {today.strftime('%d/%m/%Y')}.\n"
+            f"Bảng tra 14 ngày tới: {date_ref}.\n"
+            "Chỉ trả về JSON đúng schema {\"rows\": [...]}.\n"
+            "Quy tắc cho từng dòng:\n"
+            "- title: tên bài tập / đầu việc cần làm.\n"
+            "- subject: tên môn học hoặc lĩnh vực/nhóm (để chuỗi rỗng \"\" nếu không rõ).\n"
+            "- due: hạn nộp/hoàn thành dạng dd/mm (tự quy đổi \"hôm nay\", \"ngày mai\", \"thứ 6\" dựa vào bảng tra 14 ngày tới; để chuỗi rỗng \"\" nếu không nêu).\n"
+            "- hours: số giờ ước tính cần làm (số dương, mặc định 2 nếu không nêu)."
+        )
+        schema = _TABLE_DEADLINES_SCHEMA
+
+    user_msg = text.strip() if text and text.strip() else "Hãy đọc ảnh đính kèm và trích xuất toàn bộ các dòng vào bảng JSON."
+    raw = call_gemini(
+        sys_prompt,
+        [{"role": "user", "content": user_msg}],
+        temperature=0.1,
+        json_mode=True,
+        response_schema=schema,
+        kind="table_extract",
+        image_parts=image_parts or None,
+    )
+    if isinstance(raw, str) and raw.startswith("⚠️"):
+        return [], raw
+
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", str(raw or "").strip())
+    try:
+        data = json.loads(cleaned)
+    except ValueError:
+        s, e = cleaned.find("{"), cleaned.rfind("}")
+        if s == -1 or e <= s:
+            return [], "⚠️ AI chưa đọc được dữ liệu bảng rõ ràng, bạn thử ghi rõ hơn hoặc chọn ảnh nét hơn nhé."
+        try:
+            data = json.loads(cleaned[s:e + 1])
+        except ValueError:
+            return [], "⚠️ Phản hồi trích xuất không hợp lệ, vui lòng thử lại."
+
+    items = data.get("rows") if isinstance(data, dict) else data
+    if not isinstance(items, list):
+        return [], "⚠️ Không tìm thấy dòng dữ liệu hợp lệ nào."
+
+    out = []
+    for item in items[:40]:
+        if not isinstance(item, dict):
+            continue
+        title = re.sub(r"\s+", " ", str(item.get("title") or "")).strip()[:120]
+        if not title:
+            continue
+        if target == "timetable":
+            wd_int = parse_weekday(str(item.get("day") or ""))
+            day_str = "CN" if wd_int == 6 else (str(wd_int + 2) if wd_int is not None else "")
+            s_min = parse_time(str(item.get("start") or ""))
+            e_min = parse_time(str(item.get("end") or ""))
+            start_str = f"{s_min // 60:02d}:{s_min % 60:02d}" if s_min is not None else ""
+            end_str = f"{e_min // 60:02d}:{e_min % 60:02d}" if e_min is not None else ""
+            room = re.sub(r"\s+", " ", str(item.get("room") or "")).strip()[:40]
+            out.append([title, day_str, start_str, end_str, room])
+        else:
+            subject = re.sub(r"\s+", " ", str(item.get("subject") or "")).strip()[:60]
+            due_raw = str(item.get("due") or "").strip()
+            iso_m = re.match(r"^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$", due_raw)
+            d_obj = parse_due(f"{iso_m.group(3)}/{iso_m.group(2)}/{iso_m.group(1)}", today) if iso_m else parse_due(due_raw, today)
+            due_str = f"{d_obj.day:02d}/{d_obj.month:02d}" if d_obj else due_raw[:10]
+            try:
+                hrs_val = float(str(item.get("hours") if item.get("hours") is not None else 2).replace(",", "."))
+            except (TypeError, ValueError):
+                hrs_val = 2.0
+            if not math.isfinite(hrs_val) or hrs_val <= 0:
+                hrs_val = 2.0
+            hrs_clamped = round(max(0.5, min(200.0, hrs_val)) * 2) / 2
+            hrs_str = str(int(hrs_clamped)) if hrs_clamped.is_integer() else f"{hrs_clamped:.1f}"
+            out.append([title, subject, due_str, hrs_str])
+
+    if not out:
+        return [], "⚠️ Không tìm thấy dòng hợp lệ nào trong nội dung bạn gửi."
+    return out, ""
+
 def _valid_session(session):
     return isinstance(session, dict) and bool(session.get("access_token"))
 
@@ -5307,6 +5453,28 @@ def api_quiz_result(req: QuizResultPayload):
     correct = min(max(req.correct, 0), total)
     new_level, change = next_level(req.level, correct, total, recent=req.recent[:5])
     return {"new_level": new_level, "change": change, "accuracy": round(correct / total, 2) if total else 0}
+
+@app.post("/api/table/extract")
+def api_table_extract(req: TableExtractPayload, request: Request = None):
+    if request is not None:
+        allowed, wait_s = _CHAT_LIMITER.allow(_client_key(request))
+        if not allowed:
+            return _rate_limit_response(wait_s, is_quiz=False)
+    target = (req.target or "").strip().lower()
+    if target not in ("timetable", "deadlines"):
+        return {"ok": False, "error": "⚠️ Loại bảng không hợp lệ."}
+    text = (req.text or "").strip()[:8000]
+    img_parts, img_err = _validate_chat_images(req.images, req.image_base64, req.image_mime)
+    if img_err:
+        return {"ok": False, "error": img_err}
+    if len(img_parts) > 3:
+        return {"ok": False, "error": "⚠️ Chỉ hỗ trợ tối đa 3 ảnh mỗi lần trích xuất bảng."}
+    if not text and not img_parts:
+        return {"ok": False, "error": "⚠️ Hãy dán văn bản hoặc chọn ảnh lịch cần trích xuất."}
+    rows, err = extract_table_rows_with_ai(target, text, img_parts)
+    if err:
+        return {"ok": False, "error": err}
+    return {"ok": True, "rows": rows}
 
 @app.post("/api/schedule")
 def api_schedule(req: SchedulePayload):

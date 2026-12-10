@@ -634,9 +634,11 @@ function applyFontSize(size) {
 
 function setFontSize(size) {
     const next = (size === 'sm' || size === 'lg') ? size : 'md';
+    const current = document.documentElement.getAttribute('data-font-size') || getSavedFontSize();
+    if (current === next) return;
     try { localStorage.setItem(STORE.fontSize, next); } catch (e) { /* bỏ qua */ }
     applyFontSize(next);
-    showToast(`Đã đổi cỡ chữ sang ${FONT_SIZE_LABELS[next]}.`);
+    showToast(`Đã đổi cỡ chữ sang ${FONT_SIZE_LABELS[next]}.`, 'info', 'setting:fontSize');
 }
 
 function normalizeUserSettings(raw) {
@@ -740,6 +742,7 @@ function applySettingsUI() {
 
 function setPomoPreset(preset) {
     if (!POMO_PRESETS[preset]) return;
+    if (userSettings.pomoPreset === preset) return;
     userSettings.pomoPreset = preset;
     saveUserSettings();
     applySettingsUI();
@@ -750,7 +753,7 @@ function setPomoPreset(preset) {
         pomo.remain = nextDur;
     }
     updatePomoUI();
-    showToast(`Đã chọn Pomodoro ${d.focusMin} / ${d.breakMin} phút.`, 'success');
+    showToast(`Đã chọn Pomodoro ${d.focusMin} / ${d.breakMin} phút.`, 'success', 'setting:pomoPreset');
 }
 
 function toggleUserSetting(key) {
@@ -763,7 +766,7 @@ function toggleUserSetting(key) {
         : key === 'pomoStrictMode'
             ? 'Chế độ nghiêm ngặt (tạm dừng khi rời tab)'
             : 'Tự động chuyển sang phiên nghỉ';
-    showToast(`${label}: ${userSettings[key] ? 'Đã bật' : 'Đã tắt'}.`, 'success');
+    showToast(`${label}: ${userSettings[key] ? 'Đã bật' : 'Đã tắt'}.`, 'success', 'setting:' + key);
 }
 
 function hasOutOfStandardRangeSessions() {
@@ -798,15 +801,17 @@ function hasOutOfStandardRangeSessions() {
 
 function setWeekRange(mode) {
     const wantExtended = mode === 'extended';
+    const nextRange = wantExtended ? 'extended' : 'standard';
+    if (userSettings.weekRange === nextRange) return;
     if (!wantExtended && hasOutOfStandardRangeSessions()) {
         userSettings.weekRange = 'extended';
         saveUserSettings();
         applySettingsUI();
         if (typeof renderWeek === 'function') renderWeek();
-        showToast('Không thể đổi về khung giờ này do đang có buổi học ngoài giờ quy định.', 'warning');
+        showToast('Không thể đổi về khung giờ này do đang có buổi học ngoài giờ quy định.', 'warning', 'setting:weekRange');
         return;
     }
-    userSettings.weekRange = wantExtended ? 'extended' : 'standard';
+    userSettings.weekRange = nextRange;
     saveUserSettings();
     applySettingsUI();
     if (typeof renderWeek === 'function') renderWeek();
@@ -814,19 +819,21 @@ function setWeekRange(mode) {
         userSettings.weekRange === 'extended'
             ? 'Đã đổi khung giờ Lịch tuần sang 05:00 – 24:00.'
             : 'Đã đổi khung giờ Lịch tuần sang 06:00 – 22:30.',
-        'success'
+        'success',
+        'setting:weekRange'
     );
 }
 
 function setDeadlineAlertHours(hours) {
     const h = [24, 48, 72].includes(Number(hours)) ? Number(hours) : 48;
+    if (userSettings.deadlineAlertHours === h) return;
     userSettings.deadlineAlertHours = h;
     saveUserSettings();
     applySettingsUI();
     applyDeadlineAlertHighlights();
     refreshMascotAlerts();
     const label = h === 72 ? '3 ngày' : `${h} giờ`;
-    showToast(`Đã đặt mốc cảnh báo bài tập sắp đến hạn: ${label}.`, 'success');
+    showToast(`Đã đặt mốc cảnh báo bài tập sắp đến hạn: ${label}.`, 'success', 'setting:deadlineAlert');
 }
 
 function exportLocalBackupJson() {
@@ -929,15 +936,19 @@ function initTodayAlertObserver() {
 
 function setTheme(theme) {
     const next = theme === 'dark' ? 'dark' : 'light';
+    const current = document.documentElement.getAttribute('data-theme') || getSavedTheme();
+    if (current === next) return;
     try { localStorage.setItem(STORE.theme, next); } catch (e) { /* bỏ qua */ }
     applyTheme(next);
-    showToast(next === 'dark' ? 'Đã chuyển sang chế độ Tối.' : 'Đã chuyển sang chế độ Sáng.');
+    showToast(next === 'dark' ? 'Đã chuyển sang chế độ Tối.' : 'Đã chuyển sang chế độ Sáng.', 'info', 'setting:theme');
 }
 
 // ============================================================
 // TIỆN ÍCH CHUNG
 // ============================================================
-function showToast(msg, type) {
+const MAX_VISIBLE_TOASTS = 3;
+
+function showToast(msg, type, group = '') {
     const box = document.getElementById('toastBox');
     if (!box) return;
     const raw = String(msg || '');
@@ -950,9 +961,28 @@ function showToast(msg, type) {
                 : 'info';
     const resolvedType = ['success', 'warning', 'error', 'info'].includes(type) ? type : inferred;
     const cleanText = raw.replace(/^([✅⚠️❌🎉🧠🔔📌↩✓]\s*)+/, '') || raw;
+    const dedupKey = group ? ('g:' + String(group)) : ('m:' + resolvedType + '|' + cleanText);
+
+    const existing = Array.from(box.children).find(node => node.dataset && node.dataset.toastKey === dedupKey);
+    if (existing) {
+        existing.className = `toast toast-${resolvedType}`;
+        existing.setAttribute('role', resolvedType === 'error' ? 'alert' : 'status');
+        const txtEl = existing.querySelector('.toast-text');
+        if (txtEl) txtEl.textContent = cleanText;
+        if (typeof existing._resetTimer === 'function') existing._resetTimer();
+        return;
+    }
+
+    while (box.children.length >= MAX_VISIBLE_TOASTS) {
+        const oldest = Array.from(box.children).find(n => !n.classList.contains('toast-upload'));
+        if (!oldest) break;
+        if (typeof oldest._dismiss === 'function') oldest._dismiss();
+        else oldest.remove();
+    }
 
     const el = document.createElement('div');
     el.className = `toast toast-${resolvedType}`;
+    el.dataset.toastKey = dedupKey;
     el.setAttribute('role', resolvedType === 'error' ? 'alert' : 'status');
 
     const body = document.createElement('div');
@@ -961,6 +991,7 @@ function showToast(msg, type) {
     dot.className = 'toast-dot';
     dot.setAttribute('aria-hidden', 'true');
     const textSpan = document.createElement('span');
+    textSpan.className = 'toast-text';
     textSpan.textContent = cleanText;
     body.append(dot, textSpan);
 
@@ -975,11 +1006,76 @@ function showToast(msg, type) {
         clearTimeout(timerId);
         el.remove();
     };
+    const resetTimer = () => {
+        clearTimeout(timerId);
+        timerId = setTimeout(dismiss, 4500);
+    };
+    el._dismiss = dismiss;
+    el._resetTimer = resetTimer;
     closeBtn.onclick = dismiss;
 
     el.append(body, closeBtn);
     box.appendChild(el);
-    timerId = setTimeout(dismiss, 4500);
+    resetTimer();
+}
+
+function createUploadProgressToast(label) {
+    const noop = { setPercent() {}, setProcessing() {}, close() {} };
+    const box = document.getElementById('toastBox');
+    if (!box) return noop;
+
+    const el = document.createElement('div');
+    el.className = 'toast toast-upload';
+    el.setAttribute('role', 'status');
+
+    const head = document.createElement('div');
+    head.className = 'toast-upload-head';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'toast-upload-title-wrap';
+
+    const dot = document.createElement('span');
+    dot.className = 'toast-dot';
+    dot.setAttribute('aria-hidden', 'true');
+
+    const labelEl = document.createElement('span');
+    labelEl.className = 'toast-upload-label';
+    labelEl.textContent = String(label || 'Đang tải tài liệu...');
+    titleWrap.append(dot, labelEl);
+
+    const pctEl = document.createElement('span');
+    pctEl.className = 'toast-upload-pct';
+    pctEl.textContent = '0%';
+
+    head.append(titleWrap, pctEl);
+
+    const track = document.createElement('div');
+    track.className = 'toast-upload-track';
+    const fill = document.createElement('div');
+    fill.className = 'toast-upload-fill';
+    track.appendChild(fill);
+
+    el.append(head, track);
+    box.appendChild(el);
+
+    return {
+        setPercent(pct, text) {
+            const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+            fill.classList.remove('is-indeterminate');
+            fill.style.width = `${clamped}%`;
+            pctEl.textContent = `${clamped}%`;
+            if (text) labelEl.textContent = String(text);
+        },
+        setProcessing(text) {
+            fill.classList.add('is-indeterminate');
+            fill.style.width = '';
+            pctEl.textContent = '';
+            labelEl.textContent = String(text || 'Đang xử lý nội dung tài liệu...');
+        },
+        close() {
+            el.remove();
+        }
+    };
 }
 
 async function postJSON(url, payload) {
@@ -1148,6 +1244,7 @@ window.addEventListener('DOMContentLoaded', () => {
     safeInitStep(() => syncFloatingChatVisibility(currentActivePage));
     safeInitStep(() => initChatImageHandlers());
     safeInitStep(() => initMascotSystem());
+    safeInitStep(() => initTableImportHandlers());
 
     document.addEventListener('visibilitychange', () => {
         handleFocusVisibilityChange();
@@ -1252,6 +1349,11 @@ window.addEventListener('DOMContentLoaded', () => {
             const topicModal = document.getElementById('topicModal');
             if (topicModal && topicModal.classList.contains('open')) {
                 closeTopicModal();
+                return;
+            }
+            const tableImportModal = document.getElementById('tableImportModal');
+            if (tableImportModal && tableImportModal.classList.contains('open')) {
+                closeTableImportModal();
                 return;
             }
             if (floatingChatOpen) {
@@ -1447,7 +1549,6 @@ function addRow(tbodyId, colCount, values = []) {
         if (colLabels[i]) inp.setAttribute('aria-label', colLabels[i]);
         if (colPlaceholders[i]) inp.placeholder = colPlaceholders[i];
         inp.addEventListener('input', refreshDashboardAndAnalytics);
-        inp.addEventListener('paste', (e) => handleExcelPaste(e, tbodyId, colCount));
         td.appendChild(inp);
         tr.appendChild(td);
     }
@@ -1482,15 +1583,510 @@ function addRow(tbodyId, colCount, values = []) {
     tbody.appendChild(tr);
 }
 
-function handleExcelPaste(e, tbodyId, colCount) {
-    const clip = (e.clipboardData || window.clipboardData).getData('text');
-    if (!clip.includes('\t') && !clip.includes('\n')) return;
-    e.preventDefault();
-    clip.trim().split(/\r?\n/).forEach(line => {
-        addRow(tbodyId, colCount, line.split('\t').slice(0, colCount));
+const MAX_TABLE_IMPORT_IMAGES = 3;
+let tableImportTarget = 'timetable';
+let tableImportImages = [];
+let tableImportBusy = false;
+
+function parseDelimitedLine(line, delimiter) {
+    const out = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+            if (inQuotes && line[i + 1] === '"') {
+                cur += '"';
+                i++;
+            } else {
+                inQuotes = !inQuotes;
+            }
+        } else if (ch === delimiter && !inQuotes) {
+            out.push(cur.trim());
+            cur = '';
+        } else {
+            cur += ch;
+        }
+    }
+    out.push(cur.trim());
+    return out;
+}
+
+function normalizeImportedWeekday(raw) {
+    const s = String(raw || '').trim().toLowerCase();
+    if (!s) return '';
+    if (/^(?:ch[ủu]\s*nh[ậa]t|cn|sun(?:day)?)$/.test(s)) return 'CN';
+    const m = s.match(/^(?:th[ứu]\s*|t)?([2-7])$/);
+    if (m) return m[1];
+    const enMap = { mon: '2', monday: '2', tue: '3', tuesday: '3', wed: '4', wednesday: '4', thu: '5', thursday: '5', fri: '6', friday: '6', sat: '7', saturday: '7' };
+    return enMap[s] || String(raw || '').trim();
+}
+
+function normalizeImportedTimeToken(raw) {
+    const m = String(raw || '').trim().match(/^(\d{1,2})\s*[:hH.]\s*(\d{0,2})$/);
+    if (!m) return '';
+    const h = parseInt(m[1], 10);
+    const mi = parseInt(m[2] || '0', 10);
+    if (h < 0 || h > 23 || mi < 0 || mi > 59) return '';
+    return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+}
+
+function splitImportedTimeRange(raw) {
+    const parts = String(raw || '').trim().split(/\s*(?:-|–|—|->|to|đến)\s*/i);
+    if (parts.length !== 2) return null;
+    const t1 = normalizeImportedTimeToken(parts[0]);
+    const t2 = normalizeImportedTimeToken(parts[1]);
+    return (t1 && t2) ? [t1, t2] : null;
+}
+
+function normalizeImportedDue(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const iso = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+    if (iso) return `${iso[3].padStart(2, '0')}/${iso[2].padStart(2, '0')}`;
+    const dm = s.match(/^(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?$/);
+    if (dm) return `${dm[1].padStart(2, '0')}/${dm[2].padStart(2, '0')}`;
+    return s;
+}
+
+function normalizeImportedHours(raw) {
+    const s = String(raw || '').trim().replace(',', '.');
+    const m = s.match(/^(\d+(?:\.\d+)?)\s*(?:h|giờ|gio|hrs?|tiếng|tieng)?$/i);
+    if (!m) return String(raw || '').trim();
+    const num = parseFloat(m[1]);
+    if (!Number.isFinite(num) || num <= 0) return '';
+    const clamped = Math.min(200, Math.max(0.5, Math.round(num * 2) / 2));
+    return Number.isInteger(clamped) ? String(clamped) : clamped.toFixed(1);
+}
+
+function isHeaderRowCells(cells, targetType) {
+    const joined = cells.map(c => String(c || '').trim().toLowerCase()).join(' | ');
+    if (!joined) return true;
+    const common = ['hoạt động', 'tên công việc', 'môn học', 'lĩnh vực', 'giờ bắt đầu', 'giờ kết thúc', 'địa điểm', 'hạn chót', 'số giờ'];
+    let hits = 0;
+    common.forEach(k => { if (joined.includes(k)) hits++; });
+    if (hits >= 2) return true;
+    if (targetType === 'timetable') {
+        return /^(?:stt\s*\|\s*)?(?:hoạt động|môn)/.test(joined) && (joined.includes('thứ') || joined.includes('bắt đầu'));
+    }
+    return /^(?:stt\s*\|\s*)?(?:tên công việc|công việc|bài tập)/.test(joined) && (joined.includes('hạn') || joined.includes('số giờ'));
+}
+
+function normalizeImportedRow(rawCells, targetType) {
+    let cells = rawCells.map(c => String(c || '').replace(/\s+/g, ' ').trim());
+    while (cells.length && cells[cells.length - 1] === '') cells.pop();
+    if (!cells.length || isHeaderRowCells(cells, targetType)) return null;
+
+    const expectedCols = targetType === 'timetable' ? 5 : 4;
+    if (cells.length > expectedCols && /^\d{1,3}\.?$/.test(cells[0])) {
+        cells = cells.slice(1);
+    }
+
+    if (targetType === 'timetable') {
+        const title = (cells[0] || '').slice(0, 120);
+        if (!title) return null;
+        const day = normalizeImportedWeekday(cells[1] || '');
+        let start = '';
+        let end = '';
+        let room = '';
+        const range = splitImportedTimeRange(cells[2] || '');
+        if (range) {
+            start = range[0];
+            end = range[1];
+            room = (cells[3] || cells[4] || '').slice(0, 40);
+        } else {
+            start = normalizeImportedTimeToken(cells[2] || '') || (cells[2] || '');
+            end = normalizeImportedTimeToken(cells[3] || '') || (cells[3] || '');
+            room = (cells[4] || '').slice(0, 40);
+        }
+        return [title, day, start, end, room];
+    }
+
+    const title = (cells[0] || '').slice(0, 120);
+    if (!title) return null;
+    const subject = (cells[1] || '').slice(0, 60);
+    const due = normalizeImportedDue(cells[2] || '');
+    const hours = normalizeImportedHours(cells[3] || '');
+    return [title, subject, due, hours];
+}
+
+function parseClipboardTableRows(dt, targetType) {
+    if (!dt) return [];
+    let rawRows = [];
+    let isStructured = false;
+
+    const htmlStr = typeof dt.getData === 'function' ? String(dt.getData('text/html') || '') : '';
+    if (htmlStr && /<table[\s>]/i.test(htmlStr) && typeof DOMParser !== 'undefined') {
+        try {
+            const doc = new DOMParser().parseFromString(htmlStr, 'text/html');
+            const trs = Array.from(doc.querySelectorAll('table tr'));
+            trs.forEach(tr => {
+                const tds = Array.from(tr.querySelectorAll('th, td')).map(td => (td.textContent || '').replace(/\s+/g, ' ').trim());
+                if (tds.some(Boolean)) rawRows.push(tds);
+            });
+            if (rawRows.length) isStructured = true;
+        } catch (e) { /* bỏ qua lỗi parse HTML */ }
+    }
+
+    if (!isStructured) {
+        const plain = typeof dt.getData === 'function' ? String(dt.getData('text/plain') || dt.getData('text') || '') : '';
+        const lines = plain.replace(/\r\n?/g, '\n').split('\n').map(l => l.trim()).filter(Boolean);
+        if (!lines.length) return [];
+
+        if (lines.some(l => l.includes('\t'))) {
+            isStructured = true;
+            rawRows = lines.map(l => l.split('\t').map(c => c.trim()));
+        } else if (lines.some(l => l.includes('|'))) {
+            isStructured = true;
+            rawRows = lines
+                .filter(l => !/^[\|\s:-]+$/.test(l))
+                .map(l => l.replace(/^\|+|\|+$/g, '').split('|').map(c => c.trim()));
+        } else {
+            const semiRows = lines.filter(l => l.includes(';')).map(l => parseDelimitedLine(l, ';'));
+            if (semiRows.length && semiRows.every(r => r.length >= 2)) {
+                isStructured = true;
+                rawRows = lines.map(l => parseDelimitedLine(l, ';'));
+            } else {
+                const csvRows = lines.map(l => parseDelimitedLine(l, ','));
+                const hasConsistentMultiCol = csvRows.length >= 2 && csvRows.every(r => r.length >= 3);
+                const singleHighCol = csvRows.length === 1 && csvRows[0].length >= 3;
+                const hasCsvHeader = csvRows.length >= 2 && isHeaderRowCells(csvRows[0], targetType);
+                if (hasConsistentMultiCol || singleHighCol || hasCsvHeader) {
+                    isStructured = true;
+                    rawRows = csvRows;
+                }
+            }
+        }
+    }
+
+    if (!isStructured || !rawRows.length) return [];
+    const out = [];
+    rawRows.forEach(cells => {
+        const norm = normalizeImportedRow(cells, targetType);
+        if (norm) out.push(norm);
     });
+    return out;
+}
+
+function appendImportedRowsToTable(targetType, rows, emptyFocusTr = null) {
+    if (!Array.isArray(rows) || !rows.length) return 0;
+    const tbodyId = targetType === 'timetable' ? 'ttBody' : 'dlBody';
+    const colCount = targetType === 'timetable' ? 5 : 4;
+    const tbody = document.getElementById(tbodyId);
+    if (!tbody) return 0;
+
+    if (emptyFocusTr && tbody.contains(emptyFocusTr)) {
+        const vals = Array.from(emptyFocusTr.querySelectorAll('input:not([type="checkbox"])')).map(i => i.value.trim());
+        if (vals.every(v => v === '')) emptyFocusTr.remove();
+    }
+
+    Array.from(tbody.querySelectorAll('tr')).forEach(tr => {
+        const vals = Array.from(tr.querySelectorAll('input:not([type="checkbox"])')).map(i => i.value.trim());
+        if (vals.every(v => v === '')) tr.remove();
+    });
+
+    rows.forEach(r => addRow(tbodyId, colCount, r));
     refreshDashboardAndAnalytics();
-    showToast('Đã dán dữ liệu từ Excel!', 'success');
+    return rows.length;
+}
+
+function downloadTableTemplate(targetType) {
+    const isTimetable = targetType === 'timetable';
+    const csvRows = isTimetable
+        ? [
+            ['Hoạt động / Môn', 'Thứ', 'Giờ bắt đầu', 'Giờ kết thúc', 'Địa điểm'],
+            ['Lập trình căn bản', '2', '07:00', '09:30', 'Phòng C204'],
+            ['Họp nhóm dự án', '5', '19:00', '20:30', 'Online']
+        ]
+        : [
+            ['Tên công việc / Nội dung', 'Lĩnh vực / Môn', 'Hạn chót (dd/mm)', 'Số giờ ước tính'],
+            ['Bài tập lớn Lập trình', 'Lập trình căn bản', '20/12', '6'],
+            ['Ôn tập Giải tích chương 3', 'Giải tích 1', '24/12', '4']
+        ];
+    const csvEsc = v => {
+        const s = String(v ?? '');
+        return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const csvText = '\uFEFF' + csvRows.map(r => r.map(csvEsc).join(',')).join('\r\n');
+    const filename = isTimetable ? 'mau-lich-co-dinh.csv' : 'mau-cong-viec-han-chot.csv';
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Đã tải tệp mẫu ${filename}!`, 'success', 'table:template');
+}
+
+function hasAnyModalOpenExcept(allowedId = '') {
+    const ids = ['authModal', 'topicModal', 'sessionDetailModal', 'deleteAccountModal', 'emailVerifiedModal', 'tableImportModal'];
+    for (const id of ids) {
+        if (id === allowedId) continue;
+        const m = document.getElementById(id);
+        if (m && m.classList.contains('open')) return true;
+    }
+    const drawer = document.getElementById('materialsDrawer');
+    if (drawer && drawer.classList.contains('open')) return true;
+    if (floatingChatOpen || focusOverlayOpen) return true;
+    return false;
+}
+
+function openTableImportModal(targetType = 'timetable') {
+    tableImportTarget = targetType === 'deadlines' ? 'deadlines' : 'timetable';
+    tableImportImages = [];
+    const modal = document.getElementById('tableImportModal');
+    const title = document.getElementById('tableImportModalTitle');
+    const desc = document.getElementById('tableImportModalDesc');
+    const txt = document.getElementById('tableImportText');
+    if (title) {
+        title.textContent = tableImportTarget === 'timetable'
+            ? 'Nhập nhanh Lịch cố định'
+            : 'Nhập nhanh Công việc & Hạn chót';
+    }
+    if (desc) {
+        desc.textContent = tableImportTarget === 'timetable'
+            ? 'Dán văn bản (VD: "Thứ 2 học Mạng 7h-9h30 phòng C204") hoặc chọn ảnh chụp Thời khóa biểu.'
+            : 'Dán tin nhắn/ghi chú giao việc hoặc chọn ảnh chụp danh sách công việc, hạn chót.';
+    }
+    if (txt) txt.value = '';
+    renderTableImportImages();
+    if (modal) {
+        modal.classList.add('open');
+        openFocusTrap(modal, txt || modal);
+    }
+}
+
+function closeTableImportModal() {
+    const modal = document.getElementById('tableImportModal');
+    if (modal) {
+        modal.classList.remove('open');
+        closeFocusTrap(modal);
+    }
+    tableImportImages = [];
+    renderTableImportImages();
+}
+
+function triggerTableImportImagePicker() {
+    const inp = document.getElementById('tableImportImageInput');
+    if (inp) inp.click();
+}
+
+function renderTableImportImages() {
+    const preview = document.getElementById('tableImportImagePreview');
+    if (!preview) return;
+    preview.textContent = '';
+    if (!tableImportImages.length) {
+        preview.hidden = true;
+        return;
+    }
+    preview.hidden = false;
+    tableImportImages.forEach((im, idx) => {
+        const item = document.createElement('div');
+        item.className = 'chat-image-thumb-item';
+        const img = document.createElement('img');
+        img.className = 'chat-image-thumb';
+        img.src = im.dataUrl;
+        img.alt = `Ảnh nhập bảng ${idx + 1}`;
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'chat-image-remove-btn';
+        rmBtn.setAttribute('aria-label', 'Xóa ảnh');
+        rmBtn.textContent = '×';
+        rmBtn.onclick = () => {
+            tableImportImages.splice(idx, 1);
+            renderTableImportImages();
+        };
+        item.append(img, rmBtn);
+        preview.appendChild(item);
+    });
+}
+
+async function processTableImportFiles(fileList) {
+    const picked = Array.from(fileList || []);
+    if (!picked.length) return;
+    const room = MAX_TABLE_IMPORT_IMAGES - tableImportImages.length;
+    if (room <= 0) {
+        showToast(`Chỉ chọn tối đa ${MAX_TABLE_IMPORT_IMAGES} ảnh mỗi lần.`, 'warning', 'table:imglimit');
+        return;
+    }
+    const valid = picked.filter(f => f && ALLOWED_CHAT_IMAGE_MIMES.has(f.type)).slice(0, room);
+    if (!valid.length) {
+        showToast('Chỉ hỗ trợ ảnh PNG, JPEG hoặc WebP.', 'warning', 'table:imgtype');
+        return;
+    }
+    try {
+        for (const f of valid) {
+            const compressed = await compressChatImageFile(f);
+            tableImportImages.push(compressed);
+        }
+        renderTableImportImages();
+    } catch (err) {
+        showToast('Không xử lý được ảnh: ' + err.message, 'error');
+    }
+}
+
+function handleTableImportImageSelect(e) {
+    const input = e && e.target;
+    if (input && input.files && input.files.length) {
+        processTableImportFiles(input.files);
+    }
+    if (input) input.value = '';
+}
+
+function handleTableImportModalPaste(e) {
+    const dt = e && e.clipboardData;
+    if (!dt || !dt.items) return;
+    const imgFiles = [];
+    for (const item of Array.from(dt.items)) {
+        if (item && item.kind === 'file' && item.type && item.type.startsWith('image/')) {
+            const f = item.getAsFile();
+            if (f) imgFiles.push(f);
+        }
+    }
+    if (imgFiles.length) {
+        e.preventDefault();
+        processTableImportFiles(imgFiles);
+    }
+}
+
+async function runTableAiExtract(targetType, text, images, emptyFocusTr = null) {
+    if (tableImportBusy) {
+        showToast('Đang trích xuất dữ liệu, vui lòng chờ giây lát...', 'info', 'table:busy');
+        return false;
+    }
+    tableImportBusy = true;
+    const submitBtn = document.getElementById('tableImportSubmitBtn');
+    if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Đang trích xuất...';
+    }
+    const progressToast = createUploadProgressToast('Đang dùng AI đọc lịch & công việc...');
+    progressToast.setProcessing('Đang trích xuất dữ liệu vào bảng...');
+    try {
+        const data = await postJSON('/api/table/extract', {
+            target: targetType,
+            text: String(text || '').trim(),
+            images: (images || []).map(im => ({ base64: im.base64, mime: im.mime }))
+        });
+        progressToast.close();
+        if (!data || !data.ok) {
+            showToast((data && data.error) || 'Không trích xuất được dữ liệu.', 'warning', 'table:extract');
+            return false;
+        }
+        const added = appendImportedRowsToTable(targetType, data.rows || [], emptyFocusTr);
+        if (!added) {
+            showToast('Không tìm thấy dòng hợp lệ nào.', 'warning', 'table:extract');
+            return false;
+        }
+        const label = targetType === 'timetable' ? 'Lịch cố định' : 'Công việc & Hạn chót';
+        showToast(`Đã thêm ${added} dòng vào ${label}!`, 'success', 'table:extract');
+        return true;
+    } catch (err) {
+        progressToast.close();
+        showToast('Lỗi khi trích xuất: ' + err.message, 'error', 'table:extract');
+        return false;
+    } finally {
+        progressToast.close();
+        tableImportBusy = false;
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Trích xuất vào bảng';
+        }
+    }
+}
+
+async function submitTableImportModal() {
+    const txt = document.getElementById('tableImportText');
+    const rawText = txt ? txt.value.trim() : '';
+    const imgs = tableImportImages.slice();
+    if (!rawText && !imgs.length) {
+        showToast('Hãy dán văn bản hoặc chọn ảnh cần trích xuất.', 'warning', 'table:extract');
+        return;
+    }
+
+    // Thử phân tích nhanh Mức 1 nếu chỉ dán văn bản dạng bảng (không đính kèm ảnh)
+    if (rawText && !imgs.length) {
+        const fakeDt = { getData: t => (t === 'text/plain' || t === 'text' ? rawText : '') };
+        const fastRows = parseClipboardTableRows(fakeDt, tableImportTarget);
+        if (fastRows.length) {
+            const added = appendImportedRowsToTable(tableImportTarget, fastRows);
+            closeTableImportModal();
+            const label = tableImportTarget === 'timetable' ? 'Lịch cố định' : 'Công việc & Hạn chót';
+            showToast(`Đã dán ${added} dòng vào ${label}!`, 'success', 'table:extract');
+            return;
+        }
+    }
+
+    const ok = await runTableAiExtract(tableImportTarget, rawText, imgs);
+    if (ok) closeTableImportModal();
+}
+
+async function handleGlobalTablePaste(e) {
+    if (currentActivePage !== 'study-calendar' && currentActivePage !== 'tasks-deadlines') return;
+    if (hasAnyModalOpenExcept('')) return;
+
+    const active = document.activeElement;
+    const targetType = currentActivePage === 'study-calendar' ? 'timetable' : 'deadlines';
+    const activeTbodyId = targetType === 'timetable' ? 'ttBody' : 'dlBody';
+    const tbody = document.getElementById(activeTbodyId);
+    const inTargetInput = Boolean(
+        active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') && tbody && tbody.contains(active)
+    );
+    const isOtherEditable = Boolean(
+        active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable) && !inTargetInput
+    );
+    if (isOtherEditable) return;
+
+    const dt = e.clipboardData || window.clipboardData;
+    if (!dt) return;
+
+    const emptyFocusTr = inTargetInput ? active.closest('tr') : null;
+
+    if (dt.items) {
+        const imgFiles = [];
+        for (const item of Array.from(dt.items)) {
+            if (item && item.kind === 'file' && item.type && item.type.startsWith('image/')) {
+                const f = item.getAsFile();
+                if (f) imgFiles.push(f);
+            }
+        }
+        if (imgFiles.length) {
+            e.preventDefault();
+            try {
+                const compressed = await compressChatImageFile(imgFiles[0]);
+                await runTableAiExtract(targetType, '', [compressed], emptyFocusTr);
+            } catch (err) {
+                showToast('Không xử lý được ảnh dán: ' + err.message, 'error');
+            }
+            return;
+        }
+    }
+
+    const structured = parseClipboardTableRows(dt, targetType);
+    if (structured.length) {
+        e.preventDefault();
+        const added = appendImportedRowsToTable(targetType, structured, emptyFocusTr);
+        const label = targetType === 'timetable' ? 'Lịch cố định' : 'Công việc & Hạn chót';
+        showToast(`Đã dán ${added} dòng vào ${label}!`, 'success', 'table:paste');
+        return;
+    }
+
+    const plain = String(dt.getData('text/plain') || dt.getData('text') || '').trim();
+    if (!plain) return;
+    if (inTargetInput && !plain.includes('\n')) return;
+    if (plain.length >= 6) {
+        e.preventDefault();
+        await runTableAiExtract(targetType, plain, [], emptyFocusTr);
+    }
+}
+
+function initTableImportHandlers() {
+    document.addEventListener('paste', handleGlobalTablePaste);
+    const modalTxt = document.getElementById('tableImportText');
+    if (modalTxt) modalTxt.addEventListener('paste', handleTableImportModalPaste);
 }
 
 function collectTable(tbodyId) {
@@ -2017,7 +2613,25 @@ function closeMaterialsDrawer() {
     if (backdrop) backdrop.classList.remove('open');
 }
 
+let uploadInProgress = false;
+
+function setUploadControlsBusy(busy) {
+    const isBusy = Boolean(busy);
+    const input = document.getElementById('fileInput');
+    if (input) input.disabled = isBusy;
+    const zone = document.getElementById('materialsDropZone');
+    if (zone) zone.classList.toggle('is-uploading', isBusy);
+    document.querySelectorAll('.quiz-upload-quick-btn').forEach(btn => {
+        btn.disabled = isBusy;
+        btn.textContent = isBusy ? 'Đang tải...' : '+ Tải file';
+    });
+}
+
 function triggerQuickDocUpload() {
+    if (uploadInProgress) {
+        showToast('Đang tải tài liệu trước đó, vui lòng chờ giây lát...', 'info', 'upload:busy');
+        return;
+    }
     const input = document.getElementById('fileInput');
     if (input) input.click();
 }
@@ -2175,14 +2789,59 @@ function removeUploadedDoc(index) {
     }
 }
 
+function uploadFormDataWithProgress(url, formData, callbacks = {}) {
+    return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', url);
+
+        if (xhr.upload) {
+            xhr.upload.onprogress = e => {
+                if (e && e.lengthComputable && e.total > 0 && typeof callbacks.onPercent === 'function') {
+                    const pct = Math.min(95, Math.max(2, Math.round((e.loaded / e.total) * 95)));
+                    callbacks.onPercent(pct);
+                }
+            };
+            xhr.upload.onload = () => {
+                if (typeof callbacks.onProcessing === 'function') {
+                    callbacks.onProcessing();
+                }
+            };
+        }
+
+        xhr.onload = () => {
+            let parsed = null;
+            try {
+                parsed = JSON.parse(xhr.responseText || '{}');
+            } catch (e) {
+                parsed = null;
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+                resolve(parsed || {});
+            } else {
+                const detail = parsed && typeof parsed.detail === 'string' && parsed.detail ? parsed.detail : '';
+                reject(new Error(detail || `Máy chủ phản hồi mã ${xhr.status}`));
+            }
+        };
+
+        xhr.onerror = () => reject(new Error('Lỗi kết nối máy chủ khi tải tài liệu.'));
+        xhr.onabort = () => reject(new Error('Đã hủy tải tài liệu.'));
+        xhr.send(formData);
+    });
+}
+
 async function handleFileUpload(fileList) {
     const picked = Array.from(fileList || []);
+    const input = document.getElementById('fileInput');
     if (picked.length === 0) return;
+    if (uploadInProgress) {
+        showToast('Đang tải tài liệu trước đó, vui lòng chờ giây lát...', 'info', 'upload:busy');
+        if (input) input.value = '';
+        return;
+    }
     const files = picked.filter(f => {
         if (f.size > MAX_FILE_BYTES) { showToast(`⚠️ Bỏ qua '${f.name}': file lớn hơn 20 MB.`); return false; }
         return true;
     });
-    const input = document.getElementById('fileInput');
     if (files.length === 0) { if (input) input.value = ''; return; }
 
     const formData = new FormData();
@@ -2190,10 +2849,21 @@ async function handleFileUpload(fileList) {
     const statusEl = document.getElementById('uploadStatus');
     if (statusEl) statusEl.textContent = 'Đang đọc nội dung tài liệu...';
 
+    const uploadLabel = files.length === 1
+        ? `Đang tải "${files[0].name}"`
+        : `Đang tải ${files.length} tài liệu`;
+
+    uploadInProgress = true;
+    setUploadControlsBusy(true);
+    const progressToast = createUploadProgressToast(uploadLabel);
+    progressToast.setPercent(5);
+
     try {
-        const res = await fetch('/api/upload', { method: 'POST', body: formData });
-        if (!res.ok) throw new Error(`Máy chủ phản hồi mã ${res.status}`);
-        const data = await res.json();
+        const data = await uploadFormDataWithProgress('/api/upload', formData, {
+            onPercent: pct => progressToast.setPercent(pct),
+            onProcessing: () => progressToast.setProcessing('Đang xử lý nội dung tài liệu...')
+        });
+        progressToast.close();
 
         let lastIdx = -1;
         (data.docs || []).forEach(doc => {
@@ -2209,11 +2879,15 @@ async function handleFileUpload(fileList) {
         if (lastIdx >= 0) selectedDocIndex = lastIdx;
         (data.warnings || []).forEach(w => showToast('⚠️ ' + w));
         updateDocsState();
-        if ((data.docs || []).length) showToast('✅ Đã tải tài liệu lên thành công!');
+        if ((data.docs || []).length) showToast('Đã tải tài liệu lên thành công!', 'success', 'upload:result');
     } catch (err) {
+        progressToast.close();
         updateDocsState();
-        showToast('⚠️ Lỗi khi tải tài liệu: ' + err.message);
+        showToast('Lỗi khi tải tài liệu: ' + err.message, 'error', 'upload:result');
     } finally {
+        progressToast.close();
+        uploadInProgress = false;
+        setUploadControlsBusy(false);
         if (input) input.value = '';
     }
 }
@@ -3902,9 +4576,18 @@ function renderSchedulerLiveSummary() {
     box.appendChild(msg);
 }
 
+function getMatchedPacePreset(hours) {
+    const hrs = Math.round(Number(hours) * 2) / 2;
+    for (const [pace, presetHours] of Object.entries(PACE_HOURS)) {
+        if (hrs === presetHours) return pace;
+    }
+    return null;
+}
+
 function renderSchedulerUI() {
+    const matchedPace = getMatchedPacePreset(schedulerPrefs.hoursPerDay);
     document.querySelectorAll('#paceSelector .choice-card').forEach(btn => {
-        const active = btn.getAttribute('data-pace') === schedulerPrefs.studyPace;
+        const active = matchedPace !== null && btn.getAttribute('data-pace') === matchedPace;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', String(active));
     });

@@ -428,17 +428,19 @@ function updateLevelInfo() {
     if (startBtn) startBtn.disabled = !canStart;
 
     const key = quizKey(choice, topic);
-    const level = levelOf(key);
     const n = quizzesToday();
     if (info) {
-        let prefix = '';
+        const parts = [];
         if (choice === QUIZ_SOURCE_TOPIC && !topic.trim()) {
-            prefix = 'Chế độ không cần tài liệu: hãy nhập chủ đề bạn muốn tự kiểm tra ở ô trên. ';
+            parts.push('Chế độ không cần tài liệu: hãy nhập chủ đề bạn muốn tự kiểm tra ở ô trên.');
         } else if (choice === QUIZ_SOURCE_CHAT) {
-            prefix = 'Tạo quiz bám sát nội dung vừa trao đổi với Gia sư AI. ';
+            parts.push('Tạo quiz bám sát nội dung vừa trao đổi với Gia sư AI.');
         }
-        info.textContent = `${prefix}Cấp độ hiện tại: ${level}/5 (${LEVEL_NAMES[level]}).`
-            + (n >= DAILY_QUIZ_SOFT_LIMIT ? ` Hôm nay bạn đã làm ${n} quiz, nghỉ một chút rồi ôn tiếp ngày mai.` : '');
+        if (n >= DAILY_QUIZ_SOFT_LIMIT) {
+            parts.push(`Hôm nay bạn đã làm ${n} quiz, nghỉ một chút rồi ôn tiếp ngày mai.`);
+        }
+        info.textContent = parts.join(' ');
+        info.style.display = parts.length ? '' : 'none';
     }
     updateWeakPointsNotice(key, choice, topic);
 }
@@ -673,7 +675,7 @@ function renderQuestion() {
     quiz.answered = false;
     el('quizProgressText').textContent = quiz.mode === 'review'
         ? `Ôn tập  ·  Câu ${quiz.index + 1}/${quiz.questions.length}  ·  Hộp ${q._item.box}/4`
-        : `Câu ${quiz.index + 1}/${quiz.questions.length}  ·  Cấp ${quiz.level}/5 (${LEVEL_NAMES[quiz.level]})`;
+        : `Câu ${quiz.index + 1}/${quiz.questions.length}`;
     const pct = Math.round(((quiz.index + 1) / Math.max(1, quiz.questions.length)) * 100);
     const barFill = el('quizProgressBarFill');
     if (barFill) barFill.style.width = `${pct}%`;
@@ -719,12 +721,20 @@ function askTutorAboutQuestion(q, selectedIdx, ansIdx) {
     if (typeof selectChatMode === 'function') {
         selectChatMode('Giải thích khái niệm');
     }
-    navigateTo('socratic-ai');
+    if (typeof openFloatingChat === 'function') {
+        openFloatingChat();
+    }
 
     if (typeof submitChatPrompt === 'function' && (typeof chatBusy === 'undefined' || !chatBusy)) {
-        submitChatPrompt(prompt, { modeOverride: 'Giải thích khái niệm' });
+        submitChatPrompt(prompt, { modeOverride: 'Giải thích khái niệm', preferTools: false });
     } else {
-        if (typeof fillChatPrompt === 'function') fillChatPrompt(prompt);
+        const floatInp = document.getElementById('floatingChatInput');
+        if (floatInp) {
+            floatInp.value = prompt;
+            setTimeout(() => floatInp.focus(), 50);
+        } else if (typeof fillChatPrompt === 'function') {
+            fillChatPrompt(prompt);
+        }
         showToast('Gia sư đang xử lý câu trước, câu hỏi đã được điền sẵn vào khung chat.', 'info');
     }
 }
@@ -776,7 +786,10 @@ function chooseOption(i) {
         askBtn.className = 'btn-white-pill btn-sm';
         if (typeof setBtnIconLabel === 'function') setBtnIconLabel(askBtn, 'chat', 'Hỏi Gia sư về câu này', 14);
         else askBtn.textContent = 'Hỏi Gia sư về câu này';
-        askBtn.onclick = () => askTutorAboutQuestion(q, selectedIdx, ansIdx);
+        askBtn.onclick = e => {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+            askTutorAboutQuestion(q, selectedIdx, ansIdx);
+        };
         fb.appendChild(askBtn);
     }
     fb.style.display = 'block';
@@ -842,7 +855,7 @@ async function finishQuiz() {
 // ĐĂNG KÝ SỰ KIỆN (xem emit/onEvent trong app.js)
 // ============================================================
 onEvent('pageShown', pageId => {
-    if (pageId === 'quiz') renderQuizSetup();
+    if (pageId === 'quiz' && !quiz.questions.length && !quiz.busy) renderQuizSetup();
     if (pageId === 'dashboard') renderToday();
 });
 onEvent('dataChanged', renderToday);
