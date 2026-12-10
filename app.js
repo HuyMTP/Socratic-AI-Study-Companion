@@ -194,6 +194,7 @@ let currentActivePage = 'dashboard';
 let floatingChatOpen = false;
 let pendingManualEdits = 0;
 let pendingManualEditIds = new Set();
+let pendingConstraintChanges = false;
 let isApplyingCloudState = false;
 let pendingChatImages = [];
 const MAX_CHAT_IMAGES = 10;
@@ -3111,7 +3112,23 @@ async function submitChatPrompt(promptText, opts = {}) {
         mode: mode,
         level: level,
         context_text: state.contextText,
-        messages: state.messages.slice(-60).map(m => ({ role: m.role, content: m.content })),
+        messages: state.messages.slice(-60).map(m => {
+            let text = String(m.content || '');
+            if (m.role === 'assistant' && m.proposal && typeof m.proposal === 'object') {
+                const changes = Array.isArray(m.proposal.human_changes) && m.proposal.human_changes.length
+                    ? m.proposal.human_changes
+                    : (Array.isArray(m.proposal.tool_summaries) ? m.proposal.tool_summaries : []);
+                if (changes.length) {
+                    const statusLabel = m.proposalStatus === 'applied'
+                        ? 'đã áp dụng'
+                        : (m.proposalStatus === 'undone'
+                            ? 'đã hoàn tác'
+                            : (m.proposalStatus === 'cancelled' ? 'đã hủy' : 'đang chờ xác nhận'));
+                    text = `${text}\n[Chi tiết đề xuất lịch (${statusLabel}): ${changes.join('; ')}]`;
+                }
+            }
+            return { role: m.role, content: text };
+        }),
         tutor_state: normalizeTutorState(state.tutorState),
         schedule_context: buildChatScheduleContext(Boolean(opts.preferTools))
     };
@@ -3608,13 +3625,17 @@ function renderWeekRescheduleBar() {
     const bar = document.getElementById('weekRescheduleBar');
     if (!bar) return;
     bar.innerHTML = '';
-    if (pendingManualEdits <= 0) {
+    if (pendingManualEdits <= 0 && !pendingConstraintChanges) {
         bar.style.display = 'none';
         return;
     }
     bar.style.display = 'flex';
     const txt = document.createElement('span');
-    txt.innerHTML = `Đã chỉnh tay <strong>${pendingManualEdits}</strong> buổi tự học (giữ nguyên các buổi đã ghim).`;
+    if (pendingManualEdits > 0) {
+        txt.innerHTML = `Đã chỉnh tay <strong>${pendingManualEdits}</strong> buổi tự học (giữ nguyên các buổi đã ghim).`;
+    } else {
+        txt.textContent = 'Đã gỡ khung giờ bận — bấm "Xếp lại phần còn lại" để tận dụng khoảng trống mới.';
+    }
     const actions = document.createElement('div');
     actions.className = 'week-reschedule-actions';
 
@@ -3637,6 +3658,7 @@ function renderWeekRescheduleBar() {
 function clearPendingManualEdits() {
     pendingManualEditIds.clear();
     pendingManualEdits = 0;
+    pendingConstraintChanges = false;
     renderWeekRescheduleBar();
 }
 
@@ -3651,6 +3673,35 @@ function dismissWeekRescheduleBar() {
 
 async function rescheduleRemainingSessions() {
     await runScheduleAlgorithm({ stayOnWeek: true });
+}
+
+function removeBlockedSlotFromWeek(blockedIndex) {
+    if (!state.scheduleConstraints || !Array.isArray(state.scheduleConstraints.blockedSlots)) return;
+    const list = state.scheduleConstraints.blockedSlots;
+    const idx = Number(blockedIndex);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= list.length) return;
+    const [removed] = list.splice(idx, 1);
+    const pad2 = n => String(n).padStart(2, '0');
+    const toHM = m => `${pad2(Math.floor(Number(m) / 60))}:${pad2(Number(m) % 60)}`;
+    const wdNames = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+    let dayLabel = '';
+    if (removed && removed.date_iso) {
+        const parts = String(removed.date_iso).split('-');
+        dayLabel = parts.length === 3 ? `${parts[2]}/${parts[1]}` : String(removed.date_iso);
+    } else if (removed && removed.weekday !== null && removed.weekday !== undefined && Number(removed.weekday) >= 0 && Number(removed.weekday) <= 6) {
+        dayLabel = `Mỗi ${wdNames[Number(removed.weekday)]}`;
+    }
+    const timeLabel = removed ? `${toHM(removed.start_min || 0)}–${toHM(removed.end_min || 0)}` : '';
+    const desc = [dayLabel, timeLabel].filter(Boolean).join(' ');
+
+    saveScheduleConstraints();
+    pendingConstraintChanges = true;
+    renderWeekRescheduleBar();
+    if (typeof renderWeek === 'function') renderWeek();
+    showToast(
+        `Đã gỡ khung giờ bận${desc ? ' (' + desc + ')' : ''}. Bấm "Xếp lại phần còn lại" nếu muốn cập nhật lịch.`,
+        'success'
+    );
 }
 
 // ============================================================

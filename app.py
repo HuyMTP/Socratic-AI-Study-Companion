@@ -2587,9 +2587,18 @@ def _build_schedule_tool_prompt_block(schedule_ctx, now=None):
         "",
         "[NGỮ CẢNH LỊCH HỌC & CÔNG CỤ ĐIỀU CHỈNH (3.3)]",
         f"- Hôm nay theo Asia/Ho_Chi_Minh: {DAY_NAMES[today.weekday()]} {today.isoformat()} ({_fmt_hm(now.hour * 60 + now.minute)}).",
+        "- Bảng quy đổi Thứ <-> Ngày trong 14 ngày tới (BẮT BUỘC tra bảng này, KHÔNG tự tính nhẩm thứ/ngày):",
+    ]
+    for offset in range(14):
+        d = today + timedelta(days=offset)
+        rel = " (Hôm nay)" if offset == 0 else (" (Ngày mai)" if offset == 1 else "")
+        lines.append(
+            f"  + {DAY_NAMES[d.weekday()]} {d.strftime('%d/%m')} = {d.isoformat()} (weekday={d.weekday()}){rel}"
+        )
+    lines.extend([
         f"- Khung giờ ưu tiên hiện tại: {', '.join(schedule_ctx.get('preferred_slots') or ['Tối'])}.",
         "- Danh sách bài tập (dùng đúng task_index khi gọi update_task_hours hoặc pin_session):",
-    ]
+    ])
     deadlines = schedule_ctx.get("deadlines") or []
     for i, row in enumerate(deadlines[:MAX_TASKS]):
         cells = list(row) + [""] * 4
@@ -2603,8 +2612,23 @@ def _build_schedule_tool_prompt_block(schedule_ctx, now=None):
         for b in blocked[:15]:
             if not isinstance(b, dict):
                 continue
-            day_tag = _s(b.get("date_iso")) or (DAY_NAMES[int(b["weekday"])] if b.get("weekday") is not None else "?")
-            lines.append(f"  + {day_tag}: {_fmt_hm(int(b.get('start_min', 0)))}–{_fmt_hm(int(b.get('end_min', 0)))}")
+            raw_iso = _s(b.get("date_iso"))
+            if raw_iso:
+                try:
+                    bd = date.fromisoformat(raw_iso)
+                    day_tag = f"{DAY_NAMES[bd.weekday()]} {bd.strftime('%d/%m')} ({bd.isoformat()})"
+                except ValueError:
+                    day_tag = raw_iso
+            elif b.get("weekday") is not None:
+                try:
+                    wd = int(b["weekday"])
+                    day_tag = f"Mỗi {DAY_NAMES[wd]} (weekday={wd})" if 0 <= wd <= 6 else f"weekday={wd}"
+                except (TypeError, ValueError):
+                    day_tag = "?"
+            else:
+                day_tag = "?"
+            reason_txt = f" ({_s(b.get('reason'))})" if _s(b.get("reason")) else ""
+            lines.append(f"  + {day_tag}: {_fmt_hm(int(b.get('start_min', 0)))}–{_fmt_hm(int(b.get('end_min', 0)))}{reason_txt}")
 
     cur_sched = schedule_ctx.get("current_schedule") or []
     if cur_sched:
@@ -2612,14 +2636,25 @@ def _build_schedule_tool_prompt_block(schedule_ctx, now=None):
         for s in cur_sched[:25]:
             if not isinstance(s, dict):
                 continue
+            raw_iso = _s(s.get("date_iso"))
+            if raw_iso:
+                try:
+                    sd = date.fromisoformat(raw_iso)
+                    sched_day = f"{DAY_NAMES[sd.weekday()]} {sd.strftime('%d/%m')} ({sd.isoformat()})"
+                except ValueError:
+                    sched_day = raw_iso
+            else:
+                sched_day = _s(s.get("Ngày")) or "?"
             lines.append(
                 f"  + session_id={_s(s.get('session_id'))} | task_index={s.get('task_index')} | "
-                f"{_s(s.get('date_iso'))} {_s(s.get('Khung giờ'))} | {_s(s.get('Nội dung'))} | "
+                f"{sched_day} {_s(s.get('Khung giờ'))} | {_s(s.get('Nội dung'))} | "
                 f"locked={bool(s.get('locked'))} | completed={bool(s.get('completed'))}"
             )
 
     lines.extend([
         "QUY TẮC BẮT BUỘC KHI CHỈNH LỊCH:",
+        "- BẮT BUỘC đối chiếu đúng Thứ/Ngày người học nhắc (ví dụ \"Chủ nhật\" / \"CN\", \"thứ 6\" / \"T6\", \"hôm nay\", \"ngày mai\") với Bảng quy đổi 14 ngày ở trên và cột ngày của danh sách buổi học. TUYỆT ĐỐI KHÔNG tự đổi sang buổi của ngày khác (ví dụ đang nói Chủ nhật nhưng chọn nhầm buổi Thứ 5).",
+        "- Khi người học nói tiếp mạch hội thoại trước (ví dụ \"đổi sang 19:45\", \"dời sớm hơn 15 phút\", \"bỏ buổi đó\"), ưu tiên bám đúng ngày/buổi đã nhắc ở các lượt ngay trước trong lịch sử chat.",
         "- Nếu người học yêu cầu thay đổi lịch, đổi/ghim buổi, chặn/gỡ giờ bận, đổi khung giờ ưu tiên hoặc sửa số giờ bài tập: BẮT BUỘC gọi các tool đã khai báo (tối đa đủ bộ thay đổi). TUYỆT ĐỐI KHÔNG tự bịa khung giờ hay viết lịch tự do bằng chữ mà không gọi tool.",
         "- Nếu người học yêu cầu bỏ ghim / hủy ghim / mở khóa một buổi: gọi `unpin_session(session_id)`.",
         "- Nếu người học muốn thêm 1 buổi tự học mới vào ngày/giờ cụ thể (kể cả môn chưa có trong danh sách bài tập, ví dụ 'thêm 1 buổi ôn tiếng Anh tối T6 từ 19:00 đến 20:30'): gọi `add_study_session(title, date_iso, start_min, duration_min, subject?)`.",

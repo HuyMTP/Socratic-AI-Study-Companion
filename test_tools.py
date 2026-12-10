@@ -996,3 +996,43 @@ def test_new_schedule_intents_do_not_increment_academic_turns(monkeypatch):
     assert out["tutor_state"]["academic_turns"] == 3
     assert out["suggest_quiz"] is None
     assert out["schedule_proposal"]["can_apply"] is True
+
+
+def test_schedule_tool_prompt_includes_weekday_lookup_and_labels():
+    now = datetime(2026, 12, 10, 10, 0, tzinfo=TZ)
+    ctx = {
+        "preferred_slots": ["Tối"],
+        "deadlines": [["Bài tập lớn Lập trình", "Lập trình căn bản", "14/12", "4"]],
+        "blocked_slots": [
+            {"date_iso": "2026-12-11", "start_min": 18 * 60, "end_min": 22 * 60 + 30, "reason": "Đi làm thêm"},
+            {"weekday": 6, "start_min": 8 * 60, "end_min": 10 * 60},
+        ],
+        "current_schedule": [
+            {
+                "session_id": "s_t5",
+                "task_index": 0,
+                "date_iso": "2026-12-10",
+                "Khung giờ": "19:00–20:00",
+                "Nội dung": "Bài tập lớn Lập trình",
+                "locked": False,
+                "completed": False,
+            },
+            {
+                "session_id": "s_cn",
+                "task_index": 0,
+                "date_iso": "2026-12-13",
+                "Khung giờ": "18:30–19:30",
+                "Nội dung": "Bài tập lớn Lập trình",
+                "locked": True,
+                "completed": False,
+            },
+        ],
+    }
+    prompt = backend._build_schedule_tool_prompt_block(ctx, now=now)
+    assert "T5 10/12 = 2026-12-10 (weekday=3) (Hôm nay)" in prompt
+    assert "T6 11/12 = 2026-12-11 (weekday=4) (Ngày mai)" in prompt
+    assert "CN 13/12 = 2026-12-13 (weekday=6)" in prompt
+    assert "T6 11/12 (2026-12-11): 18:00–22:30 (Đi làm thêm)" in prompt
+    assert "Mỗi CN (weekday=6): 08:00–10:00" in prompt
+    assert "CN 13/12 (2026-12-13) 18:30–19:30" in prompt
+

@@ -96,6 +96,32 @@ function weekBlocks(monday) {
             });
         }
     });
+    const blockedList = (state.scheduleConstraints && Array.isArray(state.scheduleConstraints.blockedSlots))
+        ? state.scheduleConstraints.blockedSlots
+        : [];
+    blockedList.forEach((b, blockedIndex) => {
+        if (!b || typeof b !== 'object') return;
+        const s = Number(b.start_min);
+        const e = Number(b.end_min);
+        if (!Number.isFinite(s) || !Number.isFinite(e) || s >= e) return;
+        let idx = -1;
+        if (b.date_iso) {
+            idx = isoLabels.indexOf(String(b.date_iso));
+        } else if (b.weekday !== null && b.weekday !== undefined && b.weekday !== '') {
+            const wd = Number(b.weekday);
+            if (Number.isInteger(wd) && wd >= 0 && wd < 7) idx = wd;
+        }
+        if (idx >= 0) {
+            cols[idx].push({
+                start: s,
+                end: e,
+                title: String(b.reason || '').trim() || 'Giờ bận',
+                sub: !b.date_iso ? 'Lặp hằng tuần' : '',
+                kind: 'blocked',
+                blockedIndex: blockedIndex
+            });
+        }
+    });
     return cols;
 }
 
@@ -114,6 +140,7 @@ function renderWeek() {
     let gridEnd = Number.isFinite(range.end) && range.end > gridStart ? Math.min(24 * 60, range.end) : Math.max(gridStart + 60, 22 * 60 + 30);
     blocks.forEach(dayCols => {
         dayCols.forEach(b => {
+            if (b.kind === 'blocked') return;
             if (b.start < gridStart) gridStart = Math.min(gridStart, 5 * 60);
             if (b.end > gridEnd) gridEnd = Math.max(gridEnd, 24 * 60);
         });
@@ -164,8 +191,9 @@ function renderWeek() {
             const h = Math.max(20, (clampedEnd - clampedStart) * PX_PER_MIN - 2);
             const div = document.createElement('div');
             const study = b.kind === 'study';
-            const isCompact = study && (clampedEnd - clampedStart) <= 45;
-            div.className = 'week-block ' + (study ? 'week-block-study' : 'week-block-class')
+            const blocked = b.kind === 'blocked';
+            const isCompact = (study || blocked) && (clampedEnd - clampedStart) <= 45;
+            div.className = 'week-block ' + (study ? 'week-block-study' : (blocked ? 'week-block-blocked' : 'week-block-class'))
                 + (study && b.completed ? ' is-completed' : (study && b.loggedMin > 0 ? ' is-inprogress' : ''))
                 + (study && b.locked && !b.completed ? ' is-locked' : '')
                 + (isCompact ? ' week-block-compact' : '');
@@ -185,36 +213,74 @@ function renderWeek() {
                         openSessionDetailModal(b.sessionId);
                     }
                 };
+            } else if (blocked) {
+                div.setAttribute('role', 'button');
+                div.setAttribute('tabindex', '0');
+                div.setAttribute('aria-label', `Khung giờ bận: ${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)}) — Bấm để gỡ chặn`);
+                div.onclick = () => {
+                    if (typeof removeBlockedSlotFromWeek === 'function') removeBlockedSlotFromWeek(b.blockedIndex);
+                };
+                div.onkeydown = e => {
+                    if ((e.key === 'Enter' || e.key === ' ') && typeof removeBlockedSlotFromWeek === 'function') {
+                        e.preventDefault();
+                        removeBlockedSlotFromWeek(b.blockedIndex);
+                    }
+                };
             }
 
-            if (isCompact) {
-                const line = document.createElement('div');
-                line.className = 'week-block-compact-line';
-                if (typeof uiSvg === 'function') {
-                    if (b.completed) line.append(uiSvg('check', 11), document.createTextNode(' '));
-                    else if (b.locked) line.append(uiSvg('pin', 11), document.createTextNode(' '));
+            if (blocked) {
+                const blockedLabel = (b.title && b.title !== 'Giờ bận') ? `Bận · ${b.title}` : 'Giờ bận';
+                if (isCompact) {
+                    const line = document.createElement('div');
+                    line.className = 'week-block-compact-line';
+                    line.textContent = `${blockedLabel} · ${fmtHM(b.start)}–${fmtHM(b.end)}`;
+                    div.appendChild(line);
+                } else {
+                    const t = document.createElement('div');
+                    t.className = 'week-block-title';
+                    t.textContent = blockedLabel;
+                    div.appendChild(t);
+                    const s = document.createElement('div');
+                    s.className = 'week-block-time';
+                    s.textContent = `${fmtHM(b.start)}–${fmtHM(b.end)}${b.sub ? ' · ' + b.sub : ''}`;
+                    div.appendChild(s);
                 }
-                line.appendChild(document.createTextNode(`${b.title} · ${fmtHM(b.start)}–${fmtHM(b.end)}`));
-                div.appendChild(line);
+                const closeBadge = document.createElement('span');
+                closeBadge.className = 'week-block-blocked-close';
+                closeBadge.setAttribute('aria-hidden', 'true');
+                closeBadge.textContent = '×';
+                div.appendChild(closeBadge);
+                div.title = `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)}) — Bấm để gỡ khung giờ bận`;
             } else {
-                const t = document.createElement('div');
-                t.className = 'week-block-title';
-                if (study && typeof uiSvg === 'function') {
-                    if (b.completed) t.append(uiSvg('check', 11), document.createTextNode(' '));
-                    else if (b.locked) t.append(uiSvg('pin', 11), document.createTextNode(' '));
+                if (isCompact) {
+                    const line = document.createElement('div');
+                    line.className = 'week-block-compact-line';
+                    if (typeof uiSvg === 'function') {
+                        if (b.completed) line.append(uiSvg('check', 11), document.createTextNode(' '));
+                        else if (b.locked) line.append(uiSvg('pin', 11), document.createTextNode(' '));
+                    }
+                    line.appendChild(document.createTextNode(`${b.title} · ${fmtHM(b.start)}–${fmtHM(b.end)}`));
+                    div.appendChild(line);
+                } else {
+                    const t = document.createElement('div');
+                    t.className = 'week-block-title';
+                    if (study && typeof uiSvg === 'function') {
+                        if (b.completed) t.append(uiSvg('check', 11), document.createTextNode(' '));
+                        else if (b.locked) t.append(uiSvg('pin', 11), document.createTextNode(' '));
+                    }
+                    t.appendChild(document.createTextNode(b.title));
+                    div.appendChild(t);
+                    const s = document.createElement('div');
+                    s.className = 'week-block-time';
+                    const progressSuffix = study
+                        ? (b.completed ? ' · Đã xong' : (b.loggedMin > 0 ? ` · ${b.loggedMin}/${b.durationMin}p` : ''))
+                        : (b.sub ? ' · ' + b.sub : '');
+                    s.textContent = `${fmtHM(b.start)}–${fmtHM(b.end)}${progressSuffix}`;
+                    div.appendChild(s);
                 }
-                t.appendChild(document.createTextNode(b.title));
-                div.appendChild(t);
-                const s = document.createElement('div');
-                s.className = 'week-block-time';
-                const progressSuffix = study
-                    ? (b.completed ? ' · Đã xong' : (b.loggedMin > 0 ? ` · ${b.loggedMin}/${b.durationMin}p` : ''))
-                    : (b.sub ? ' · ' + b.sub : '');
-                s.textContent = `${fmtHM(b.start)}–${fmtHM(b.end)}${progressSuffix}`;
-                div.appendChild(s);
+                div.title = `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)})`
+                    + (study ? (b.completed ? ' — Bấm để xem hoặc bỏ đánh dấu hoàn thành' : ' — Bấm để xem & tập trung') : '');
             }
-            div.title = `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)})`
-                + (study ? (b.completed ? ' — Bấm để xem hoặc bỏ đánh dấu hoàn thành' : ' — Bấm để xem & tập trung') : '');
             col.appendChild(div);
         });
         grid.appendChild(col);
