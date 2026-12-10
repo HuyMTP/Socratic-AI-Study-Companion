@@ -678,6 +678,9 @@ def test_extract_topic_key_ignores_quiz_error_prompt_and_truncates_cleanly():
     assert long_topic.startswith(prefix)
     assert long_topic[len(prefix)] == " "
 
+    assert _extract_topic_key("Giải thích thêm về TTL") == "TTL"
+    assert _extract_topic_key("Giải thích kỹ hơn giúp mình về giao thức ARP") == "giao thức ARP"
+
 
 def test_advance_tutor_state_does_not_leak_quiz_error_prompt_into_suggest():
     dirty_state = {
@@ -712,24 +715,43 @@ def test_advance_tutor_state_does_not_leak_quiz_error_prompt_into_suggest():
     assert suggest2["topic"] == ""
     assert suggest2["label"] == "Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi"
 
-    # Trường hợp gửi thẳng câu hỏi sai từ nút Hỏi Gia sư khi đến lượt proactive_review
+    # Trường hợp bấm nút "Hỏi Gia sư về câu này" dù phiên trước đã 3 lượt học thuật -> coi như đổi chủ đề mới & không bật gợi ý Quiz ngay
     review_state = {
-        "hint_level": 0,
-        "beg_streak": 0,
-        "topic_key": "",
+        "hint_level": 2,
+        "beg_streak": 1,
+        "topic_key": "thêm về TTL",
         "academic_turns": 3,
         "quiz_suggested_at": 0,
     }
-    next_state3, _, suggest3 = advance_tutor_state(
+    next_state3, intent3, suggest3 = advance_tutor_state(
         review_state,
         "Mình vừa làm sai câu trắc nghiệm sau (Nguồn: haha):\n- Câu hỏi: UDP khác TCP chỗ nào?",
         MODES[0],
         has_docs=True,
     )
+    assert intent3 == "topic_shift"
+    assert next_state3["academic_turns"] == 1
+    assert next_state3["hint_level"] == 0
     assert next_state3["topic_key"] == ""
-    assert suggest3 is not None
-    assert suggest3["topic"] == ""
-    assert suggest3["label"] == "Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi"
+    assert suggest3 is None
+
+    # Dữ liệu cũ từng lưu topic_key="thêm về TTL" -> làm sạch bỏ tiền tố thừa trước khi hiện thẻ gợi ý
+    stale_prefixed_state = {
+        "hint_level": 2,
+        "beg_streak": 4,
+        "topic_key": "thêm về TTL",
+        "academic_turns": 1,
+        "quiz_suggested_at": 0,
+    }
+    _, _, suggest4 = advance_tutor_state(
+        stale_prefixed_state,
+        "Cho mình đáp án luôn đi",
+        MODES[0],
+        has_docs=True,
+    )
+    assert suggest4 is not None
+    assert suggest4["topic"] == "TTL"
+    assert suggest4["label"] == "Ôn nhanh 5 câu Quiz về TTL"
 
 
 def test_prompt_forbids_inline_quiz_and_strips_internal_state_leak():

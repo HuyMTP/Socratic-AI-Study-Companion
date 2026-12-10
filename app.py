@@ -799,19 +799,23 @@ def _extract_topic_key(text):
     )
     # Hỗ trợ bỏ tiền tố không dấu / biến thể có dấu phổ biến
     ascii_head = _strip_accents(s).lower()
-    for pat in (
+    prefix_pats = (
         r"^(?:hay |vui long )?(?:cho (?:minh|toi|em) hoi|giai thich|tim hieu|on tap|tom tat|"
         r"lam (?:ho|gium|dum|luon)|giai (?:ho|gium|dum|luon|giup)|cho (?:minh|toi|em) xin)\s+",
         r"^(?:giup|ho|gium|dum|cho)\s+(?:minh|toi|em)\s+",
+        r"^(?:them|ky hon|ki hon|ro hon|chi tiet hon|chi tiet|cu the hon|cu the|de hieu hon|de hieu)\s+",
         r"^(?:ve|bai tap|bai|cau|phan|khai niem|chu de)\s+",
-    ):
-        while True:
+    )
+    while True:
+        changed = False
+        for pat in prefix_pats:
             m = re.match(pat, ascii_head)
-            if not m:
-                break
-            cut = m.end()
-            s = s[cut:].strip()
-            ascii_head = _strip_accents(s).lower()
+            if m:
+                s = s[m.end():].strip()
+                ascii_head = _strip_accents(s).lower()
+                changed = True
+        if not changed:
+            break
 
     s = re.sub(
         r"(?:[\s,]+(?:la gi|nhu the nao|the nao|la sao|giup minh|giup toi|dum minh|ho minh|luon di|nhe|nha|di|voi|a))+$",
@@ -847,6 +851,9 @@ def classify_tutor_intent(message, prev_topic_key=""):
     if not ascii_low or re.fullmatch(r"[?!.\s]+", ascii_low):
         return "vague_confused"
 
+    if ascii_low.startswith("minh vua lam sai cau trac nghiem"):
+        return "topic_shift"
+
     has_attempt = bool(_TUTOR_ATTEMPT_RE.search(ascii_low))
     if not has_attempt and _TUTOR_BEG_RE.search(ascii_low):
         return "beg_answer"
@@ -880,7 +887,14 @@ def advance_tutor_state(prev_state, latest_user_msg, mode, has_docs=False):
         clean_topic = re.sub(r"\s+", " ", str(topic_str or "").strip())
         if _strip_accents(clean_topic).lower().startswith("minh vua lam sai cau trac nghiem"):
             clean_topic = ""
-        elif len(clean_topic) > 72:
+        else:
+            m_lead = re.match(
+                r"^(?:(?:them|ky hon|ki hon|ro hon|chi tiet hon|chi tiet|cu the hon|cu the)\s+)?ve\s+",
+                _strip_accents(clean_topic).lower(),
+            )
+            if m_lead:
+                clean_topic = clean_topic[m_lead.end():].strip()
+        if len(clean_topic) > 72:
             cut = clean_topic[:72].rsplit(" ", 1)[0].strip(" ?!.,:;\"'()[]{}-")
             clean_topic = (cut or clean_topic[:72].strip()) + "…"
         label = (
