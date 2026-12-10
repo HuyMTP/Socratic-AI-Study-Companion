@@ -2465,7 +2465,7 @@ SCHEDULE_TOOL_DECLARATIONS = [
     },
     {
         "name": "pin_session",
-        "description": "Ghim cứng hoặc dời một buổi tự học vào ngày/giờ cụ thể (start_time dạng HH:MM 24h; duration_min bội số 30p, từ 30 đến 120).",
+        "description": "Ghim cứng hoặc dời một buổi tự học vào ngày/giờ cụ thể (start_time dạng HH:MM 24h; duration_min bội số 30p, từ 30 đến 180).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -2639,10 +2639,18 @@ def _build_schedule_tool_prompt_block(schedule_ctx, now=None):
 
     cur_sched = schedule_ctx.get("current_schedule") or []
     if cur_sched:
-        lines.append("- Danh sách buổi tự học hiện có trên lịch:")
-        for s in cur_sched[:25]:
+        upcoming_sched, past_sched = [], []
+        for s in cur_sched:
             if not isinstance(s, dict):
                 continue
+            sd = _parse_iso_date(s.get("date_iso"))
+            if sd is not None and sd < today:
+                past_sched.append(s)
+            else:
+                upcoming_sched.append(s)
+        prompt_sched = upcoming_sched[:35] if upcoming_sched else past_sched[-15:]
+        lines.append("- Danh sách buổi tự học hiện có trên lịch:")
+        for s in prompt_sched:
             raw_iso = _s(s.get("date_iso"))
             if raw_iso:
                 try:
@@ -2937,8 +2945,9 @@ def _auto_grow_task_hours(deadlines_copy, t_idx, working_schedule, completed_cop
         deadlines_copy[t_idx][3] = f"{new_hrs:g}"
 
 
-def _has_unlocked_overlap(working_schedule, d_date, s_min, e_min, exclude_sids=None):
+def _has_unlocked_overlap(working_schedule, d_date, s_min, e_min, exclude_sids=None, break_minutes=0):
     excl = {_s(x) for x in (exclude_sids or ()) if _s(x)}
+    pad = max(0, int(break_minutes or 0))
     for r in working_schedule:
         if not isinstance(r, dict) or r.get("locked") or r.get("completed"):
             continue
@@ -2946,7 +2955,7 @@ def _has_unlocked_overlap(working_schedule, d_date, s_min, e_min, exclude_sids=N
         if rsid and rsid in excl:
             continue
         rd, rs, re_m, _ = _parse_session_bounds(r)
-        if rd == d_date and 0 <= rs < re_m and _intervals_overlap(s_min, e_min, rs, re_m):
+        if rd == d_date and 0 <= rs < re_m and _intervals_overlap(s_min - pad, e_min + pad, rs, re_m):
             return True
     return False
 
@@ -2998,8 +3007,8 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
 
     e_min = s_min + dur
     day_lo, day_hi = LOCKED_DAY_LO, LOCKED_DAY_HI
-    if dur < UNIT_MIN or dur > 120 or (dur % UNIT_MIN != 0):
-        return False, f"Thời lượng buổi học ({dur} phút) phải là bội số 30 phút, từ 30 đến 120 phút.", None
+    if dur < UNIT_MIN or dur > 180 or (dur % UNIT_MIN != 0):
+        return False, f"Thời lượng buổi học ({dur} phút) phải là bội số 30 phút, từ 30 đến 180 phút.", None
     if not (day_lo <= s_min < e_min <= day_hi):
         return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} nằm ngoài giờ tự học cho phép (05:00–24:00).", None
 
@@ -3062,6 +3071,31 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
             pass
     remaining_mins = max(0, total_mins - used_mins)
     task_name = _s(deadlines_copy[t_idx][0])
+    if not source_sid and dur > remaining_mins:
+        same_day_lks, all_lks = [], []
+        for lk in locked_list:
+            lk_sid = _s(lk.get("session_id"))
+            if not lk_sid:
+                continue
+            try:
+                if int(lk.get("task_index")) != t_idx:
+                    continue
+                lk_dur = int(lk.get("duration_min") or (int(lk.get("end_min", 0)) - int(lk.get("start_min", 0))))
+            except (TypeError, ValueError):
+                continue
+            if lk_dur == dur and dur <= remaining_mins + lk_dur:
+                all_lks.append((lk, lk_sid, lk_dur))
+                if _parse_iso_date(lk.get("date_iso")) == d_date:
+                    same_day_lks.append((lk, lk_sid, lk_dur))
+        chosen_lk = None
+        if len(same_day_lks) == 1:
+            chosen_lk = same_day_lks[0]
+        elif not same_day_lks and len(all_lks) == 1:
+            chosen_lk = all_lks[0]
+        if chosen_lk is not None:
+            source_sid = chosen_lk[1]
+            used_mins = max(0, used_mins - chosen_lk[2])
+            remaining_mins = max(0, total_mins - used_mins)
     if dur > remaining_mins:
         return (
             False,
@@ -3134,6 +3168,8 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
     summary, config_notes, conflicts, tool_warnings = [], [], [], []
     explicit_changes = []
     explicit_handled_sids = set()
+    pin_explicit_changes = []
+    pin_handled_sids = set()
     completed_changed = []
     applied_count = 0
     needs_reschedule = False
@@ -3302,6 +3338,30 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             shifts.append((idx_ov, orig_row, shifted_row))
         return shifts
 
+    def _resolve_local_overlaps(anchors, exclude_sids):
+        working_before = list(working_schedule)
+        staged_changes = []
+        staged_sids = set()
+        for ad, a_s, a_e in (anchors or []):
+            shifts = _try_shift_overlaps_on_day(ad, a_s, a_e, exclude_sids)
+            if shifts is None:
+                working_schedule[:] = working_before
+                return False
+            if shifts:
+                for sh_idx, sh_old, sh_new in shifts:
+                    working_schedule[sh_idx] = sh_new
+                    sh_old_sid = _s(sh_old.get("session_id"))
+                    if sh_old_sid:
+                        staged_sids.add(sh_old_sid)
+                    staged_sids.add(sh_new["session_id"])
+                    staged_changes.append(
+                        f"Đổi {_row_task_name(sh_old)} từ {_friendly_session_when(sh_old)} sang {_friendly_session_when(sh_new)}"
+                    )
+                _sort_working()
+        pin_explicit_changes.extend(staged_changes)
+        pin_handled_sids.update(staged_sids)
+        return True
+
     for call in (tool_calls or []):
         if not isinstance(call, dict):
             continue
@@ -3435,6 +3495,7 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             needs_reschedule = True
 
         elif name == "pin_session":
+            locked_before = [_s(lk.get("session_id")) for lk in locked_copy if _s(lk.get("session_id"))]
             ok, msg, warn = _validate_and_apply_pin_session(
                 args, deadlines_copy, tt_df, locked_copy, completed_copy, blocked_copy, today
             )
@@ -3455,6 +3516,12 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
 
                 src_idx = -1
                 source_sid = _s(args.get("source_session_id"))
+                if not source_sid:
+                    locked_after_set = {_s(lk.get("session_id")) for lk in locked_copy if _s(lk.get("session_id"))}
+                    for sid_old in locked_before:
+                        if sid_old not in locked_after_set:
+                            source_sid = sid_old
+                            break
                 if source_sid:
                     cand = _find_sched_index(source_sid)
                     if cand >= 0 and not working_schedule[cand].get("completed"):
@@ -3507,20 +3574,20 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                             _sort_working()
                             old_sid = _s(old_row.get("session_id"))
                             if old_sid:
-                                explicit_handled_sids.add(old_sid)
-                            explicit_handled_sids.add(new_row["session_id"])
+                                pin_handled_sids.add(old_sid)
+                            pin_handled_sids.add(new_row["session_id"])
                             if old_d == d_date and old_s == s_min and old_e == e_min:
-                                explicit_changes.append(f"Giữ cố định {task_name} vào {_friendly_session_when(new_row)}")
+                                pin_explicit_changes.append(f"Giữ cố định {task_name} vào {_friendly_session_when(new_row)}")
                             else:
-                                explicit_changes.append(
+                                pin_explicit_changes.append(
                                     f"Đổi {task_name} từ {_friendly_session_when(old_row)} sang {_friendly_session_when(new_row)}"
                                 )
                             for _, sh_old, sh_new in shifts:
                                 sh_old_sid = _s(sh_old.get("session_id"))
                                 if sh_old_sid:
-                                    explicit_handled_sids.add(sh_old_sid)
-                                explicit_handled_sids.add(sh_new["session_id"])
-                                explicit_changes.append(
+                                    pin_handled_sids.add(sh_old_sid)
+                                pin_handled_sids.add(sh_new["session_id"])
+                                pin_explicit_changes.append(
                                     f"Đổi {_row_task_name(sh_old)} từ {_friendly_session_when(sh_old)} sang {_friendly_session_when(sh_new)}"
                                 )
                             handled_locally = True
@@ -3806,7 +3873,7 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             _sort_working()
             locked_copy.append(_make_locked_entry(new_row))
             _auto_grow_task_hours(deadlines_copy, matched_idx, working_schedule, completed_copy)
-            if _has_unlocked_overlap(working_schedule, d_date, s_min, e_min, exclude_sids={new_row["session_id"]}):
+            if not _resolve_local_overlaps([(d_date, s_min, e_min)], {new_row["session_id"]}):
                 needs_reschedule = True
             tool_warnings.extend(_soft_time_warnings(d_date, s_min, e_min, title, blocked_copy))
             explicit_changes.append(f"Thêm buổi tự học {title} vào {_friendly_session_when(new_row)}")
@@ -3861,7 +3928,7 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             _remove_locked_matching(sid, row)
             locked_copy.append(_make_locked_entry(new_row))
             _auto_grow_task_hours(deadlines_copy, t_idx_int, working_schedule, completed_copy)
-            if _has_unlocked_overlap(working_schedule, d_date, s_min, new_e, exclude_sids={new_row["session_id"]}):
+            if not _resolve_local_overlaps([(d_date, s_min, new_e)], {new_row["session_id"]}):
                 needs_reschedule = True
             tool_warnings.extend(_soft_time_warnings(d_date, s_min, new_e, title, blocked_copy))
             day_lbl = _friendly_day_label(d_date.isoformat(), row.get("Ngày"))
@@ -3960,9 +4027,9 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
 
             new_sids = {nr["session_id"] for nr in new_rows}
             explicit_handled_sids.update({sid} | new_sids)
+            if not _resolve_local_overlaps(parsed_parts, new_sids):
+                needs_reschedule = True
             for pd_date, ps, pe in parsed_parts:
-                if _has_unlocked_overlap(working_schedule, pd_date, ps, pe, exclude_sids=new_sids):
-                    needs_reschedule = True
                 tool_warnings.extend(_soft_time_warnings(pd_date, ps, pe, title, blocked_copy))
 
             part_descs = []
@@ -4040,10 +4107,7 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
 
             swap_new_sids = {new_row_a["session_id"], new_row_b["session_id"]}
             explicit_handled_sids.update({sid_a, sid_b} | swap_new_sids)
-            if (
-                _has_unlocked_overlap(working_schedule, date_b, new_s_a, new_e_a, exclude_sids=swap_new_sids)
-                or _has_unlocked_overlap(working_schedule, date_a, new_s_b, new_e_b, exclude_sids=swap_new_sids)
-            ):
+            if not _resolve_local_overlaps([(date_b, new_s_a, new_e_a), (date_a, new_s_b, new_e_b)], swap_new_sids):
                 needs_reschedule = True
 
             tool_warnings.extend(_soft_time_warnings(date_b, new_s_a, new_e_a, title_a, blocked_copy))
@@ -4079,6 +4143,8 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
     else:
         proposed_records = working_schedule
         mcmf_warnings = []
+        explicit_changes.extend(pin_explicit_changes)
+        explicit_handled_sids.update(pin_handled_sids)
 
     def _sig(row):
         return (
@@ -4159,15 +4225,27 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                     session_lines.append(f"Giữ cố định {_row_task_name(a)} vào {_friendly_session_when(a)}")
                 break
 
-    # Ghép cặp buổi dời (removed + added cùng bài tập)
-    for ri, r in enumerate(filtered_removed):
-        if ri in used_removed:
-            continue
-        rk = _row_task_key(r)
-        for ai, a in enumerate(filtered_added):
-            if ai in used_added:
+    def _row_day_key(row):
+        return _s(row.get("date_iso")) or _s(row.get("Ngày"))
+
+    def _row_dur(row):
+        return _parse_session_bounds(row)[3]
+
+    # Ghép cặp buổi dời (removed + added cùng bài tập): ưu tiên cùng ngày + cùng thời lượng -> cùng ngày -> khác ngày
+    for need_day, need_dur in ((True, True), (True, False), (False, False)):
+        for ri, r in enumerate(filtered_removed):
+            if ri in used_removed:
                 continue
-            if _row_task_key(a) == rk:
+            rk = _row_task_key(r)
+            r_day = _row_day_key(r)
+            r_dur = _row_dur(r)
+            for ai, a in enumerate(filtered_added):
+                if ai in used_added or _row_task_key(a) != rk:
+                    continue
+                if need_day and _row_day_key(a) != r_day:
+                    continue
+                if need_dur and (r_dur <= 0 or _row_dur(a) != r_dur):
+                    continue
                 used_removed.add(ri)
                 used_added.add(ai)
                 session_lines.append(

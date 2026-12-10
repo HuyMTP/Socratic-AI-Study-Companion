@@ -2600,7 +2600,7 @@ function buildChatScheduleContext(preferTools = false) {
         blocked_slots: c.blockedSlots.slice(),
         completed_sessions: c.completedSessions.slice(),
         completed_tasks: normalizeCompletedTasks(state.completedTasks),
-        current_schedule: Array.isArray(state.scheduleResult) ? state.scheduleResult.slice(0, 60) : [],
+        current_schedule: Array.isArray(state.scheduleResult) ? state.scheduleResult.map(r => ({ ...r })) : [],
         prefer_tools: Boolean(preferTools)
     };
 }
@@ -3112,7 +3112,8 @@ async function submitChatPrompt(promptText, opts = {}) {
     const activeProposalIdxs = [];
     recentMsgs.forEach((m, i) => {
         if (m.role !== 'assistant' || !m.proposal || typeof m.proposal !== 'object') return;
-        if (m.proposalStatus === 'cancelled' || m.proposalStatus === 'undone') return;
+        const st = m.proposal.status || 'pending';
+        if (st === 'cancelled' || st === 'undone') return;
         const ch = Array.isArray(m.proposal.human_changes) && m.proposal.human_changes.length
             ? m.proposal.human_changes
             : (Array.isArray(m.proposal.tool_summaries) ? m.proposal.tool_summaries : []);
@@ -3130,7 +3131,8 @@ async function submitChatPrompt(promptText, opts = {}) {
                 const changes = Array.isArray(m.proposal.human_changes) && m.proposal.human_changes.length
                     ? m.proposal.human_changes
                     : (Array.isArray(m.proposal.tool_summaries) ? m.proposal.tool_summaries : []);
-                const statusLabel = (m.proposalStatus === 'applied' || m.proposalStatus === 'applied_locked')
+                const st = m.proposal.status || 'pending';
+                const statusLabel = (st === 'applied' || st === 'applied_locked')
                     ? 'đã áp dụng'
                     : 'đang chờ xác nhận';
                 text = `${text}\n[Chi tiết đề xuất lịch (${statusLabel}): ${changes.join('; ')}]`;

@@ -1492,6 +1492,272 @@ def test_add_study_session_auto_picks_highest_priority_task_when_unspecified():
     assert any("tên bài tập" in c.lower() for c in prop3["conflicts"])
 
 
+def test_multi_pin_reschedule_discards_ghost_local_shifts_and_pairs_same_day_first():
+    now = datetime(2026, 12, 10, 10, 0, tzinfo=TZ)
+    ctx = {
+        "timetable": [],
+        "deadlines": [["Bài tập lớn Lập trình", "Lập trình căn bản", "24/12", "3"]],
+        "hours_per_day": 4.0,
+        "break_minutes": 15,
+        "preferred_slots": ["Tối"],
+        "subject_priority": [],
+        "locked_sessions": [],
+        "blocked_slots": [],
+        "completed_sessions": [],
+        "current_schedule": [
+            {
+                "Ngày": "T6 11/12",
+                "Khung giờ": "18:00–19:30",
+                "Nội dung": "Bài tập lớn Lập trình (Lập trình căn bản)",
+                "session_id": "s_t6_a",
+                "task_index": 0,
+                "task_title": "Bài tập lớn Lập trình",
+                "subject": "Lập trình căn bản",
+                "date_iso": "2026-12-11",
+                "start_min": 18 * 60,
+                "end_min": 19 * 60 + 30,
+                "duration_min": 90,
+                "locked": False,
+                "completed": False,
+            },
+            {
+                "Ngày": "T6 11/12",
+                "Khung giờ": "19:45–20:45",
+                "Nội dung": "Bài tập lớn Lập trình (Lập trình căn bản)",
+                "session_id": "s_t6_b",
+                "task_index": 0,
+                "task_title": "Bài tập lớn Lập trình",
+                "subject": "Lập trình căn bản",
+                "date_iso": "2026-12-11",
+                "start_min": 19 * 60 + 45,
+                "end_min": 20 * 60 + 45,
+                "duration_min": 60,
+                "locked": False,
+                "completed": False,
+            },
+            {
+                "Ngày": "T4 23/12",
+                "Khung giờ": "18:00–18:30",
+                "Nội dung": "Bài tập lớn Lập trình (Lập trình căn bản)",
+                "session_id": "s_t4",
+                "task_index": 0,
+                "task_title": "Bài tập lớn Lập trình",
+                "subject": "Lập trình căn bản",
+                "date_iso": "2026-12-23",
+                "start_min": 18 * 60,
+                "end_min": 18 * 60 + 30,
+                "duration_min": 30,
+                "locked": False,
+                "completed": False,
+            },
+        ],
+    }
+
+    prop = apply_schedule_tool_calls(
+        [
+            {
+                "name": "add_blocked_slot",
+                "args": {"date_iso": "2026-12-11", "start_time": "20:00", "end_time": "21:00"},
+            },
+            {
+                "name": "pin_session",
+                "args": {"task_index": 0, "date_iso": "2026-12-11", "start_time": "18:30", "duration_min": 60},
+            },
+            {
+                "name": "pin_session",
+                "args": {"task_index": 0, "date_iso": "2026-12-11", "start_time": "21:30", "duration_min": 120},
+            },
+        ],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert prop["conflicts"] == []
+    assert not any("21:00–22:30" in r.get("Khung giờ", "") for r in prop["proposed_schedule"])
+    assert not any("21:00–22:30" in h for h in prop["human_changes"])
+    assert "Nghỉ tối T6 11/12 (20:00–21:00)" in prop["human_changes"]
+    assert any("19:45–20:45" in h and "18:30–19:30" in h for h in prop["human_changes"])
+    assert any("18:00–19:30" in h and "21:30–23:30" in h for h in prop["human_changes"])
+    assert "Bỏ Bài tập lớn Lập trình vào tối T4 23/12 (18:00–18:30)" in prop["human_changes"]
+    assert not any("tối T4 23/12" in h and "sang tối T6 11/12" in h for h in prop["human_changes"])
+
+
+def test_resize_session_shifts_local_overlap_respecting_break_without_reshuffling_other_days():
+    now = datetime(2026, 12, 10, 10, 0, tzinfo=TZ)
+    ctx = {
+        "timetable": [],
+        "deadlines": [["Bài tập lớn Lập trình", "Lập trình căn bản", "24/12", "4"]],
+        "hours_per_day": 4.0,
+        "break_minutes": 15,
+        "preferred_slots": ["Tối"],
+        "subject_priority": [],
+        "locked_sessions": [],
+        "blocked_slots": [],
+        "completed_sessions": [],
+        "current_schedule": [
+            {
+                "Ngày": "T6 11/12",
+                "Khung giờ": "18:00–19:00",
+                "Nội dung": "Bài tập lớn Lập trình (Lập trình căn bản)",
+                "session_id": "s_t6_1",
+                "task_index": 0,
+                "task_title": "Bài tập lớn Lập trình",
+                "subject": "Lập trình căn bản",
+                "date_iso": "2026-12-11",
+                "start_min": 18 * 60,
+                "end_min": 19 * 60,
+                "duration_min": 60,
+                "locked": False,
+                "completed": False,
+            },
+            {
+                "Ngày": "T6 11/12",
+                "Khung giờ": "19:15–20:15",
+                "Nội dung": "Bài tập lớn Lập trình (Lập trình căn bản)",
+                "session_id": "s_t6_2",
+                "task_index": 0,
+                "task_title": "Bài tập lớn Lập trình",
+                "subject": "Lập trình căn bản",
+                "date_iso": "2026-12-11",
+                "start_min": 19 * 60 + 15,
+                "end_min": 20 * 60 + 15,
+                "duration_min": 60,
+                "locked": False,
+                "completed": False,
+            },
+            {
+                "Ngày": "T4 23/12",
+                "Khung giờ": "18:00–18:30",
+                "Nội dung": "Bài tập lớn Lập trình (Lập trình căn bản)",
+                "session_id": "s_t4",
+                "task_index": 0,
+                "task_title": "Bài tập lớn Lập trình",
+                "subject": "Lập trình căn bản",
+                "date_iso": "2026-12-23",
+                "start_min": 18 * 60,
+                "end_min": 18 * 60 + 30,
+                "duration_min": 30,
+                "locked": False,
+                "completed": False,
+            },
+        ],
+    }
+
+    # Trường hợp 1: Kéo dài 18:00–19:00 -> 90p (18:00–19:30) đụng vào 19:15–20:15 -> đẩy thành 19:45–20:45 (đủ 15p nghỉ), T4 giữ nguyên
+    prop = apply_schedule_tool_calls(
+        [{"name": "resize_session", "args": {"session_id": "s_t6_1", "duration_min": 90}}],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert prop["conflicts"] == []
+    assert [(r["date_iso"], r["Khung giờ"], bool(r.get("locked"))) for r in prop["proposed_schedule"]] == [
+        ("2026-12-11", "18:00–19:30", True),
+        ("2026-12-11", "19:45–20:45", False),
+        ("2026-12-23", "18:00–18:30", False),
+    ]
+
+    # Trường hợp 2: Chạm sát mép (0 phút nghỉ) giữa 18:00–19:30 và 19:30–20:30 -> đẩy thành 19:45–20:45
+    ctx_touch = copy.deepcopy(ctx)
+    ctx_touch["current_schedule"][1].update({
+        "Khung giờ": "19:30–20:30",
+        "start_min": 19 * 60 + 30,
+        "end_min": 20 * 60 + 30,
+    })
+    prop_touch = apply_schedule_tool_calls(
+        [{"name": "resize_session", "args": {"session_id": "s_t6_1", "duration_min": 90}}],
+        ctx_touch,
+        now=now,
+    )
+    assert prop_touch["can_apply"] is True
+    assert [(r["date_iso"], r["Khung giờ"]) for r in prop_touch["proposed_schedule"]] == [
+        ("2026-12-11", "18:00–19:30"),
+        ("2026-12-11", "19:45–20:45"),
+        ("2026-12-23", "18:00–18:30"),
+    ]
+
+
+def test_prompt_prioritizes_upcoming_sessions_over_past_completed_sessions():
+    now = datetime(2026, 12, 10, 10, 0, tzinfo=TZ)
+    past_items = [
+        {
+            "session_id": f"s_past_{i}",
+            "task_index": 0,
+            "date_iso": f"2026-11-{i + 1:02d}",
+            "Khung giờ": "19:00–20:00",
+            "Nội dung": "Bài cũ",
+            "locked": False,
+            "completed": True,
+        }
+        for i in range(30)
+    ]
+    ctx = {
+        "preferred_slots": ["Tối"],
+        "deadlines": [["Bài tập lớn Lập trình", "Lập trình căn bản", "14/12", "4"]],
+        "blocked_slots": [],
+        "current_schedule": past_items + [
+            {
+                "session_id": "s_future_cn",
+                "task_index": 0,
+                "date_iso": "2026-12-13",
+                "Khung giờ": "19:00–20:30",
+                "Nội dung": "Bài tập lớn Lập trình",
+                "locked": False,
+                "completed": False,
+            }
+        ],
+    }
+    prompt = backend._build_schedule_tool_prompt_block(ctx, now=now)
+    assert "s_future_cn" in prompt
+    assert "s_past_0" not in prompt
+
+
+def test_pin_session_allows_180_min_and_moves_locked_session_without_source_id():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+
+    # 1) Cho phép ghim 180 phút (3 tiếng)
+    p180 = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-08", "start_time": "18:30", "duration_min": 180}}],
+        ctx,
+        now=now,
+    )
+    assert p180["can_apply"] is True
+    assert p180["conflicts"] == []
+    assert p180["proposed_constraints"]["lockedSessions"][0]["duration_min"] == 180
+
+    # 2) Bài 2h đã ghim hết 120p ở T3; AI dời sang T4 mà không truyền source_session_id -> tự nhận diện & thay thế
+    ctx_move = copy.deepcopy(ctx)
+    ctx_move["deadlines"][0][3] = "2"
+    old_lk = {
+        "session_id": "s_locked_t3",
+        "task_index": 0,
+        "task_title": "Bài tập lớn Giải tích",
+        "subject": "Giải tích 1",
+        "date_iso": "2026-12-08",
+        "start_min": 19 * 60,
+        "end_min": 21 * 60,
+        "duration_min": 120,
+        "locked": True,
+    }
+    ctx_move["locked_sessions"] = [dict(old_lk)]
+    ctx_move["current_schedule"] = [dict(old_lk, **{"Ngày": "T3 08/12", "Khung giờ": "19:00–21:00", "Nội dung": "Bài tập lớn Giải tích (Giải tích 1)", "completed": False})]
+
+    moved = apply_schedule_tool_calls(
+        [{"name": "pin_session", "args": {"task_index": 0, "date_iso": "2026-12-09", "start_time": "18:30", "duration_min": 120}}],
+        ctx_move,
+        now=now,
+    )
+    assert moved["can_apply"] is True
+    assert moved["conflicts"] == []
+    assert len(moved["proposed_constraints"]["lockedSessions"]) == 1
+    assert moved["proposed_constraints"]["lockedSessions"][0]["date_iso"] == "2026-12-09"
+    assert moved["proposed_schedule"][0]["date_iso"] == "2026-12-09"
+    assert moved["proposed_schedule"][0]["Khung giờ"] == "18:30–20:30"
+
+
+
+
 
 
 
