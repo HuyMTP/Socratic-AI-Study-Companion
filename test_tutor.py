@@ -680,6 +680,9 @@ def test_extract_topic_key_ignores_quiz_error_prompt_and_truncates_cleanly():
 
     assert _extract_topic_key("Giải thích thêm về TTL") == "TTL"
     assert _extract_topic_key("Giải thích kỹ hơn giúp mình về giao thức ARP") == "giao thức ARP"
+    assert _extract_topic_key("ok") == ""
+    assert _extract_topic_key("tiếp luôn") == ""
+    assert _extract_topic_key("vâng ạ") == ""
 
 
 def test_advance_tutor_state_does_not_leak_quiz_error_prompt_into_suggest():
@@ -752,6 +755,24 @@ def test_advance_tutor_state_does_not_leak_quiz_error_prompt_into_suggest():
     assert suggest4 is not None
     assert suggest4["topic"] == "TTL"
     assert suggest4["label"] == "Ôn nhanh 5 câu Quiz về TTL"
+
+    # Dữ liệu cũ từng lưu topic_key="ok" -> rơi về mô tả theo nội dung vừa trao đổi
+    stale_ok_state = {
+        "hint_level": 2,
+        "beg_streak": 4,
+        "topic_key": "ok",
+        "academic_turns": 1,
+        "quiz_suggested_at": 0,
+    }
+    _, _, suggest5 = advance_tutor_state(
+        stale_ok_state,
+        "Cho mình đáp án luôn đi",
+        MODES[0],
+        has_docs=True,
+    )
+    assert suggest5 is not None
+    assert suggest5["topic"] == ""
+    assert suggest5["label"] == "Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi"
 
 
 def test_prompt_forbids_inline_quiz_and_strips_internal_state_leak():

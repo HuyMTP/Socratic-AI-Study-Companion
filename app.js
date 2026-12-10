@@ -3480,7 +3480,11 @@ function sanitizeQuizCtaTopic(raw) {
     const s = String(raw || '').replace(/\s+/g, ' ').trim();
     if (!s) return '';
     const norm = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    if (norm.startsWith('minh vua lam sai cau trac nghiem') || norm.includes('- cau hoi:')) {
+    if (
+        norm.startsWith('minh vua lam sai cau trac nghiem')
+        || norm.includes('- cau hoi:')
+        || /^(?:ok(?:ay|ey|e|i)?|uk|uhm?|um|u|vang|da|tiep(?:\s+tuc|\s+luon)?|yes|no|thanks?|cam\s+on|dung(?:\s+roi)?|hieu(?:\s+roi)?|ro(?:\s+roi)?)[?!.\s]*$/.test(norm)
+    ) {
         return '';
     }
     if (s.length > 64) {
@@ -3501,7 +3505,9 @@ function renderChatQuizCtaInBox(boxId, suggestQuiz) {
         : 'Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi';
     const rawLabel = String(suggestQuiz.label || '').trim();
     const rawLabelNorm = rawLabel.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const isDirtyLabel = rawLabelNorm.includes('minh vua lam sai cau trac nghiem') || rawLabelNorm.includes('- cau hoi:');
+    const isDirtyLabel = rawLabelNorm.includes('minh vua lam sai cau trac nghiem')
+        || rawLabelNorm.includes('- cau hoi:')
+        || Boolean(suggestQuiz.topic && !topicStr);
     const descText = (!isDirtyLabel && rawLabel) ? rawLabel : fallbackDesc;
     const isBegLimit = suggestQuiz.reason === 'beg_limit';
 
@@ -3546,7 +3552,7 @@ function renderChatQuizCtaInBox(boxId, suggestQuiz) {
         if (typeof openQuizFromTutor === 'function') {
             openQuizFromTutor({
                 topic: topicStr,
-                useChat: !state.uploadedDocs.length,
+                useChat: Array.isArray(state.messages) && state.messages.length > 0,
                 autoStart: true,
                 forceReplace: Boolean(forceReplace)
             });

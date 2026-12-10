@@ -715,6 +715,9 @@ _TUTOR_GENERIC_TOKENS = {
     "chiu", "mu", "mo", "nay", "do", "cai", "phan", "on", "duoc", "khai", "niem",
     "nhung", "cac", "mot", "cua", "trong", "khi", "co", "bang", "tu", "va", "ma",
     "nguoi", "hoc", "vi", "du", "nhu", "hinh", "dung", "chi", "tiet", "hon", "nua",
+    "ok", "oke", "okey", "okay", "oki", "uk", "uh", "uhm", "um", "vang", "da",
+    "tiep", "tuc", "yes", "no", "thanks", "thank", "cam", "sai", "haha", "hehe",
+    "hihi", "tot", "xong", "nhat", "tri", "chuan", "nhi",
 }
 
 _TUTOR_ATTEMPT_RE = re.compile(
@@ -894,6 +897,12 @@ def advance_tutor_state(prev_state, latest_user_msg, mode, has_docs=False):
             )
             if m_lead:
                 clean_topic = clean_topic[m_lead.end():].strip()
+            has_meaningful_tok = any(
+                len(w) >= 2 and w not in _TUTOR_GENERIC_TOKENS
+                for w in re.findall(r"\w+", _strip_accents(clean_topic).lower())
+            )
+            if not has_meaningful_tok:
+                clean_topic = ""
         if len(clean_topic) > 72:
             cut = clean_topic[:72].rsplit(" ", 1)[0].strip(" ?!.,:;\"'()[]{}-")
             clean_topic = (cut or clean_topic[:72].strip()) + "…"

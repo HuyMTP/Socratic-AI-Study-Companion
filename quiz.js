@@ -874,9 +874,9 @@ async function finishQuiz() {
     setQuizView('result');
     el('quizScoreText').textContent = `${quiz.correct}/${total} câu đúng`;
     el('quizCalibration').textContent = calibrationMessage(quiz.correct, total);
-    const msg = change === 'up' ? `Cấp độ tăng lên ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`
-        : change === 'down' ? `Cấp độ giảm xuống ${newLevel}/5 (${LEVEL_NAMES[newLevel]}) để câu hỏi vừa sức hơn.`
-        : `Cấp độ giữ nguyên ở ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`;
+    const msg = change === 'up' ? 'Cấp độ sẽ tăng lên để câu hỏi vừa sức hơn.'
+        : change === 'down' ? 'Cấp độ sẽ giảm xuống để câu hỏi vừa sức hơn.'
+        : 'Cấp độ sẽ được giữ nguyên để câu hỏi vừa sức với bạn.';
     el('quizLevelResult').textContent = msg;
     quiz = newQuizState();
     renderToday();
