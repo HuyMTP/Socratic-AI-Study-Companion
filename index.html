@@ -26,7 +26,7 @@
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js" defer></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" defer></script>
-    <link rel="stylesheet" href="/static/styles.css?v=16">
+    <link rel="stylesheet" href="/static/styles.css?v=17">
 </head>
 <body>
 <a href="#main-content" class="skip-link">Bỏ qua đến nội dung chính</a>
@@ -671,7 +671,7 @@
                 <div id="planPanel-study-calendar" class="plan-tab-panel" role="tabpanel">
                     <div class="finto-card">
                         <div class="table-quick-bar">
-                            <p class="card-caption table-quick-hint">Cột <strong>Thứ</strong> nhập 2–7 hoặc CN (hỗ trợ <code>2-5</code>, <code>2, 4, 6</code>), cột <strong>Giờ</strong> nhập dạng 07:00.</p>
+                            <p class="card-caption table-quick-hint">Cột <strong>Thứ</strong> nhập 2–7 hoặc CN (Chủ Nhật), cột <strong>Giờ</strong> nhập dạng 07:00 hoặc 7h.</p>
                             <div class="table-quick-actions">
                                 <button type="button" class="btn-dark-pill btn-sm" onclick="openTableImportModal('timetable')">Nhập ảnh / văn bản</button>
                                 <button type="button" class="btn-dark-pill btn-sm" onclick="downloadTableTemplate('timetable')">Tải mẫu (.csv)</button>
@@ -701,7 +701,8 @@
 
                 <div id="planPanel-tasks-deadlines" class="plan-tab-panel" role="tabpanel">
                     <div class="finto-card">
-                        <div class="table-quick-bar is-end">
+                        <div class="table-quick-bar">
+                            <p class="card-caption table-quick-hint">Hỗ trợ <strong>dán nhanh (Ctrl + V)</strong> dạng bảng hoặc nhiều dòng trực tiếp vào ô bên dưới.</p>
                             <div class="table-quick-actions">
                                 <button type="button" class="btn-dark-pill btn-sm" onclick="openTableImportModal('deadlines')">Nhập ảnh / văn bản</button>
                                 <button type="button" class="btn-dark-pill btn-sm" onclick="downloadTableTemplate('deadlines')">Tải mẫu (.csv)</button>

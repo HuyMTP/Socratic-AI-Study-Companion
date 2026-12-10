@@ -2585,7 +2585,8 @@ button svg {
 }
 
 /* ==================== TABLES ==================== */
-#planPanel-study-calendar .card-caption {
+#planPanel-study-calendar .card-caption,
+#planPanel-tasks-deadlines .table-quick-hint {
     padding: 10px 14px;
     max-width: 72ch;
     border-radius: var(--radius-md);
