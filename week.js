@@ -242,7 +242,7 @@ function renderWeek() {
                     div.appendChild(t);
                     const s = document.createElement('div');
                     s.className = 'week-block-time';
-                    s.textContent = `${fmtHM(b.start)}–${fmtHM(b.end)}${b.sub ? ' · ' + b.sub : ''}`;
+                    s.textContent = `${fmtHM(b.start)}–${fmtHM(b.end)}`;
                     div.appendChild(s);
                 }
                 const closeBadge = document.createElement('span');

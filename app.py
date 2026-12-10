@@ -2655,6 +2655,7 @@ def _build_schedule_tool_prompt_block(schedule_ctx, now=None):
         "QUY TẮC BẮT BUỘC KHI CHỈNH LỊCH:",
         "- BẮT BUỘC đối chiếu đúng Thứ/Ngày người học nhắc (ví dụ \"Chủ nhật\" / \"CN\", \"thứ 6\" / \"T6\", \"hôm nay\", \"ngày mai\") với Bảng quy đổi 14 ngày ở trên và cột ngày của danh sách buổi học. TUYỆT ĐỐI KHÔNG tự đổi sang buổi của ngày khác (ví dụ đang nói Chủ nhật nhưng chọn nhầm buổi Thứ 5).",
         "- Khi người học nói tiếp mạch hội thoại trước (ví dụ \"đổi sang 19:45\", \"dời sớm hơn 15 phút\", \"bỏ buổi đó\"), ưu tiên bám đúng ngày/buổi đã nhắc ở các lượt ngay trước trong lịch sử chat.",
+        "- Khi người học muốn \"bắt đầu học ca đầu từ X giờ\" (ví dụ 19:45 tối CN), nếu dùng `add_blocked_slot` cho buổi đó thì kéo dài khung bận tới đúng X giờ (ví dụ 18:00–19:45 thay vì chỉ 18:00–19:00) để không bị hở khe lẻ phía trước; khi gọi `pin_session` để dời ca cũ sang X giờ, truyền đúng `source_session_id` của ca có cùng thời lượng cần dời (ví dụ ca đầu 18:00–19:30).",
         "- Nếu người học yêu cầu thay đổi lịch, đổi/ghim buổi, chặn/gỡ giờ bận, đổi khung giờ ưu tiên hoặc sửa số giờ bài tập: BẮT BUỘC gọi các tool đã khai báo (tối đa đủ bộ thay đổi). TUYỆT ĐỐI KHÔNG tự bịa khung giờ hay viết lịch tự do bằng chữ mà không gọi tool.",
         "- Nếu người học yêu cầu bỏ ghim / hủy ghim / mở khóa một buổi: gọi `unpin_session(session_id)`.",
         "- Nếu người học muốn thêm 1 buổi tự học mới vào ngày/giờ cụ thể (kể cả môn chưa có trong danh sách bài tập, ví dụ 'thêm 1 buổi ôn tiếng Anh tối T6 từ 19:00 đến 20:30'): gọi `add_study_session(title, date_iso, start_min, duration_min, subject?)`.",
@@ -3393,8 +3394,14 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 if source_sid:
                     cand = _find_sched_index(source_sid)
                     if cand >= 0 and not working_schedule[cand].get("completed"):
-                        src_idx = cand
+                        _, _, _, cand_dur = _parse_session_bounds(working_schedule[cand])
+                        if cand_dur == dur:
+                            src_idx = cand
                 if src_idx < 0:
+                    day_blk = []
+                    if d_date is not None:
+                        b_by_date, b_by_wd = _normalize_blocked_slots(blocked_copy)
+                        day_blk = b_by_date.get(d_date, []) + b_by_wd.get(d_date.weekday(), [])
                     same_day_cands = []
                     any_day_cands = []
                     for wi, wr in enumerate(working_schedule):
@@ -3411,7 +3418,9 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                             continue
                         any_day_cands.append(wi)
                         if d_date is not None and w_date == d_date:
-                            score = (0 if _intervals_overlap(w_s, w_e, s_min, e_min) else 1, abs(w_s - s_min))
+                            hit_blk = 0 if any(_intervals_overlap(w_s, w_e, bs, be) for bs, be in day_blk) else 1
+                            hit_ov = 0 if _intervals_overlap(w_s, w_e, s_min, e_min) else 1
+                            score = (hit_blk, hit_ov, abs(w_s - s_min))
                             same_day_cands.append((score, wi))
                     if same_day_cands:
                         same_day_cands.sort(key=lambda item: item[0])
