@@ -2812,6 +2812,16 @@ function applyScheduleProposal(proposalId) {
         emit('progressChanged');
     }
 
+    let autoExpandedRange = false;
+    if (typeof hasOutOfStandardRangeSessions === 'function'
+        && hasOutOfStandardRangeSessions()
+        && userSettings.weekRange !== 'extended') {
+        userSettings.weekRange = 'extended';
+        saveUserSettings();
+        applySettingsUI();
+        autoExpandedRange = true;
+    }
+
     clearPendingManualEdits();
     proposal.status = 'applied';
     syncScheduleProposalCards(proposal);
@@ -2820,7 +2830,12 @@ function applyScheduleProposal(proposalId) {
     emit('scheduleUpdated');
     refreshDashboardAndAnalytics();
     if (typeof renderWeek === 'function') renderWeek();
-    showToast('Đã áp dụng điều chỉnh lịch mới! Bạn có thể bấm Hoàn tác nếu muốn quay lại.', 'success');
+    showToast(
+        autoExpandedRange
+            ? 'Đã áp dụng điều chỉnh lịch mới & mở rộng lưới tuần sang 05:00–24:00!'
+            : 'Đã áp dụng điều chỉnh lịch mới! Bạn có thể bấm Hoàn tác nếu muốn quay lại.',
+        'success'
+    );
 }
 
 function cancelScheduleProposal(proposalId) {

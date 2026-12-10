@@ -2490,12 +2490,87 @@ SCHEDULE_TOOL_DECLARATIONS = [
             },
         },
     },
+    {
+        "name": "unpin_session",
+        "description": "Bỏ ghim (mở khóa) một buổi tự học theo session_id để chuyển sang trạng thái linh hoạt, giữ nguyên ngày/giờ hiện tại.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "session_id": {"type": "STRING"},
+            },
+            "required": ["session_id"],
+        },
+    },
+    {
+        "name": "add_study_session",
+        "description": "Thêm mới một buổi tự học được ghim vào ngày/giờ cụ thể (tự tạo dòng bài tập mới nếu chưa có trong danh sách).",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "title": {"type": "STRING"},
+                "subject": {"type": "STRING"},
+                "date_iso": {"type": "STRING"},
+                "start_min": {"type": "INTEGER"},
+                "duration_min": {"type": "INTEGER"},
+            },
+            "required": ["title", "date_iso", "start_min", "duration_min"],
+        },
+    },
+    {
+        "name": "resize_session",
+        "description": "Đổi thời lượng (kéo dài hoặc rút ngắn) một buổi tự học theo session_id, giữ nguyên ngày và giờ bắt đầu.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "session_id": {"type": "STRING"},
+                "duration_min": {"type": "INTEGER"},
+            },
+            "required": ["session_id", "duration_min"],
+        },
+    },
+    {
+        "name": "split_session",
+        "description": "Tách một buổi tự học theo session_id thành 2 hoặc nhiều ca ngắn hơn với ngày và khung giờ cụ thể.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "session_id": {"type": "STRING"},
+                "parts": {
+                    "type": "ARRAY",
+                    "items": {
+                        "type": "OBJECT",
+                        "properties": {
+                            "date_iso": {"type": "STRING"},
+                            "start_min": {"type": "INTEGER"},
+                            "duration_min": {"type": "INTEGER"},
+                        },
+                        "required": ["date_iso", "start_min", "duration_min"],
+                    },
+                },
+            },
+            "required": ["session_id", "parts"],
+        },
+    },
+    {
+        "name": "swap_sessions",
+        "description": "Hoán đổi ngày và giờ bắt đầu giữa 2 buổi tự học theo session_id_a và session_id_b.",
+        "parameters": {
+            "type": "OBJECT",
+            "properties": {
+                "session_id_a": {"type": "STRING"},
+                "session_id_b": {"type": "STRING"},
+            },
+            "required": ["session_id_a", "session_id_b"],
+        },
+    },
 ]
 
 _SCHEDULE_INTENT_RE = re.compile(
     r"(?:\blich hoc\b|\blich tu hoc\b|\bxep lai\b|\bsap xep\b|\bdoi buoi\b|\bchuyen buoi\b|"
-    r"\bdoi lich\b|\bchuyen lich\b|\bghim\b|\bbo chan\b|\bgo chan\b|\bchan toi\b|\bchan sang\b|"
-    r"\bchan chieu\b|\bchan thu\b|\bban viec\b|\bkhung gio\b|\buu tien\b|\btang gio\b|\bgiam gio\b|"
+    r"\bdoi lich\b|\bchuyen lich\b|\bghim\b|\bbo ghim\b|\bhuy ghim\b|\bmo khoa\b|"
+    r"\bthem buoi\b|\bkeo dai\b|\brut ngan\b|\btach\b|\bchia\b|\bhoan doi\b|\bdoi cho\b|"
+    r"\bbo chan\b|\bgo chan\b|\bchan toi\b|\bchan sang\b|\bchan chieu\b|\bchan thu\b|"
+    r"\bban viec\b|\bkhung gio\b|\buu tien\b|\btang gio\b|\bgiam gio\b|"
     r"\bso gio\b|\bngay mai\b|\btuan sau\b|\bthu\s*[2-7]\b|\bt[2-7]\b|\bchu nhat\b|"
     r"\bhoan thanh\b|\bda xong\b|\blam xong\b|\bxong het\b|\bxong roi\b|\bxong bai\b|\bbo tick\b|\bbo danh dau\b|\bchua xong\b|"
     r"\d+\s*(?:h|gio|tieng|phut)\b)"
@@ -2533,8 +2608,8 @@ def _build_schedule_tool_prompt_block(schedule_ctx, now=None):
 
     cur_sched = schedule_ctx.get("current_schedule") or []
     if cur_sched:
-        lines.append("- Một số buổi tự học sắp tới trên lịch:")
-        for s in cur_sched[:12]:
+        lines.append("- Danh sách buổi tự học hiện có trên lịch:")
+        for s in cur_sched[:25]:
             if not isinstance(s, dict):
                 continue
             lines.append(
@@ -2546,6 +2621,11 @@ def _build_schedule_tool_prompt_block(schedule_ctx, now=None):
     lines.extend([
         "QUY TẮC BẮT BUỘC KHI CHỈNH LỊCH:",
         "- Nếu người học yêu cầu thay đổi lịch, đổi/ghim buổi, chặn/gỡ giờ bận, đổi khung giờ ưu tiên hoặc sửa số giờ bài tập: BẮT BUỘC gọi các tool đã khai báo (tối đa đủ bộ thay đổi). TUYỆT ĐỐI KHÔNG tự bịa khung giờ hay viết lịch tự do bằng chữ mà không gọi tool.",
+        "- Nếu người học yêu cầu bỏ ghim / hủy ghim / mở khóa một buổi: gọi `unpin_session(session_id)`.",
+        "- Nếu người học muốn thêm 1 buổi tự học mới vào ngày/giờ cụ thể (kể cả môn chưa có trong danh sách bài tập, ví dụ 'thêm 1 buổi ôn tiếng Anh tối T6 từ 19:00 đến 20:30'): gọi `add_study_session(title, date_iso, start_min, duration_min, subject?)`.",
+        "- Nếu người học muốn kéo dài hoặc rút ngắn một buổi đang có (ví dụ 'kéo dài buổi Giải tích tối nay thêm 30 phút'): gọi `resize_session(session_id, duration_min)`.",
+        "- Nếu người học muốn tách/chia một buổi thành 2 ca ngắn hơn (ví dụ 'tách buổi Giải tích 2 tiếng thành 2 ca 1 tiếng'): gọi `split_session(session_id, parts)`.",
+        "- Nếu người học muốn đổi chỗ/hoán đổi 2 buổi với nhau (ví dụ 'đổi chỗ buổi Giải tích tối T3 với buổi CTDL tối T5'): gọi `swap_sessions(session_id_a, session_id_b)`.",
         "- Nếu người học báo đã làm xong/hoàn thành buổi học hoặc bài tập, hoặc muốn bỏ đánh dấu hoàn thành (ví dụ: 'bài hôm nay xong hết rồi', 'xong bài đầu tiên', 'lỡ đánh dấu nhầm buổi tối nay'): BẮT BUỘC gọi tool `complete_sessions` với `session_ids`, `date_iso` (ví dụ today_iso) hoặc `task_index` và `completed` (`true`/`false`).",
         "- Nếu người học hỏi bài tập/kiến thức bình thường: trả lời theo phương pháp Socratic và KHÔNG gọi tool lịch.",
     ])
@@ -2639,6 +2719,191 @@ def _friendly_session_when(row):
     if slot_lbl:
         return f"{when} ({slot_lbl})".strip()
     return when or "lịch học"
+
+
+def _build_classes_by_wd(timetable_df):
+    classes_by_wd = {}
+    for _, r in clean_table(timetable_df, ["Môn học"] * 5).iterrows():
+        wd, cs, ce = parse_weekday(r.iloc[1]), parse_time(r.iloc[2]), parse_time(r.iloc[3])
+        if wd is not None and cs is not None and ce is not None and cs < ce:
+            classes_by_wd.setdefault(wd, []).append((cs, ce))
+    return classes_by_wd
+
+
+def _soft_time_warnings(d_date, s_min, e_min, task_name, blocked_list):
+    warn_parts = []
+    if s_min < WINDOWS["Sáng"][0]:
+        warn_parts.append("Khung giờ này hơi sớm rồi. Hãy nghỉ ngơi đủ nhé.")
+    elif e_min > WINDOWS["Tối"][1] or s_min >= 22 * 60:
+        warn_parts.append("Khung giờ này hơi trễ rồi. Hãy nghỉ ngơi đủ nhé.")
+    b_by_date, b_by_wd = _normalize_blocked_slots(blocked_list)
+    day_blocked = b_by_date.get(d_date, []) + b_by_wd.get(d_date.weekday(), [])
+    if any(_intervals_overlap(s_min, e_min, bs, be) for bs, be in day_blocked):
+        warn_parts.append(
+            f"Buổi '{task_name}' ({d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)}) nằm vào giờ bạn từng đánh dấu bận, hệ thống vẫn ưu tiên giữ lịch này."
+        )
+    return warn_parts
+
+
+def _check_slot_conflicts(d_date, s_min, e_min, classes_by_wd, locked_list, completed_list, exclude_sids=None):
+    excl = {_s(x) for x in (exclude_sids or ()) if _s(x)}
+    if not (LOCKED_DAY_LO <= s_min < e_min <= LOCKED_DAY_HI):
+        return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} nằm ngoài giờ tự học cho phép (05:00–24:00)."
+    wd = d_date.weekday()
+    if any(_intervals_overlap(s_min, e_min, cs - BUFFER, ce + BUFFER) for cs, ce in classes_by_wd.get(wd, [])):
+        return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} bị trùng với lịch học cố định trên trường."
+    for lk in (locked_list or []):
+        lk_sid = _s(lk.get("session_id"))
+        if lk_sid and lk_sid in excl:
+            continue
+        if _parse_iso_date(lk.get("date_iso")) != d_date:
+            continue
+        try:
+            ls = int(lk.get("start_min"))
+            le = int(lk.get("end_min")) if lk.get("end_min") is not None else (ls + int(lk.get("duration_min", 0)))
+        except (TypeError, ValueError):
+            continue
+        if _intervals_overlap(s_min, e_min, ls, le):
+            return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} bị trùng với một buổi đã ghim khác."
+    for comp in (completed_list or []):
+        if not isinstance(comp, dict):
+            continue
+        csid = _s(comp.get("session_id"))
+        if csid and csid in excl:
+            continue
+        if _parse_iso_date(comp.get("date_iso")) != d_date:
+            continue
+        try:
+            cs = int(comp.get("start_min"))
+            ce = int(comp.get("end_min"))
+        except (TypeError, ValueError):
+            continue
+        if _intervals_overlap(s_min, e_min, cs, ce):
+            return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} trùng với một buổi đã học xong."
+    return True, ""
+
+
+def _parse_session_bounds(row):
+    d_date = _parse_iso_date(row.get("date_iso"))
+    s_min = _row_start_min(row)
+    e_min = -1
+    if row.get("end_min") is not None:
+        try:
+            e_min = int(row.get("end_min"))
+        except (TypeError, ValueError):
+            e_min = -1
+    if e_min <= s_min:
+        slot = _s(row.get("Khung giờ"))
+        parts = re.split(r"\s*[–-]\s*", slot)
+        if len(parts) >= 2:
+            t_end = parse_time(parts[1])
+            if t_end is not None:
+                e_min = t_end
+    dur = _int(row.get("duration_min"), 0, 600, 0)
+    if dur <= 0 and 0 <= s_min < e_min:
+        dur = e_min - s_min
+    elif e_min <= s_min and s_min >= 0 and dur > 0:
+        e_min = s_min + dur
+    return d_date, s_min, e_min, dur
+
+
+def _make_schedule_row(d_date, s_min, e_min, t_idx, title, subject, locked=True, completed=False):
+    clean_title = _s(title) or "Buổi tự học"
+    clean_subj = _s(subject)
+    content = clean_title + (f" ({clean_subj})" if clean_subj else "")
+    sid = _make_session_id(d_date.isoformat(), s_min, e_min, t_idx, locked=locked, completed=completed)
+    return {
+        "Ngày": f"{DAY_NAMES[d_date.weekday()]} {d_date:%d/%m}",
+        "Khung giờ": f"{_fmt_hm(s_min)}–{_fmt_hm(e_min)}",
+        "Nội dung": content,
+        "session_id": sid,
+        "task_index": t_idx,
+        "task_title": clean_title,
+        "subject": clean_subj,
+        "date_iso": d_date.isoformat(),
+        "start_min": s_min,
+        "end_min": e_min,
+        "duration_min": e_min - s_min,
+        "locked": bool(locked),
+        "completed": bool(completed),
+    }
+
+
+def _make_locked_entry(row):
+    return {
+        "session_id": _s(row.get("session_id")),
+        "task_index": row.get("task_index"),
+        "task_title": _s(row.get("task_title")),
+        "subject": _s(row.get("subject")),
+        "date_iso": _s(row.get("date_iso")),
+        "start_min": _int(row.get("start_min"), 0, 1440, 0),
+        "end_min": _int(row.get("end_min"), 0, 1440, 0),
+        "duration_min": _int(row.get("duration_min"), 0, 600, 0),
+        "locked": True,
+    }
+
+
+def _auto_grow_task_hours(deadlines_copy, t_idx, working_schedule, completed_copy):
+    if t_idx is None or not (0 <= t_idx < len(deadlines_copy)):
+        return
+    t_title = _s(deadlines_copy[t_idx][0])
+    t_subj = _s(deadlines_copy[t_idx][1])
+    t_key = _task_done_key(t_title, t_subj)
+    cur_hrs = parse_hours(deadlines_copy[t_idx][3]) or 0.0
+    cur_mins = int(math.ceil(cur_hrs * 2)) * UNIT_MIN if cur_hrs > 0 else 0
+
+    sched_mins = 0
+    seen_sids = set()
+    for r in working_schedule:
+        if not isinstance(r, dict):
+            continue
+        r_tidx = r.get("task_index")
+        try:
+            same_idx = (r_tidx is not None and int(r_tidx) == t_idx)
+        except (TypeError, ValueError):
+            same_idx = False
+        if not same_idx:
+            continue
+        _, _, _, dur = _parse_session_bounds(r)
+        sched_mins += max(0, dur)
+        rsid = _s(r.get("session_id"))
+        if rsid:
+            seen_sids.add(rsid)
+
+    extra_comp_mins = 0
+    for c in (completed_copy or []):
+        if not isinstance(c, dict):
+            continue
+        csid = _s(c.get("session_id"))
+        if csid and csid in seen_sids:
+            continue
+        c_tidx = c.get("task_index")
+        try:
+            same_idx = (c_tidx is not None and int(c_tidx) == t_idx)
+        except (TypeError, ValueError):
+            same_idx = False
+        same_key = bool(t_key and _task_done_key(c.get("task_title"), c.get("subject")) == t_key)
+        if same_idx or same_key:
+            extra_comp_mins += _int(c.get("duration_min"), 0, 600, 0)
+
+    needed_mins = sched_mins + extra_comp_mins
+    if needed_mins > cur_mins:
+        new_hrs = min(40.0, round((needed_mins / 60.0) * 2) / 2)
+        deadlines_copy[t_idx][3] = f"{new_hrs:g}"
+
+
+def _has_unlocked_overlap(working_schedule, d_date, s_min, e_min, exclude_sids=None):
+    excl = {_s(x) for x in (exclude_sids or ()) if _s(x)}
+    for r in working_schedule:
+        if not isinstance(r, dict) or r.get("locked") or r.get("completed"):
+            continue
+        rsid = _s(r.get("session_id"))
+        if rsid and rsid in excl:
+            continue
+        rd, rs, re_m, _ = _parse_session_bounds(r)
+        if rd == d_date and 0 <= rs < re_m and _intervals_overlap(s_min, e_min, rs, re_m):
+            return True
+    return False
 
 
 def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_list, completed_list, blocked_list, today):
@@ -2794,7 +3059,10 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
     subject_priority = [str(s).strip() for s in (ctx.get("subject_priority") or []) if str(s).strip()]
 
     tt_df = to_df(timetable_copy, TIMETABLE_HEADERS, MAX_TT_ROWS)
+    classes_by_wd = _build_classes_by_wd(tt_df)
     summary, config_notes, conflicts, tool_warnings = [], [], [], []
+    explicit_changes = []
+    explicit_handled_sids = set()
     completed_changed = []
     applied_count = 0
     needs_reschedule = False
@@ -2803,6 +3071,36 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
         if 0 <= idx < len(deadlines_copy):
             return _s(deadlines_copy[idx][0]), _s(deadlines_copy[idx][1]), parse_hours(deadlines_copy[idx][3]) or 0.0
         return "", "", 0.0
+
+    def _find_sched_index(sid):
+        target = _s(sid)
+        if not target:
+            return -1
+        for i, r in enumerate(working_schedule):
+            if _s(r.get("session_id")) == target:
+                return i
+        return -1
+
+    def _remove_locked_matching(sid, row=None):
+        target = _s(sid)
+        rd, rs, _, _ = _parse_session_bounds(row or {})
+        out = []
+        removed = False
+        for lk in locked_copy:
+            if target and _s(lk.get("session_id")) == target:
+                removed = True
+                continue
+            if not removed and rd is not None and rs >= 0:
+                ld = _parse_iso_date(lk.get("date_iso"))
+                if ld == rd and _int(lk.get("start_min"), -1, 1440, -1) == rs:
+                    removed = True
+                    continue
+            out.append(lk)
+        locked_copy[:] = out
+        return removed
+
+    def _sort_working():
+        working_schedule.sort(key=lambda r: (_s(r.get("date_iso")), _row_start_min(r)))
 
     for call in (tool_calls or []):
         if not isinstance(call, dict):
@@ -3133,6 +3431,339 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 )
             applied_count += 1
 
+        elif name == "unpin_session":
+            sid = _s(args.get("session_id"))
+            if not sid:
+                conflicts.append("Cần chỉ rõ mã buổi học để bỏ ghim.")
+                continue
+            idx = _find_sched_index(sid)
+            if idx < 0:
+                removed = _remove_locked_matching(sid)
+                if not removed:
+                    conflicts.append("Không tìm thấy buổi học cần bỏ ghim trên lịch tuần.")
+                    continue
+                explicit_changes.append("Bỏ ghim buổi tự học theo yêu cầu")
+                summary.append("Bỏ ghim buổi học")
+                applied_count += 1
+                continue
+            row = working_schedule[idx]
+            if row.get("completed"):
+                conflicts.append("Buổi học này đã hoàn thành nên không cần bỏ ghim.")
+                continue
+            _remove_locked_matching(sid, row)
+            row["locked"] = False
+            _row_name = _row_task_name(row)
+            _when = _friendly_session_when(row)
+            explicit_changes.append(f"Bỏ ghim buổi {_row_name} vào {_when}")
+            summary.append(f"Bỏ ghim buổi {_row_name}")
+            explicit_handled_sids.add(sid)
+            applied_count += 1
+
+        elif name == "add_study_session":
+            title = _s(args.get("title"))[:120]
+            subject = _s(args.get("subject"))[:80]
+            d_iso = _s(args.get("date_iso"))
+            d_date = _parse_iso_date(d_iso)
+            if not title:
+                conflicts.append("Cần nêu rõ tên bài tập hoặc nội dung ôn cho buổi học mới.")
+                continue
+            if d_date is None or d_date < today:
+                conflicts.append(f"Ngày '{d_iso}' của buổi '{title}' không hợp lệ hoặc đã qua.")
+                continue
+            try:
+                s_min = int(args.get("start_min"))
+                dur = int(args.get("duration_min"))
+            except (TypeError, ValueError):
+                conflicts.append("Giờ bắt đầu hoặc thời lượng buổi học mới chưa hợp lệ.")
+                continue
+            if dur < UNIT_MIN or dur > 180 or (dur % UNIT_MIN != 0):
+                conflicts.append(f"Thời lượng buổi học mới ({dur} phút) phải là bội số 30 phút, từ 30 đến 180 phút.")
+                continue
+            e_min = s_min + dur
+            ok_slot, err_msg = _check_slot_conflicts(
+                d_date, s_min, e_min, classes_by_wd, locked_copy, completed_copy
+            )
+            if not ok_slot:
+                conflicts.append(err_msg)
+                continue
+
+            matched_idx = None
+            t_low = title.lower()
+            s_low = subject.lower()
+            for i, row_dl in enumerate(deadlines_copy):
+                dt = _s(row_dl[0]).lower()
+                ds = _s(row_dl[1]).lower()
+                if dt == t_low and (not s_low or ds == s_low):
+                    matched_idx = i
+                    break
+            if matched_idx is None:
+                for i, row_dl in enumerate(deadlines_copy):
+                    if _s(row_dl[0]).lower() == t_low:
+                        matched_idx = i
+                        break
+            if matched_idx is None:
+                if len(deadlines_copy) >= MAX_TASKS:
+                    conflicts.append(f"Danh sách bài tập đã đạt giới hạn {MAX_TASKS} mục.")
+                    continue
+                hrs_str = f"{max(0.5, round((dur / 60.0) * 2) / 2):g}"
+                deadlines_copy.append([title, subject, f"{d_date:%d/%m}", hrs_str])
+                matched_idx = len(deadlines_copy) - 1
+            else:
+                if not subject:
+                    subject = _s(deadlines_copy[matched_idx][1])
+                title = _s(deadlines_copy[matched_idx][0])
+
+            new_row = _make_schedule_row(d_date, s_min, e_min, matched_idx, title, subject, locked=True)
+            working_schedule.append(new_row)
+            _sort_working()
+            locked_copy.append(_make_locked_entry(new_row))
+            _auto_grow_task_hours(deadlines_copy, matched_idx, working_schedule, completed_copy)
+            if _has_unlocked_overlap(working_schedule, d_date, s_min, e_min, exclude_sids={new_row["session_id"]}):
+                needs_reschedule = True
+            tool_warnings.extend(_soft_time_warnings(d_date, s_min, e_min, title, blocked_copy))
+            explicit_changes.append(f"Thêm buổi tự học {title} vào {_friendly_session_when(new_row)}")
+            summary.append(f"Thêm buổi {title}")
+            explicit_handled_sids.add(new_row["session_id"])
+            applied_count += 1
+
+        elif name == "resize_session":
+            sid = _s(args.get("session_id"))
+            idx = _find_sched_index(sid)
+            if idx < 0:
+                conflicts.append("Không tìm thấy buổi học cần đổi thời lượng trên lịch tuần.")
+                continue
+            row = working_schedule[idx]
+            if row.get("completed"):
+                conflicts.append("Không thể đổi thời lượng buổi học đã đánh dấu hoàn thành.")
+                continue
+            try:
+                dur = int(args.get("duration_min"))
+            except (TypeError, ValueError):
+                conflicts.append("Thời lượng mới của buổi học chưa hợp lệ.")
+                continue
+            if dur < UNIT_MIN or dur > 180 or (dur % UNIT_MIN != 0):
+                conflicts.append(f"Thời lượng mới ({dur} phút) phải là bội số 30 phút, từ 30 đến 180 phút.")
+                continue
+            d_date, s_min, old_e, old_dur = _parse_session_bounds(row)
+            if d_date is None or s_min < 0:
+                conflicts.append("Không xác định được ngày và giờ bắt đầu của buổi học.")
+                continue
+            if dur == old_dur:
+                conflicts.append(f"Buổi '{_row_task_name(row)}' đã có thời lượng {dur} phút rồi.")
+                continue
+            new_e = s_min + dur
+            ok_slot, err_msg = _check_slot_conflicts(
+                d_date, s_min, new_e, classes_by_wd, locked_copy, completed_copy, exclude_sids={sid}
+            )
+            if not ok_slot:
+                conflicts.append(err_msg)
+                continue
+
+            old_slot = _s(row.get("Khung giờ")) or f"{_fmt_hm(s_min)}–{_fmt_hm(old_e)}"
+            t_idx = row.get("task_index")
+            try:
+                t_idx_int = int(t_idx) if t_idx is not None else None
+            except (TypeError, ValueError):
+                t_idx_int = None
+            title = _row_task_name(row)
+            subject = _s(row.get("subject"))
+            new_row = _make_schedule_row(d_date, s_min, new_e, t_idx_int if t_idx_int is not None else 0, title, subject, locked=True)
+            working_schedule[idx] = new_row
+            _sort_working()
+            _remove_locked_matching(sid, row)
+            locked_copy.append(_make_locked_entry(new_row))
+            _auto_grow_task_hours(deadlines_copy, t_idx_int, working_schedule, completed_copy)
+            if _has_unlocked_overlap(working_schedule, d_date, s_min, new_e, exclude_sids={new_row["session_id"]}):
+                needs_reschedule = True
+            tool_warnings.extend(_soft_time_warnings(d_date, s_min, new_e, title, blocked_copy))
+            day_lbl = _friendly_day_label(d_date.isoformat(), row.get("Ngày"))
+            explicit_changes.append(
+                f"Đổi thời lượng buổi {title} ({day_lbl}) từ {old_slot} thành {new_row['Khung giờ']}"
+            )
+            summary.append(f"Đổi thời lượng buổi {title}")
+            explicit_handled_sids.update({sid, new_row["session_id"]})
+            applied_count += 1
+
+        elif name == "split_session":
+            sid = _s(args.get("session_id"))
+            idx = _find_sched_index(sid)
+            if idx < 0:
+                conflicts.append("Không tìm thấy buổi học cần tách trên lịch tuần.")
+                continue
+            row = working_schedule[idx]
+            if row.get("completed"):
+                conflicts.append("Không thể tách buổi học đã đánh dấu hoàn thành.")
+                continue
+            raw_parts = args.get("parts") if isinstance(args.get("parts"), list) else []
+            if not (2 <= len(raw_parts) <= 4):
+                conflicts.append("Cần tách thành từ 2 đến 4 ca học hợp lệ.")
+                continue
+
+            parsed_parts = []
+            part_err = ""
+            for p in raw_parts:
+                if not isinstance(p, dict):
+                    part_err = "Thông tin ca học sau khi tách chưa hợp lệ."
+                    break
+                pd_iso = _s(p.get("date_iso"))
+                pd_date = _parse_iso_date(pd_iso)
+                if pd_date is None or pd_date < today:
+                    part_err = f"Ngày '{pd_iso}' của ca tách không hợp lệ hoặc đã qua."
+                    break
+                try:
+                    ps = int(p.get("start_min"))
+                    pdur = int(p.get("duration_min"))
+                except (TypeError, ValueError):
+                    part_err = "Giờ bắt đầu hoặc thời lượng ca tách chưa hợp lệ."
+                    break
+                if pdur < UNIT_MIN or pdur > 180 or (pdur % UNIT_MIN != 0):
+                    part_err = f"Thời lượng mỗi ca ({pdur} phút) phải là bội số 30 phút, từ 30 đến 180 phút."
+                    break
+                pe = ps + pdur
+                ok_p, msg_p = _check_slot_conflicts(
+                    pd_date, ps, pe, classes_by_wd, locked_copy, completed_copy, exclude_sids={sid}
+                )
+                if not ok_p:
+                    part_err = msg_p
+                    break
+                parsed_parts.append((pd_date, ps, pe))
+
+            if part_err:
+                conflicts.append(part_err)
+                continue
+
+            # Kiểm tra các ca tách không tự chồng chéo lên nhau
+            self_overlap = False
+            for i in range(len(parsed_parts)):
+                for j in range(i + 1, len(parsed_parts)):
+                    if parsed_parts[i][0] == parsed_parts[j][0] and _intervals_overlap(
+                        parsed_parts[i][1], parsed_parts[i][2], parsed_parts[j][1], parsed_parts[j][2]
+                    ):
+                        self_overlap = True
+                        break
+                if self_overlap:
+                    break
+            if self_overlap:
+                conflicts.append("Các ca học sau khi tách đang bị trùng khung giờ với nhau.")
+                continue
+
+            orig_d, _, _, _ = _parse_session_bounds(row)
+            old_slot = _s(row.get("Khung giờ"))
+            t_idx = row.get("task_index")
+            try:
+                t_idx_int = int(t_idx) if t_idx is not None else None
+            except (TypeError, ValueError):
+                t_idx_int = None
+            title = _row_task_name(row)
+            subject = _s(row.get("subject"))
+            new_rows = [
+                _make_schedule_row(pd_date, ps, pe, t_idx_int if t_idx_int is not None else 0, title, subject, locked=True)
+                for pd_date, ps, pe in parsed_parts
+            ]
+            working_schedule.pop(idx)
+            working_schedule.extend(new_rows)
+            _sort_working()
+            _remove_locked_matching(sid, row)
+            for nr in new_rows:
+                locked_copy.append(_make_locked_entry(nr))
+            _auto_grow_task_hours(deadlines_copy, t_idx_int, working_schedule, completed_copy)
+
+            new_sids = {nr["session_id"] for nr in new_rows}
+            explicit_handled_sids.update({sid} | new_sids)
+            for pd_date, ps, pe in parsed_parts:
+                if _has_unlocked_overlap(working_schedule, pd_date, ps, pe, exclude_sids=new_sids):
+                    needs_reschedule = True
+                tool_warnings.extend(_soft_time_warnings(pd_date, ps, pe, title, blocked_copy))
+
+            part_descs = []
+            for pd_date, ps, pe in parsed_parts:
+                slot_txt = f"{_fmt_hm(ps)}–{_fmt_hm(pe)}"
+                if orig_d is not None and pd_date == orig_d:
+                    part_descs.append(slot_txt)
+                else:
+                    part_descs.append(f"{DAY_NAMES[pd_date.weekday()]} {pd_date:%d/%m} ({slot_txt})")
+            old_head = f"{title} ({old_slot})" if old_slot else title
+            explicit_changes.append(
+                f"Tách buổi {old_head} thành {len(new_rows)} ca: {' và '.join(part_descs)}"
+            )
+            summary.append(f"Tách buổi {title} thành {len(new_rows)} ca")
+            applied_count += 1
+
+        elif name == "swap_sessions":
+            sid_a = _s(args.get("session_id_a"))
+            sid_b = _s(args.get("session_id_b"))
+            if not sid_a or not sid_b or sid_a == sid_b:
+                conflicts.append("Cần chọn đúng 2 buổi học khác nhau để hoán đổi.")
+                continue
+            idx_a = _find_sched_index(sid_a)
+            idx_b = _find_sched_index(sid_b)
+            if idx_a < 0 or idx_b < 0:
+                conflicts.append("Không tìm thấy đủ 2 buổi học cần hoán đổi trên lịch tuần.")
+                continue
+            row_a, row_b = working_schedule[idx_a], working_schedule[idx_b]
+            if row_a.get("completed") or row_b.get("completed"):
+                conflicts.append("Không thể hoán đổi buổi học đã đánh dấu hoàn thành.")
+                continue
+
+            date_a, start_a, _, dur_a = _parse_session_bounds(row_a)
+            date_b, start_b, _, dur_b = _parse_session_bounds(row_b)
+            if date_a is None or date_b is None or start_a < 0 or start_b < 0 or dur_a <= 0 or dur_b <= 0:
+                conflicts.append("Không xác định được ngày/giờ của một trong hai buổi cần hoán đổi.")
+                continue
+            if date_a < today or date_b < today:
+                conflicts.append("Không thể hoán đổi buổi học thuộc ngày đã qua.")
+                continue
+
+            new_s_a, new_e_a = start_b, start_b + dur_a
+            new_s_b, new_e_b = start_a, start_a + dur_b
+            if date_b == date_a and _intervals_overlap(new_s_a, new_e_a, new_s_b, new_e_b):
+                conflicts.append("Hai buổi sau khi hoán đổi bị chồng giờ lên nhau do thời lượng khác nhau.")
+                continue
+            ok_a, err_a = _check_slot_conflicts(
+                date_b, new_s_a, new_e_a, classes_by_wd, locked_copy, completed_copy, exclude_sids={sid_a, sid_b}
+            )
+            if not ok_a:
+                conflicts.append(err_a)
+                continue
+            ok_b, err_b = _check_slot_conflicts(
+                date_a, new_s_b, new_e_b, classes_by_wd, locked_copy, completed_copy, exclude_sids={sid_a, sid_b}
+            )
+            if not ok_b:
+                conflicts.append(err_b)
+                continue
+
+            old_when_a = _friendly_session_when(row_a)
+            old_when_b = _friendly_session_when(row_b)
+            title_a, subj_a = _row_task_name(row_a), _s(row_a.get("subject"))
+            title_b, subj_b = _row_task_name(row_b), _s(row_b.get("subject"))
+            tidx_a = row_a.get("task_index") if row_a.get("task_index") is not None else 0
+            tidx_b = row_b.get("task_index") if row_b.get("task_index") is not None else 0
+
+            new_row_a = _make_schedule_row(date_b, new_s_a, new_e_a, tidx_a, title_a, subj_a, locked=True)
+            new_row_b = _make_schedule_row(date_a, new_s_b, new_e_b, tidx_b, title_b, subj_b, locked=True)
+            working_schedule[idx_a] = new_row_a
+            working_schedule[idx_b] = new_row_b
+            _sort_working()
+            _remove_locked_matching(sid_a, row_a)
+            _remove_locked_matching(sid_b, row_b)
+            locked_copy.extend([_make_locked_entry(new_row_a), _make_locked_entry(new_row_b)])
+
+            swap_new_sids = {new_row_a["session_id"], new_row_b["session_id"]}
+            explicit_handled_sids.update({sid_a, sid_b} | swap_new_sids)
+            if (
+                _has_unlocked_overlap(working_schedule, date_b, new_s_a, new_e_a, exclude_sids=swap_new_sids)
+                or _has_unlocked_overlap(working_schedule, date_a, new_s_b, new_e_b, exclude_sids=swap_new_sids)
+            ):
+                needs_reschedule = True
+
+            tool_warnings.extend(_soft_time_warnings(date_b, new_s_a, new_e_a, title_a, blocked_copy))
+            tool_warnings.extend(_soft_time_warnings(date_a, new_s_b, new_e_b, title_b, blocked_copy))
+            explicit_changes.append(
+                f"Hoán đổi buổi {title_a} ({old_when_a}) với buổi {title_b} ({old_when_b})"
+            )
+            summary.append(f"Hoán đổi {title_a} và {title_b}")
+            applied_count += 1
+
     if needs_reschedule:
         dl_df = to_df(deadlines_copy, DEADLINE_HEADERS, MAX_TASKS)
         sched_df, mcmf_warnings = build_schedule(
@@ -3207,16 +3838,21 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
         r = item["row"]
         verb = "Đánh dấu xong" if item["completed"] else "Bỏ đánh dấu xong"
         human_changes.append(f"{verb} {_row_task_name(r)} vào {_friendly_session_when(r)}")
+    for line in explicit_changes:
+        if line not in human_changes:
+            human_changes.append(line)
 
     session_lines = []
     used_added = set()
     used_removed = set()
+    filtered_removed = [r for r in removed_rows if _s(r.get("session_id")) not in explicit_handled_sids]
+    filtered_added = [a for a in added_rows if _s(a.get("session_id")) not in explicit_handled_sids]
 
     # Ưu tiên ghép cặp giữ nguyên khung giờ (chỉ thay đổi trạng thái ghim)
-    for ri, r in enumerate(removed_rows):
+    for ri, r in enumerate(filtered_removed):
         rk = _row_task_key(r)
         r_slot = (_s(r.get("date_iso")) or _s(r.get("Ngày")), _s(r.get("Khung giờ")))
-        for ai, a in enumerate(added_rows):
+        for ai, a in enumerate(filtered_added):
             if ai in used_added:
                 continue
             a_slot = (_s(a.get("date_iso")) or _s(a.get("Ngày")), _s(a.get("Khung giờ")))
@@ -3228,11 +3864,11 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 break
 
     # Ghép cặp buổi dời (removed + added cùng bài tập)
-    for ri, r in enumerate(removed_rows):
+    for ri, r in enumerate(filtered_removed):
         if ri in used_removed:
             continue
         rk = _row_task_key(r)
-        for ai, a in enumerate(added_rows):
+        for ai, a in enumerate(filtered_added):
             if ai in used_added:
                 continue
             if _row_task_key(a) == rk:
@@ -3243,10 +3879,10 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 )
                 break
 
-    for ri, r in enumerate(removed_rows):
+    for ri, r in enumerate(filtered_removed):
         if ri not in used_removed:
             session_lines.append(f"Bỏ {_row_task_name(r)} vào {_friendly_session_when(r)}")
-    for ai, a in enumerate(added_rows):
+    for ai, a in enumerate(filtered_added):
         if ai not in used_added:
             session_lines.append(f"Thêm {_row_task_name(a)} vào {_friendly_session_when(a)}")
 

@@ -56,6 +56,11 @@ def test_schedule_tool_declarations_gemini_openapi_schema():
         "update_preferred_slots",
         "pin_session",
         "complete_sessions",
+        "unpin_session",
+        "add_study_session",
+        "resize_session",
+        "split_session",
+        "swap_sessions",
     }
     names = {t["name"] for t in SCHEDULE_TOOL_DECLARATIONS}
     assert names == expected_names
@@ -626,3 +631,368 @@ def test_schedule_request_does_not_increment_academic_turns_or_trigger_proactive
     sync_pref_out = api_chat(req_pref)
     assert sync_pref_out["tutor_state"]["academic_turns"] == 3
     assert sync_pref_out["suggest_quiz"] is None
+
+
+def test_unpin_session_keeps_time_and_does_not_reshuffle():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+    sid1 = "s_2026-12-08_1140_1230_t0_L"
+    sid2 = "s_2026-12-09_1140_1200_t1"
+    ctx["current_schedule"] = [
+        {
+            "Ngày": "T3 08/12",
+            "Khung giờ": "19:00–20:30",
+            "Nội dung": "Bài tập lớn Giải tích (Giải tích 1)",
+            "session_id": sid1,
+            "task_index": 0,
+            "task_title": "Bài tập lớn Giải tích",
+            "subject": "Giải tích 1",
+            "date_iso": "2026-12-08",
+            "start_min": 1140,
+            "end_min": 1230,
+            "duration_min": 90,
+            "locked": True,
+            "completed": False,
+        },
+        {
+            "Ngày": "T4 09/12",
+            "Khung giờ": "19:00–20:00",
+            "Nội dung": "Ôn tập Cấu trúc dữ liệu (CTDL)",
+            "session_id": sid2,
+            "task_index": 1,
+            "task_title": "Ôn tập Cấu trúc dữ liệu",
+            "subject": "CTDL",
+            "date_iso": "2026-12-09",
+            "start_min": 1140,
+            "end_min": 1200,
+            "duration_min": 60,
+            "locked": False,
+            "completed": False,
+        },
+    ]
+    ctx["locked_sessions"] = [copy.deepcopy(ctx["current_schedule"][0])]
+
+    prop = apply_schedule_tool_calls(
+        [{"name": "unpin_session", "args": {"session_id": sid1}}],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert not prop["conflicts"]
+    assert prop["proposed_constraints"]["lockedSessions"] == []
+    row1 = next(r for r in prop["proposed_schedule"] if r["session_id"] == sid1)
+    row2 = next(r for r in prop["proposed_schedule"] if r["session_id"] == sid2)
+    assert row1["locked"] is False
+    assert row1["date_iso"] == "2026-12-08" and row1["start_min"] == 1140
+    assert row2["date_iso"] == "2026-12-09" and row2["start_min"] == 1140
+    assert any("Bỏ ghim buổi" in line for line in prop["human_changes"])
+
+
+def test_add_study_session_creates_deadline_checks_conflict_and_warns_late():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+
+    # Thêm môn mới chưa có trong danh sách bài tập + giờ học khuya (22:30–23:30)
+    prop = apply_schedule_tool_calls(
+        [
+            {
+                "name": "add_study_session",
+                "args": {
+                    "title": "Ôn từ vựng TOEIC",
+                    "subject": "Tiếng Anh",
+                    "date_iso": "2026-12-10",
+                    "start_min": 22 * 60 + 30,
+                    "duration_min": 60,
+                },
+            }
+        ],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert not prop["conflicts"]
+    assert len(prop["proposed_deadlines"]) == 3
+    assert prop["proposed_deadlines"][2][0] == "Ôn từ vựng TOEIC"
+    assert prop["proposed_deadlines"][2][3] == "1"
+    added = next(r for r in prop["proposed_schedule"] if r.get("task_title") == "Ôn từ vựng TOEIC")
+    assert added["locked"] is True
+    assert added["start_min"] == 22 * 60 + 30
+    assert added["end_min"] == 23 * 60 + 30
+    assert len(prop["proposed_constraints"]["lockedSessions"]) == 1
+    assert any("hơi trễ" in w for w in prop["warnings"])
+    assert any("Thêm buổi tự học Ôn từ vựng TOEIC" in line for line in prop["human_changes"])
+
+    # Trùng TKB sáng Thứ 2 (07:00–11:00) -> từ chối
+    conflict_prop = apply_schedule_tool_calls(
+        [
+            {
+                "name": "add_study_session",
+                "args": {
+                    "title": "Ôn Tiếng Anh",
+                    "subject": "Tiếng Anh",
+                    "date_iso": "2026-12-07",
+                    "start_min": 9 * 60,
+                    "duration_min": 60,
+                },
+            }
+        ],
+        ctx,
+        now=now,
+    )
+    assert conflict_prop["can_apply"] is False
+    assert any("trùng" in c.lower() for c in conflict_prop["conflicts"])
+
+
+def test_resize_session_auto_grows_deadline_hours_and_detects_conflict():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+    sid = "s_2026-12-08_1140_1200_t1"
+    # Bài số 1 đang ghi 2h; kéo dài buổi 60p -> 90p kết hợp 1 buổi 60p khác của cùng bài (tổng 2.5h) -> tự tăng lên 2.5h
+    ctx["current_schedule"] = [
+        {
+            "Ngày": "T3 08/12",
+            "Khung giờ": "19:00–20:00",
+            "Nội dung": "Ôn tập Cấu trúc dữ liệu (CTDL)",
+            "session_id": sid,
+            "task_index": 1,
+            "task_title": "Ôn tập Cấu trúc dữ liệu",
+            "subject": "CTDL",
+            "date_iso": "2026-12-08",
+            "start_min": 1140,
+            "end_min": 1200,
+            "duration_min": 60,
+            "locked": False,
+            "completed": False,
+        },
+        {
+            "Ngày": "T4 09/12",
+            "Khung giờ": "19:00–20:00",
+            "Nội dung": "Ôn tập Cấu trúc dữ liệu (CTDL)",
+            "session_id": "s_2026-12-09_1140_1200_t1",
+            "task_index": 1,
+            "task_title": "Ôn tập Cấu trúc dữ liệu",
+            "subject": "CTDL",
+            "date_iso": "2026-12-09",
+            "start_min": 1140,
+            "end_min": 1200,
+            "duration_min": 60,
+            "locked": False,
+            "completed": False,
+        },
+    ]
+
+    prop = apply_schedule_tool_calls(
+        [{"name": "resize_session", "args": {"session_id": sid, "duration_min": 90}}],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert not prop["conflicts"]
+    assert prop["proposed_deadlines"][1][3] == "2.5"
+    resized = next(r for r in prop["proposed_schedule"] if r.get("date_iso") == "2026-12-08")
+    assert resized["duration_min"] == 90
+    assert resized["Khung giờ"] == "19:00–20:30"
+    assert resized["locked"] is True
+    assert any(
+        "Đổi thời lượng buổi Ôn tập Cấu trúc dữ liệu" in line
+        and "19:00–20:00" in line
+        and "19:00–20:30" in line
+        for line in prop["human_changes"]
+    )
+
+    # Kéo dài đụng vào một buổi ghim ngay sau đó -> báo xung đột
+    ctx_conflict = copy.deepcopy(ctx)
+    ctx_conflict["locked_sessions"] = [
+        {
+            "session_id": "s_locked_next",
+            "task_index": 0,
+            "date_iso": "2026-12-08",
+            "start_min": 1200,
+            "end_min": 1260,
+            "duration_min": 60,
+            "locked": True,
+        }
+    ]
+    bad = apply_schedule_tool_calls(
+        [{"name": "resize_session", "args": {"session_id": sid, "duration_min": 90}}],
+        ctx_conflict,
+        now=now,
+    )
+    assert bad["can_apply"] is False
+    assert any("trùng" in c.lower() for c in bad["conflicts"])
+
+
+def test_split_session_into_two_parts_and_rejects_overlap():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+    sid = "s_2026-12-08_1140_1230_t0"
+
+    prop = apply_schedule_tool_calls(
+        [
+            {
+                "name": "split_session",
+                "args": {
+                    "session_id": sid,
+                    "parts": [
+                        {"date_iso": "2026-12-08", "start_min": 18 * 60, "duration_min": 60},
+                        {"date_iso": "2026-12-08", "start_min": 21 * 60, "duration_min": 30},
+                    ],
+                },
+            }
+        ],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert not prop["conflicts"]
+    assert all(r["session_id"] != sid for r in prop["proposed_schedule"])
+    assert len(prop["proposed_constraints"]["lockedSessions"]) == 2
+    assert any(
+        "Tách buổi Bài tập lớn Giải tích" in line
+        and "18:00–19:00" in line
+        and "21:00–21:30" in line
+        for line in prop["human_changes"]
+    )
+
+    # Hai ca tách tự đè giờ nhau -> từ chối
+    bad = apply_schedule_tool_calls(
+        [
+            {
+                "name": "split_session",
+                "args": {
+                    "session_id": sid,
+                    "parts": [
+                        {"date_iso": "2026-12-08", "start_min": 18 * 60, "duration_min": 60},
+                        {"date_iso": "2026-12-08", "start_min": 18 * 60 + 30, "duration_min": 30},
+                    ],
+                },
+            }
+        ],
+        ctx,
+        now=now,
+    )
+    assert bad["can_apply"] is False
+    assert any("trùng" in c.lower() for c in bad["conflicts"])
+
+
+def test_swap_sessions_handles_different_durations_and_spillover_conflict():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=TZ)
+    ctx = _sample_schedule_ctx()
+    sid_a = "s_2026-12-08_1140_1230_t0_L"  # T3 19:00–20:30 (90p)
+    sid_b = "s_2026-12-09_1080_1140_t1_L"  # T4 18:00–19:00 (60p)
+    ctx["current_schedule"] = [
+        {
+            "Ngày": "T3 08/12",
+            "Khung giờ": "19:00–20:30",
+            "Nội dung": "Bài tập lớn Giải tích (Giải tích 1)",
+            "session_id": sid_a,
+            "task_index": 0,
+            "task_title": "Bài tập lớn Giải tích",
+            "subject": "Giải tích 1",
+            "date_iso": "2026-12-08",
+            "start_min": 1140,
+            "end_min": 1230,
+            "duration_min": 90,
+            "locked": True,
+            "completed": False,
+        },
+        {
+            "Ngày": "T4 09/12",
+            "Khung giờ": "18:00–19:00",
+            "Nội dung": "Ôn tập Cấu trúc dữ liệu (CTDL)",
+            "session_id": sid_b,
+            "task_index": 1,
+            "task_title": "Ôn tập Cấu trúc dữ liệu",
+            "subject": "CTDL",
+            "date_iso": "2026-12-09",
+            "start_min": 1080,
+            "end_min": 1140,
+            "duration_min": 60,
+            "locked": True,
+            "completed": False,
+        },
+    ]
+    ctx["locked_sessions"] = copy.deepcopy(ctx["current_schedule"])
+
+    prop = apply_schedule_tool_calls(
+        [{"name": "swap_sessions", "args": {"session_id_a": sid_a, "session_id_b": sid_b}}],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert not prop["conflicts"]
+    swapped_a = next(r for r in prop["proposed_schedule"] if r["task_index"] == 0)
+    swapped_b = next(r for r in prop["proposed_schedule"] if r["task_index"] == 1)
+    assert swapped_a["date_iso"] == "2026-12-09" and swapped_a["start_min"] == 1080 and swapped_a["end_min"] == 1170
+    assert swapped_b["date_iso"] == "2026-12-08" and swapped_b["start_min"] == 1140 and swapped_b["end_min"] == 1200
+    assert swapped_a["locked"] is True and swapped_b["locked"] is True
+    assert any("Hoán đổi buổi Bài tập lớn Giải tích" in line and "Ôn tập Cấu trúc dữ liệu" in line for line in prop["human_changes"])
+
+    # Khi buổi A (90p) hoán đổi sang vị trí buổi B (60p) ngay sát giờ học TKB 11:15 (buffer 15p -> cấm từ 11:00) -> chặn vì phần 30p dôi ra đụng TKB
+    ctx_spill = copy.deepcopy(ctx)
+    ctx_spill["timetable"] = [["Giải tích 1", "4", "11:15", "13:00", "A101"]]  # Thứ 4 (09/12)
+    ctx_spill["current_schedule"][1].update({
+        "Khung giờ": "10:00–11:00",
+        "start_min": 600,
+        "end_min": 660,
+        "duration_min": 60,
+    })
+    ctx_spill["locked_sessions"] = copy.deepcopy(ctx_spill["current_schedule"])
+    bad = apply_schedule_tool_calls(
+        [{"name": "swap_sessions", "args": {"session_id_a": sid_a, "session_id_b": sid_b}}],
+        ctx_spill,
+        now=now,
+    )
+    assert bad["can_apply"] is False
+    assert any("trường" in c.lower() or "trùng" in c.lower() for c in bad["conflicts"])
+
+
+def test_new_schedule_intents_do_not_increment_academic_turns(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    for phrase in [
+        "bỏ ghim buổi tối mai giúp mình",
+        "thêm buổi ôn tiếng Anh tối T6 lúc 19h",
+        "kéo dài buổi Giải tích tối nay thêm 30 phút",
+        "tách buổi tối nay thành 2 ca ngắn hơn",
+        "hoán đổi buổi tối T3 với tối T4",
+    ]:
+        assert backend._looks_like_schedule_request(phrase) is True
+
+    ctx = _sample_schedule_ctx()
+    sid = "s_2026-12-08_1140_1230_t0"
+    start_state = {
+        "hint_level": 1,
+        "beg_streak": 0,
+        "topic_key": "Giải tích 1",
+        "academic_turns": 3,
+        "quiz_suggested_at": 0,
+    }
+    req = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="",
+        messages=[{"role": "user", "content": "Bỏ ghim buổi tối T3 giúp mình"}],
+        tutor_state=dict(start_state),
+        schedule_context=ctx,
+    )
+
+    class _FakeResp:
+        status_code = 200
+        def json(self):
+            return {
+                "candidates": [{
+                    "content": {
+                        "parts": [{"functionCall": {"name": "unpin_session", "args": {"session_id": sid}}}]
+                    }
+                }]
+            }
+
+    monkeypatch.setattr(
+        backend,
+        "_get_http_session",
+        lambda: type("_S", (), {"post": lambda *a, **kw: _FakeResp()})(),
+    )
+    out = api_chat(req)
+    assert out["tutor_state"]["academic_turns"] == 3
+    assert out["suggest_quiz"] is None
+    assert out["schedule_proposal"]["can_apply"] is True
