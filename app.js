@@ -13,9 +13,75 @@ const PAGE_META = {
     'tasks-deadlines':  { category: 'Kế hoạch',  title: 'Lịch học & Bài tập' },
     'ai-scheduler':     { category: 'Kế hoạch',  title: 'Tạo lịch tự học' },
     'week':             { category: 'Kế hoạch',  title: 'Lịch học & Bài tập' },
-    'study-analytics':  { category: 'Cá nhân',   title: 'Thống kê học tập' },
     'settings':         { category: 'Cá nhân',   title: 'Cài đặt' }
 };
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const UI_ICON_PATHS = {
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    cap: '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+    pin: '<path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
+    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+    undo: '<path d="M3 10h10a5 5 0 0 1 0 10H9"/><polyline points="7 14 3 10 7 6"/>',
+    alert: '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>',
+    chat: '<path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>'
+};
+function uiSvg(name, size = 16) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'ui-icon');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.innerHTML = UI_ICON_PATHS[name] || '';
+    return svg;
+}
+function setBtnIconLabel(btn, iconName, text, size = 15) {
+    if (!btn) return;
+    btn.textContent = '';
+    if (iconName) btn.appendChild(uiSvg(iconName, size));
+    btn.appendChild(document.createTextNode((iconName ? ' ' : '') + text));
+}
+function prefersReducedMotion() {
+    return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+const FOCUSABLE_SEL = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const activeFocusTraps = [];
+function getTrapFocusable(containerEl) {
+    if (!containerEl) return [];
+    return Array.from(containerEl.querySelectorAll(FOCUSABLE_SEL)).filter(el => {
+        if (el.offsetParent === null && getComputedStyle(el).position !== 'fixed') return false;
+        return !el.hasAttribute('hidden') && getComputedStyle(el).visibility !== 'hidden';
+    });
+}
+function openFocusTrap(containerEl, preferredFocusEl = null) {
+    if (!containerEl) return;
+    const prevFocus = document.activeElement && typeof document.activeElement.focus === 'function'
+        ? document.activeElement
+        : null;
+    const existingIdx = activeFocusTraps.findIndex(t => t.container === containerEl);
+    if (existingIdx >= 0) activeFocusTraps.splice(existingIdx, 1);
+    activeFocusTraps.push({ container: containerEl, restoreEl: prevFocus });
+    setTimeout(() => {
+        const target = (preferredFocusEl && typeof preferredFocusEl.focus === 'function')
+            ? preferredFocusEl
+            : getTrapFocusable(containerEl)[0];
+        if (target) {
+            try { target.focus({ preventScroll: true }); } catch (e) { target.focus(); }
+        }
+    }, 30);
+}
+function closeFocusTrap(containerEl) {
+    if (!containerEl) return;
+    const idx = activeFocusTraps.findIndex(t => t.container === containerEl);
+    if (idx < 0) return;
+    const [entry] = activeFocusTraps.splice(idx, 1);
+    if (entry && entry.restoreEl && document.contains(entry.restoreEl)) {
+        try { entry.restoreEl.focus({ preventScroll: true }); } catch (e) { entry.restoreEl.focus(); }
+    }
+}
 
 const MAX_CONTEXT_CHARS = 400000;      // phải khớp với MAX_DOC_CHARS ở backend
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
@@ -873,7 +939,7 @@ function showToast(msg, type) {
     const box = document.getElementById('toastBox');
     if (!box) return;
     const raw = String(msg || '');
-    const inferred = raw.startsWith('✅') || raw.startsWith('🎉') || raw.startsWith('🧠') || raw.startsWith('🔔')
+    const inferred = raw.startsWith('✅') || raw.startsWith('🎉') || raw.startsWith('🧠') || raw.startsWith('🔔') || raw.startsWith('📌') || raw.startsWith('✓') || raw.startsWith('↩')
         ? 'success'
         : raw.startsWith('⚠️')
             ? 'warning'
@@ -881,7 +947,7 @@ function showToast(msg, type) {
                 ? 'error'
                 : 'info';
     const resolvedType = ['success', 'warning', 'error', 'info'].includes(type) ? type : inferred;
-    const cleanText = raw.replace(/^([✅⚠️❌]\s*)/, '') || raw;
+    const cleanText = raw.replace(/^([✅⚠️❌🎉🧠🔔📌↩✓]\s*)+/, '') || raw;
 
     const el = document.createElement('div');
     el.className = `toast toast-${resolvedType}`;
@@ -929,7 +995,10 @@ async function postJSON(url, payload) {
 }
 
 // Chống XSS: nội dung AI luôn được lọc bằng DOMPurify trước khi chèn vào trang
-if (window.DOMPurify) {
+let domPurifyHookBound = false;
+function ensureDomPurifyHook() {
+    if (domPurifyHookBound || !window.DOMPurify) return;
+    domPurifyHookBound = true;
     DOMPurify.addHook('afterSanitizeAttributes', node => {
         if (node.tagName === 'A') {
             node.setAttribute('target', '_blank');
@@ -939,6 +1008,7 @@ if (window.DOMPurify) {
 }
 function setAssistantContent(el, text) {
     if (window.marked && window.DOMPurify) {
+        ensureDomPurifyHook();
         el.innerHTML = DOMPurify.sanitize(marked.parse(text));
     } else {
         el.textContent = text;
@@ -1006,6 +1076,29 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
     document.addEventListener('keydown', e => {
+        if (e.key === 'Tab' && activeFocusTraps.length > 0) {
+            const topTrap = activeFocusTraps[activeFocusTraps.length - 1];
+            const items = getTrapFocusable(topTrap.container);
+            if (items.length === 0) {
+                e.preventDefault();
+                return;
+            }
+            const first = items[0];
+            const last = items[items.length - 1];
+            if (!topTrap.container.contains(document.activeElement)) {
+                e.preventDefault();
+                first.focus();
+                return;
+            }
+            if (e.shiftKey && document.activeElement === first) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+                e.preventDefault();
+                first.focus();
+            }
+            return;
+        }
         if (e.key === 'Escape') {
             if (focusTargetMenuOpen) {
                 closeFocusTargetMenu();
@@ -1043,7 +1136,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 return;
             }
             if (floatingChatOpen) {
-                closeFloatingChat();
+                closeFloatingChat(true);
                 return;
             }
             const sessionModal = document.getElementById('sessionDetailModal');
@@ -1222,10 +1315,14 @@ function addRow(tbodyId, colCount, values = []) {
         chkTd.appendChild(lbl);
         tr.appendChild(chkTd);
     }
+    const colLabels = tbodyId === 'ttBody'
+        ? ['Môn học', 'Thứ', 'Giờ bắt đầu', 'Giờ kết thúc', 'Phòng học']
+        : ['Tên bài tập', 'Môn học', 'Hạn nộp', 'Số giờ cần học'];
     for (let i = 0; i < colCount; i++) {
         const td = document.createElement('td');
         const inp = document.createElement('input');
         inp.value = values[i] || '';
+        if (colLabels[i]) inp.setAttribute('aria-label', colLabels[i]);
         inp.addEventListener('input', refreshDashboardAndAnalytics);
         inp.addEventListener('paste', (e) => handleExcelPaste(e, tbodyId, colCount));
         td.appendChild(inp);
@@ -1270,7 +1367,7 @@ function handleExcelPaste(e, tbodyId, colCount) {
         addRow(tbodyId, colCount, line.split('\t').slice(0, colCount));
     });
     refreshDashboardAndAnalytics();
-    showToast('✅ Đã dán dữ liệu từ Excel!');
+    showToast('Đã dán dữ liệu từ Excel!', 'success');
 }
 
 function collectTable(tbodyId) {
@@ -1286,13 +1383,15 @@ function openTopicModal() {
     const modal = document.getElementById('topicModal');
     if (!modal) return;
     modal.classList.add('open');
-    const inp = document.getElementById('topicInput');
-    if (inp) setTimeout(() => inp.focus(), 40);
+    openFocusTrap(modal.querySelector('.modal-box') || modal, document.getElementById('topicInput'));
 }
 
 function closeTopicModal() {
     const modal = document.getElementById('topicModal');
-    if (modal) modal.classList.remove('open');
+    if (modal) {
+        modal.classList.remove('open');
+        closeFocusTrap(modal.querySelector('.modal-box') || modal);
+    }
 }
 
 function addTopicToSchedule() {
@@ -1305,7 +1404,7 @@ function addTopicToSchedule() {
     const due = dueEl ? dueEl.value.trim() : '';
     const hrs = hrsEl ? hrsEl.value.trim() : '2.0';
     if (!topic) {
-        showToast('⚠️ Bạn hãy nhập tên chủ đề cần ôn nhé.');
+        showToast('Bạn hãy nhập tên chủ đề cần ôn nhé.', 'warning');
         return;
     }
     addRow('dlBody', 4, [`Ôn tập: ${topic}`, subject, due, String(hrs || '2.0')]);
@@ -1313,7 +1412,7 @@ function addTopicToSchedule() {
     if (subjEl) subjEl.value = '';
     refreshDashboardAndAnalytics();
     closeTopicModal();
-    showToast('✅ Đã thêm vào danh sách Bài tập & Hạn nộp!');
+    showToast('Đã thêm vào danh sách Bài tập & Hạn nộp!', 'success');
 }
 
 function parseTimeMinSafe(s) {
@@ -1679,7 +1778,7 @@ function toggleDeadlineRowCompleted(tr, checked) {
             touchProgress();
             emit('progressChanged');
         }
-        showToast(`✓ Đã đánh dấu hoàn thành "${title}".`, 'success');
+        showToast(`Đã đánh dấu hoàn thành "${title}".`, 'success');
     } else {
         // Chiều 2: Chỉ gỡ các buổi được auto-tick từ checkbox, giữ nguyên buổi user đã tự hoàn thành trước đó
         delete state.completedTasks[key];
@@ -1739,9 +1838,11 @@ function renderDeadlineProgress() {
         if (!textEl || !trackEl || !fillEl) return;
 
         if (item && (item.totalHours > 0 || item.doneMins > 0 || isRowTicked)) {
-            textEl.textContent = item.totalHours > 0
-                ? `${item.doneHours.toFixed(1)} / ${item.totalHours.toFixed(1)}h`
-                : '✓ Đã xong';
+            if (item.totalHours > 0) {
+                textEl.textContent = `${item.doneHours.toFixed(1)} / ${item.totalHours.toFixed(1)}h`;
+            } else {
+                setBtnIconLabel(textEl, 'check', 'Đã xong', 13);
+            }
             textEl.classList.toggle('is-done', item.isDone);
             textEl.style.color = '';
             trackEl.style.display = 'block';
@@ -1761,53 +1862,13 @@ function renderDeadlineProgress() {
 }
 
 function refreshDashboardAndAnalytics() {
-    const tt = collectTable('ttBody');
-    const dl = collectTable('dlBody');
-
     const docCountEl = document.getElementById('dashDocCount');
     if (docCountEl) docCountEl.textContent = state.uploadedFileCount;
-
-    const anaClassEl = document.getElementById('anaClassCount');
-    if (anaClassEl) anaClassEl.textContent = tt.length + ' môn';
-    let totalHrs = 0;
-    dl.forEach(r => {
-        const h = parseFloat((r[3] || '0').replace(',', '.'));
-        if (!isNaN(h) && h > 0) totalHrs += h;
-    });
-    const anaHoursEl = document.getElementById('anaTotalHours');
-    if (anaHoursEl) anaHoursEl.textContent = totalHrs.toFixed(1) + 'h';
-    const progressItems = getDeadlineProgressList();
-    const doneHrs = progressItems.reduce((acc, it) => acc + it.doneHours, 0);
-    const anaHoursSub = document.getElementById('anaHoursSub');
-    if (anaHoursSub) {
-        anaHoursSub.textContent = doneHrs > 0
-            ? `Đã hoàn thành ${doneHrs.toFixed(1)}h / ${totalHrs.toFixed(1)}h`
-            : 'Tổng thời lượng dự kiến';
-    }
-
-    const totalSched = state.scheduleResult.length;
-    const completedSched = state.scheduleResult.filter((r, i) => {
-        const norm = normalizeScheduleSession(r, i);
-        return norm && norm.completed;
-    }).length;
-    const anaSchedEl = document.getElementById('anaScheduledCount');
-    if (anaSchedEl) anaSchedEl.textContent = totalSched + ' phiên';
-    const anaSchedSub = document.getElementById('anaScheduledSub');
-    if (anaSchedSub) {
-        anaSchedSub.textContent = totalSched > 0
-            ? `Đã điểm danh ${completedSched} / ${totalSched} phiên`
-            : 'Số buổi đã lên lịch';
-    }
 
     renderDeadlineProgress();
     syncSubjectPriorityFromTables();
     saveLocalSoon();
     emit('dataChanged');
-}
-
-function refreshAnalytics() {
-    refreshDashboardAndAnalytics();
-    showToast('✅ Đã cập nhật số liệu thống kê!');
 }
 
 // ============================================================
@@ -1818,12 +1879,16 @@ function openMaterialsDrawer() {
     const backdrop = document.getElementById('materialsBackdrop');
     if (drawer) drawer.classList.add('open');
     if (backdrop) backdrop.classList.add('open');
+    if (drawer) openFocusTrap(drawer);
 }
 
 function closeMaterialsDrawer() {
     const drawer = document.getElementById('materialsDrawer');
     const backdrop = document.getElementById('materialsBackdrop');
-    if (drawer) drawer.classList.remove('open');
+    if (drawer) {
+        drawer.classList.remove('open');
+        closeFocusTrap(drawer);
+    }
     if (backdrop) backdrop.classList.remove('open');
 }
 
@@ -2458,12 +2523,17 @@ function openFloatingChat() {
     if (inp) setTimeout(() => inp.focus(), 40);
 }
 
-function closeFloatingChat() {
+function closeFloatingChat(restoreFocus = false) {
     floatingChatOpen = false;
     const panel = document.getElementById('floatingChatPanel');
     const fab = document.getElementById('floatingChatFab');
     if (panel) panel.classList.remove('open');
-    if (fab) fab.setAttribute('aria-expanded', 'false');
+    if (fab) {
+        fab.setAttribute('aria-expanded', 'false');
+        if (restoreFocus && !fab.classList.contains('is-hidden')) {
+            try { fab.focus({ preventScroll: true }); } catch (e) { fab.focus(); }
+        }
+    }
 }
 
 function toggleFloatingChat() {
@@ -2552,7 +2622,7 @@ function buildScheduleDiffCardElement(proposal) {
     if (conflicts.length) {
         const cBox = document.createElement('div');
         cBox.className = 'chat-diff-conflicts';
-        cBox.textContent = '⚠️ ' + conflicts.join(' · ');
+        setBtnIconLabel(cBox, 'alert', conflicts.join(' · '), 14);
         card.appendChild(cBox);
     }
 
@@ -2585,22 +2655,22 @@ function buildScheduleDiffCardElement(proposal) {
     } else if (status === 'applied') {
         const stEl = document.createElement('span');
         stEl.className = 'chat-diff-status is-applied';
-        stEl.textContent = '✓ Đã cập nhật lịch';
+        setBtnIconLabel(stEl, 'check', 'Đã cập nhật lịch', 14);
         const undoBtn = document.createElement('button');
         undoBtn.type = 'button';
         undoBtn.className = 'btn-dark-pill btn-sm chat-diff-undo-btn';
-        undoBtn.textContent = '↩ Hoàn tác';
+        setBtnIconLabel(undoBtn, 'undo', 'Hoàn tác', 13);
         undoBtn.onclick = () => undoLastScheduleProposal(proposal.proposal_id);
         actions.append(stEl, undoBtn);
     } else if (status === 'applied_locked') {
         const stEl = document.createElement('span');
         stEl.className = 'chat-diff-status is-applied';
-        stEl.textContent = '✓ Đã cập nhật lịch';
+        setBtnIconLabel(stEl, 'check', 'Đã cập nhật lịch', 14);
         actions.appendChild(stEl);
     } else if (status === 'undone') {
         const stEl = document.createElement('span');
         stEl.className = 'chat-diff-status';
-        stEl.textContent = '↩ Đã hoàn tác về lịch trước đó';
+        setBtnIconLabel(stEl, 'undo', 'Đã hoàn tác về lịch trước đó', 14);
         actions.appendChild(stEl);
     } else {
         const stEl = document.createElement('span');
@@ -2746,7 +2816,7 @@ function applyScheduleProposal(proposalId) {
     emit('scheduleUpdated');
     refreshDashboardAndAnalytics();
     if (typeof renderWeek === 'function') renderWeek();
-    showToast('✅ Đã áp dụng điều chỉnh lịch mới! Bạn có thể bấm Hoàn tác nếu muốn quay lại.', 'success');
+    showToast('Đã áp dụng điều chỉnh lịch mới! Bạn có thể bấm Hoàn tác nếu muốn quay lại.', 'success');
 }
 
 function cancelScheduleProposal(proposalId) {
@@ -2798,7 +2868,7 @@ function undoLastScheduleProposal(proposalId) {
     emit('scheduleUpdated');
     refreshDashboardAndAnalytics();
     if (typeof renderWeek === 'function') renderWeek();
-    showToast('↩ Đã hoàn tác lịch học về trạng thái trước đó.', 'success');
+    showToast('Đã hoàn tác lịch học về trạng thái trước đó.', 'success');
 }
 
 function fillChatPrompt(text, triggerBtn) {
@@ -3450,6 +3520,7 @@ async function runScheduleAlgorithm(opts = {}) {
     const prevText = runBtn ? runBtn.textContent : '';
     if (runBtn) {
         runBtn.disabled = true;
+        runBtn.classList.add('is-loading');
         runBtn.textContent = 'Đang sắp xếp lịch...';
     }
 
@@ -3462,6 +3533,7 @@ async function runScheduleAlgorithm(opts = {}) {
     } finally {
         if (runBtn) {
             runBtn.disabled = false;
+            runBtn.classList.remove('is-loading');
             runBtn.textContent = prevText || 'Tạo lịch học cho tôi';
         }
     }
@@ -3558,13 +3630,22 @@ function syncSessionModalMetaAndPin(s) {
     const metaLineEl = document.getElementById('sessionModalMetaLine');
     const logged = getSessionLoggedMins(s);
     if (metaLineEl) {
+        metaLineEl.textContent = '';
         const parts = [];
         if (s['Ngày']) parts.push(s['Ngày']);
         if (s['Khung giờ']) parts.push(s['Khung giờ']);
         if (s.duration_min > 0) parts.push(`${s.duration_min} phút`);
-        if (s.locked && !s.completed) parts.push('📌 Đã ghim');
-        if (!s.completed && logged > 0) parts.push(`Đã học ${logged}/${s.duration_min}p`);
-        metaLineEl.textContent = parts.join(' · ');
+        metaLineEl.appendChild(document.createTextNode(parts.join(' · ')));
+        if (s.locked && !s.completed) {
+            if (parts.length) metaLineEl.appendChild(document.createTextNode(' · '));
+            const pinSpan = document.createElement('span');
+            pinSpan.style.cssText = 'display:inline-flex; align-items:center; gap:3px; color:var(--primary); font-weight:600;';
+            setBtnIconLabel(pinSpan, 'pin', 'Đã ghim', 13);
+            metaLineEl.appendChild(pinSpan);
+        }
+        if (!s.completed && logged > 0) {
+            metaLineEl.appendChild(document.createTextNode((parts.length || s.locked ? ' · ' : '') + `Đã học ${logged}/${s.duration_min}p`));
+        }
     }
 
     const pinBtn = document.getElementById('modalPinToggleBtn');
@@ -3675,21 +3756,24 @@ function openSessionDetailModal(sessionId) {
     const logged = getSessionLoggedMins(s);
     if (s.completed) {
         if (actionsEl) actionsEl.style.display = 'none';
-        if (doneNoticeEl) doneNoticeEl.style.display = 'block';
-        if (unmarkBtn) unmarkBtn.style.display = 'block';
+        if (doneNoticeEl) doneNoticeEl.style.display = 'flex';
+        if (unmarkBtn) unmarkBtn.style.display = 'inline-flex';
     } else {
         if (actionsEl) actionsEl.style.display = 'flex';
         if (doneNoticeEl) doneNoticeEl.style.display = 'none';
         if (unmarkBtn) unmarkBtn.style.display = 'none';
         if (startBtn) {
             const remMin = Math.max(1, (Number(s.duration_min) || 30) - logged);
-            startBtn.textContent = `▶ Bắt đầu tập trung (${remMin}p)`;
+            setBtnIconLabel(startBtn, 'play', `Bắt đầu tập trung (${remMin}p)`, 15);
         }
     }
     renderSessionEditSlot(s);
 
     const modal = document.getElementById('sessionDetailModal');
-    if (modal) modal.classList.add('open');
+    if (modal) {
+        modal.classList.add('open');
+        openFocusTrap(modal.querySelector('.modal-box') || modal, document.getElementById('modalPinToggleBtn'));
+    }
 }
 
 function renderSessionEditSlot(s) {
@@ -3786,7 +3870,7 @@ function renderSessionEditSlot(s) {
         const durVal = parseInt(iDur.value || '60', 10);
         const res = validateManualSessionEdit(s, dVal, sVal, durVal);
         if (res.ok && res.warning) {
-            warnBox.textContent = '⚠️ ' + res.warning;
+            setBtnIconLabel(warnBox, 'alert', res.warning, 14);
             warnBox.style.display = 'block';
         } else {
             warnBox.style.display = 'none';
@@ -3985,16 +4069,19 @@ function saveSessionManualEdit() {
     if (typeof renderWeek === 'function') renderWeek();
     showToast(
         autoExpandedRange
-            ? '📌 Đã lưu buổi học & mở rộng lưới tuần sang 05:00–24:00!'
-            : (isLocked ? '📌 Đã cập nhật & ghim buổi tự học!' : '✅ Đã cập nhật buổi tự học!'),
+            ? 'Đã lưu buổi học & mở rộng lưới tuần sang 05:00–24:00!'
+            : (isLocked ? 'Đã cập nhật & ghim buổi tự học!' : 'Đã cập nhật buổi tự học!'),
         'success'
     );
-    if (check.warning) showToast('⚠️ ' + check.warning, 'warning');
+    if (check.warning) showToast(check.warning, 'warning');
 }
 
 function closeSessionDetailModal() {
     const modal = document.getElementById('sessionDetailModal');
-    if (modal) modal.classList.remove('open');
+    if (modal) {
+        modal.classList.remove('open');
+        closeFocusTrap(modal.querySelector('.modal-box') || modal);
+    }
     activeModalSessionId = null;
 }
 
@@ -4312,7 +4399,7 @@ function showNextSessionBanner(completedSession, nextSession) {
 
     const title = document.createElement('div');
     title.className = 'focus-floating-next-title';
-    title.textContent = `✓ Đã hoàn thành: ${completedSession.task_title || completedSession['Nội dung']} (${completedSession.duration_min}p)`;
+    setBtnIconLabel(title, 'check', `Đã hoàn thành: ${completedSession.task_title || completedSession['Nội dung']} (${completedSession.duration_min}p)`, 15);
 
     const sub = document.createElement('div');
     sub.className = 'focus-floating-next-sub';
@@ -4338,7 +4425,7 @@ function showNextSessionBanner(completedSession, nextSession) {
 
         actions.append(goBtn, laterBtn);
     } else {
-        sub.textContent = '🎉 Bạn đã hoàn thành toàn bộ buổi tự học trong ngày hôm nay!';
+        sub.textContent = 'Bạn đã hoàn thành toàn bộ buổi tự học trong ngày hôm nay!';
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'btn-dark-pill btn-sm';
@@ -4403,7 +4490,7 @@ function renderFocusTargetSlot(slotEl, activeSession) {
         txt.className = 'focus-target-pill-text';
         const title = activeSession.task_title || activeSession['Nội dung'] || 'Buổi tự học';
         const slot = activeSession['Khung giờ'] ? ` · ${activeSession['Khung giờ']}` : '';
-        txt.textContent = `📌 ${title}${slot}`;
+        setBtnIconLabel(txt, 'pin', `${title}${slot}`, 13);
         txt.title = `${title}${slot}`;
 
         const clearBtn = document.createElement('button');
@@ -4626,7 +4713,7 @@ function tickPomodoro() {
                 pomo.total = d.focusSec;
                 pomo.remain = d.focusSec;
                 pomo.endAt = 0;
-                if (window.confetti) confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+                if (window.confetti && !prefersReducedMotion()) confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
             } else {
                 pomo.phase = 'break';
                 pomo.total = d.breakSec;
@@ -4636,12 +4723,12 @@ function tickPomodoro() {
                     : '';
                 if (userSettings.pomoAutoBreak) {
                     pomo.endAt = Date.now() + d.breakSec * 1000;
-                    showToast(`🎉 Tuyệt vời! Bạn đã xong ${Math.round(completedSec / 60)} phút tập trung${loggedNote}, đang chuyển sang ${d.breakMin} phút nghỉ.`);
+                    showToast(`Tuyệt vời! Bạn đã xong ${Math.round(completedSec / 60)} phút tập trung${loggedNote}, đang chuyển sang ${d.breakMin} phút nghỉ.`, 'success');
                 } else {
                     clearInterval(pomo.timerId);
                     pomo.running = false;
                     pomo.endAt = 0;
-                    showToast(`🎉 Tuyệt vời! Bạn đã xong ${Math.round(completedSec / 60)} phút tập trung${loggedNote}. Bấm tiếp tục để nghỉ ${d.breakMin} phút nhé.`);
+                    showToast(`Tuyệt vời! Bạn đã xong ${Math.round(completedSec / 60)} phút tập trung${loggedNote}. Bấm tiếp tục để nghỉ ${d.breakMin} phút nhé.`, 'success');
                 }
             }
         } else {
@@ -4649,8 +4736,8 @@ function tickPomodoro() {
             clearInterval(pomo.timerId);
             pomo.running = false;
             pomo.remain = 0;
-            showToast(`🔔 Hết ${d.breakMin} phút nghỉ ngơi rồi! Sẵn sàng cho phiên tiếp theo nhé.`);
-            if (window.confetti) confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
+            showToast(`Hết ${d.breakMin} phút nghỉ ngơi rồi! Sẵn sàng cho phiên tiếp theo nhé.`, 'success');
+            if (window.confetti && !prefersReducedMotion()) confetti({ particleCount: 90, spread: 70, origin: { y: 0.6 } });
         }
     }
     updatePomoUI();
@@ -4682,6 +4769,7 @@ function openFocusOverlay() {
     updatePomoUI();
     renderFocusTasks();
     updateFocusMusicUI();
+    openFocusTrap(overlay, document.getElementById('focusOverlayToggleBtn'));
 }
 
 function exitFocusOverlay() {
@@ -4695,7 +4783,10 @@ function exitFocusOverlay() {
     closeFocusMusicPanel();
     focusOverlayOpen = false;
     const overlay = document.getElementById('focusOverlay');
-    if (overlay) overlay.classList.remove('open');
+    if (overlay) {
+        overlay.classList.remove('open');
+        closeFocusTrap(overlay);
+    }
     document.body.classList.remove('focus-overlay-open');
     syncFloatingChatVisibility(currentActivePage);
     updatePomoUI();
@@ -5885,13 +5976,19 @@ function openAuthModal(initialTab = null) {
     const outView = document.getElementById('authLoggedOutView');
     const modal = document.getElementById('authModal');
     if (outView) outView.style.display = 'block';
-    if (modal) modal.classList.add('open');
+    if (modal) {
+        modal.classList.add('open');
+        openFocusTrap(modal.querySelector('.modal-box') || modal, document.getElementById('authEmail'));
+    }
 }
 
 function closeAuthModal() {
     clearAuthInputs();
     const modal = document.getElementById('authModal');
-    if (modal) modal.classList.remove('open');
+    if (modal) {
+        modal.classList.remove('open');
+        closeFocusTrap(modal.querySelector('.modal-box') || modal);
+    }
 }
 
 function switchAuthTab(mode) {
@@ -5958,13 +6055,15 @@ function openEmailVerifiedModal() {
     const modal = document.getElementById('emailVerifiedModal');
     if (!modal) return;
     modal.classList.add('open');
-    const btn = document.getElementById('emailVerifiedStartBtn');
-    if (btn) setTimeout(() => btn.focus(), 40);
+    openFocusTrap(modal.querySelector('.modal-box') || modal, document.getElementById('emailVerifiedStartBtn'));
 }
 
 function closeEmailVerifiedModal() {
     const modal = document.getElementById('emailVerifiedModal');
-    if (modal) modal.classList.remove('open');
+    if (modal) {
+        modal.classList.remove('open');
+        closeFocusTrap(modal.querySelector('.modal-box') || modal);
+    }
 }
 
 function translateCallbackError(errCode, errDesc) {
@@ -6184,7 +6283,10 @@ function openDeleteAccountModal() {
     if (step1) step1.style.display = 'block';
     if (step2) step2.style.display = 'none';
     if (inp) inp.value = '';
-    if (modal) modal.classList.add('open');
+    if (modal) {
+        modal.classList.add('open');
+        openFocusTrap(modal.querySelector('.modal-box') || modal, document.getElementById('deleteAccountAgreeBtn'));
+    }
 }
 
 function closeDeleteAccountModal(force = false) {
@@ -6193,7 +6295,10 @@ function closeDeleteAccountModal(force = false) {
     const step1 = document.getElementById('deleteAccountStep1');
     const step2 = document.getElementById('deleteAccountStep2');
     const inp = document.getElementById('deleteAccountPasswordInput');
-    if (modal) modal.classList.remove('open');
+    if (modal) {
+        modal.classList.remove('open');
+        closeFocusTrap(modal.querySelector('.modal-box') || modal);
+    }
     if (step1) step1.style.display = 'block';
     if (step2) step2.style.display = 'none';
     if (inp) inp.value = '';

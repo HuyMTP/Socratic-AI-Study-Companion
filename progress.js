@@ -282,9 +282,9 @@ onEvent('focusDone', payload => {
     recordActivity();
     touchProgress();
     if (payload && payload.sessionCompleted) {
-        showToast('✅ Đã điểm danh hoàn thành buổi học!');
+        showToast('Đã điểm danh hoàn thành buổi học!', 'success');
     } else {
-        showToast('🧠 Hoàn thành phiên tập trung! Vào mục Quiz để tự kiểm tra nhé.');
+        showToast('Hoàn thành phiên tập trung! Vào mục Quiz để tự kiểm tra nhé.', 'success');
     }
 });
 window.addEventListener('DOMContentLoaded', () => { if (cloudReady()) syncDown(); });

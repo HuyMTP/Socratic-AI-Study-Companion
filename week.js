@@ -187,12 +187,20 @@ function renderWeek() {
             if (isCompact) {
                 const line = document.createElement('div');
                 line.className = 'week-block-compact-line';
-                line.textContent = `${b.completed ? '✓ ' : (b.locked ? '📌 ' : '')}${b.title} · ${fmtHM(b.start)}–${fmtHM(b.end)}`;
+                if (typeof uiSvg === 'function') {
+                    if (b.completed) line.append(uiSvg('check', 11), document.createTextNode(' '));
+                    else if (b.locked) line.append(uiSvg('pin', 11), document.createTextNode(' '));
+                }
+                line.appendChild(document.createTextNode(`${b.title} · ${fmtHM(b.start)}–${fmtHM(b.end)}`));
                 div.appendChild(line);
             } else {
                 const t = document.createElement('div');
                 t.style.fontWeight = '700';
-                t.textContent = (study && b.completed ? '✓ ' : (study && b.locked ? '📌 ' : '')) + b.title;
+                if (study && typeof uiSvg === 'function') {
+                    if (b.completed) t.append(uiSvg('check', 11), document.createTextNode(' '));
+                    else if (b.locked) t.append(uiSvg('pin', 11), document.createTextNode(' '));
+                }
+                t.appendChild(document.createTextNode(b.title));
                 div.appendChild(t);
                 const s = document.createElement('div');
                 s.style.cssText = 'opacity:0.85; font-variant-numeric:tabular-nums;';

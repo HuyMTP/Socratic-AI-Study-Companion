@@ -4421,13 +4421,20 @@ VALID_PAGES = {
     "ai-scheduler", "focus-mode", "study-analytics", "profile", "settings",
 }
 
-STATIC_FILES = {"app.js", "progress.js", "quiz.js", "week.js"}
+STATIC_FILES = {
+    "app.js": "application/javascript",
+    "progress.js": "application/javascript",
+    "quiz.js": "application/javascript",
+    "week.js": "application/javascript",
+    "styles.css": "text/css",
+}
 
 @app.get("/static/{filename}")
 def serve_static(filename: str):
-    if filename not in STATIC_FILES:
+    media_type = STATIC_FILES.get(filename)
+    if not media_type:
         raise HTTPException(status_code=404, detail="Không tìm thấy tệp")
-    return FileResponse(filename, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+    return FileResponse(filename, media_type=media_type, headers={"Cache-Control": "no-cache"})
 
 @app.get("/", response_class=HTMLResponse)
 @app.get("/{page_slug}", response_class=HTMLResponse)

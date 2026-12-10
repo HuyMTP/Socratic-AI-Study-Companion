@@ -141,14 +141,18 @@ function renderToday() {
     const streak = currentStreak();
     const stat = makeEl('div');
     stat.className = 'today-progress-bar';
-    const totalEl = makeEl('span', `📅 Đã học ${totalDays} ngày`);
+    const totalEl = document.createElement('span');
     totalEl.className = 'today-stat-pill';
+    if (typeof uiSvg === 'function') totalEl.appendChild(uiSvg('calendar', 14));
+    totalEl.appendChild(document.createTextNode(`Đã học ${totalDays} ngày`));
     const streakEl = makeEl('span', `🔥 ${streak} ngày liên tiếp`);
     streakEl.className = 'today-stat-pill' + (streak > 0 ? ' is-active' : '');
     stat.append(totalEl, streakEl);
     if (progress.mastered > 0) {
-        const mastEl = makeEl('span', `🎓 Đã thuộc ${progress.mastered} câu`);
+        const mastEl = document.createElement('span');
         mastEl.className = 'today-stat-pill is-muted';
+        if (typeof uiSvg === 'function') mastEl.appendChild(uiSvg('cap', 14));
+        mastEl.appendChild(document.createTextNode(`Đã thuộc ${progress.mastered} câu`));
         stat.appendChild(mastEl);
     }
     box.appendChild(stat);
@@ -174,7 +178,8 @@ function renderToday() {
                 const check = document.createElement('span');
                 check.className = 'today-session-check';
                 check.setAttribute('aria-hidden', 'true');
-                check.textContent = '✓';
+                if (typeof uiSvg === 'function') check.appendChild(uiSvg('check', 14));
+                else check.textContent = '✓';
                 row.appendChild(check);
             }
 
@@ -201,7 +206,8 @@ function renderToday() {
                 const play = document.createElement('span');
                 play.className = 'today-session-play';
                 play.setAttribute('aria-hidden', 'true');
-                play.textContent = '▶';
+                if (typeof uiSvg === 'function') play.appendChild(uiSvg('play', 12));
+                else play.textContent = '▶';
                 row.appendChild(play);
             }
             s1.appendChild(row);
@@ -526,7 +532,7 @@ async function startQuiz() {
     quiz.key = quizKey(choice, topic);
     quiz.level = levelOf(quiz.key);
 
-    const loadingTitle = el('quizLoading') && el('quizLoading').querySelector('.card-title');
+    const loadingTitle = el('quizLoading') && el('quizLoading').querySelector('.card-caption');
     if (loadingTitle) {
         loadingTitle.textContent = choice === QUIZ_SOURCE_CHAT
             ? 'Đang soạn câu hỏi từ hội thoại...'
@@ -539,6 +545,11 @@ async function startQuiz() {
         : [];
 
     quiz.busy = true;
+    const startBtn = el('quizStartBtn');
+    if (startBtn) {
+        startBtn.disabled = true;
+        startBtn.classList.add('is-loading');
+    }
     show('quizSetup', false); show('quizLoading', true);
     try {
         const exclude = getRecentQuizQuestions(quiz.key);
@@ -561,10 +572,15 @@ async function startQuiz() {
         show('quizLoading', false); show('quizRun', true);
         renderQuestion();
     } catch (err) {
-        showToast(String(err.message).startsWith('⚠️') ? err.message : '⚠️ Không tạo được quiz: ' + err.message);
+        const cleanMsg = String(err.message || '').replace(/^⚠️\s*/, '');
+        showToast('Không tạo được quiz: ' + cleanMsg, 'error');
         renderQuizSetup();
     } finally {
         quiz.busy = false;
+        if (startBtn) {
+            startBtn.disabled = false;
+            startBtn.classList.remove('is-loading');
+        }
     }
 }
 
@@ -700,7 +716,7 @@ function chooseOption(i) {
         quiz.reviewed++;
         recordActivity();
         touchProgress();
-        q._after = r.removed ? 'Bạn đã thuộc câu này, nó rời khỏi hàng đợi ôn tập. 🎓' : ok ? `Sẽ gặp lại sau ${REVIEW_INTERVALS[r.box]} ngày.` : 'Sẽ gặp lại vào ngày mai.';
+        q._after = r.removed ? 'Bạn đã thuộc câu này, nó rời khỏi hàng đợi ôn tập.' : ok ? `Sẽ gặp lại sau ${REVIEW_INTERVALS[r.box]} ngày.` : 'Sẽ gặp lại vào ngày mai.';
     } else if (!ok) {
         addToReview(q, quiz.key);       // câu sai vào hàng đợi ôn tập, ôn lại sau 1 ngày
     }
@@ -713,15 +729,20 @@ function chooseOption(i) {
     const fb = el('quizFeedback');
     fb.innerHTML = '';
     const answerLetter = ansIdx >= 0 ? 'ABCD'[ansIdx] : '?';
-    fb.appendChild(makeEl('div', ok ? '✅ Chính xác!' : '❌ Chưa đúng. Đáp án đúng là ' + answerLetter + '.', 'font-weight:700; margin-bottom:6px;'));
+    const fbHead = makeEl('div', '', 'display:flex; align-items:center; gap:6px; font-weight:700; margin-bottom:6px;');
+    if (typeof uiSvg === 'function') fbHead.appendChild(uiSvg(ok ? 'check' : 'x', 15));
+    fbHead.appendChild(document.createTextNode(ok ? 'Chính xác!' : `Chưa đúng. Đáp án đúng là ${answerLetter}.`));
+    fb.appendChild(fbHead);
     if (q.explanation) fb.appendChild(makeEl('div', q.explanation, 'font-size:0.88rem; line-height:1.55;'));
     if (q.source) fb.appendChild(makeEl('div', 'Nguồn: ' + q.source, 'font-size:0.78rem; color:var(--text-secondary); margin-top:6px;'));
     if (q._after) fb.appendChild(makeEl('div', q._after, 'font-size:0.8rem; color:var(--text-secondary); margin-top:6px;'));
     else if (!ok) fb.appendChild(makeEl('div', 'Câu này đã vào hàng đợi ôn tập, bạn sẽ gặp lại vào ngày mai.', 'font-size:0.8rem; color:var(--text-secondary); margin-top:6px;'));
     if (!ok) {
-        const askBtn = makeEl('button', '💬 Hỏi Gia sư về câu này', 'margin-top:10px;');
+        const askBtn = makeEl('button', '', 'margin-top:10px;');
         askBtn.type = 'button';
         askBtn.className = 'btn-white-pill btn-sm';
+        if (typeof setBtnIconLabel === 'function') setBtnIconLabel(askBtn, 'chat', 'Hỏi Gia sư về câu này', 14);
+        else askBtn.textContent = 'Hỏi Gia sư về câu này';
         askBtn.onclick = () => askTutorAboutQuestion(q, selectedIdx, ansIdx);
         fb.appendChild(askBtn);
     }
@@ -766,7 +787,7 @@ async function finishQuiz() {
         const r = await postJSON('/api/quiz/result', { level: quiz.level, correct: quiz.correct, total: total, recent: recent });
         newLevel = r.new_level; change = r.change;
     } catch (err) {
-        showToast('⚠️ Không cập nhật được cấp độ: ' + err.message);
+        showToast('Không cập nhật được cấp độ: ' + err.message, 'warning');
     }
     progress.levels[quiz.key] = newLevel;
     progress.history.push({ t: Date.now(), key: quiz.key, level: quiz.level, correct: quiz.correct, total: total, predicted: null });
@@ -776,7 +797,7 @@ async function finishQuiz() {
     show('quizRun', false); show('quizResult', true);
     el('quizScoreText').textContent = `${quiz.correct}/${total} câu đúng`;
     el('quizCalibration').textContent = calibrationMessage(quiz.correct, total);
-    const msg = change === 'up' ? `🎉 Cấp độ tăng lên ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`
+    const msg = change === 'up' ? `Cấp độ tăng lên ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`
         : change === 'down' ? `Cấp độ giảm xuống ${newLevel}/5 (${LEVEL_NAMES[newLevel]}) để câu hỏi vừa sức hơn.`
         : `Cấp độ giữ nguyên ở ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`;
     el('quizLevelResult').textContent = msg;
