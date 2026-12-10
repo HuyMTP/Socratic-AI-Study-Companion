@@ -907,6 +907,21 @@
     </div>
 </div>
 
+<!-- ==================== MODAL XÁC NHẬN ĐỔI BỘ QUIZ MỚI ==================== -->
+<div id="quizReplaceConfirmModal" class="modal-backdrop" onclick="if(event.target===this) closeQuizReplaceModal()">
+    <div class="modal-box" style="max-width:440px;" role="dialog" aria-modal="true" aria-labelledby="quizReplaceModalTitle" aria-describedby="quizReplaceModalDesc">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;">
+            <h2 id="quizReplaceModalTitle" class="card-title" style="font-size:1.15rem;">Đổi sang bộ Quiz mới?</h2>
+            <button type="button" class="drawer-close-btn" onclick="closeQuizReplaceModal()" aria-label="Đóng hộp thoại xác nhận">×</button>
+        </div>
+        <p id="quizReplaceModalDesc" class="card-caption" style="margin-bottom:18px; line-height:1.55;">Bạn đang làm dở một bộ Quiz. Tạo bộ Quiz 5 câu mới sẽ ghi đè bài hiện tại. Bạn có chắc muốn tiếp tục không?</p>
+        <div class="table-import-actions" style="margin-top:0;">
+            <button type="button" class="btn-dark-pill" onclick="closeQuizReplaceModal()">Hủy</button>
+            <button type="button" id="quizReplaceConfirmBtn" class="btn-white-pill" onclick="confirmQuizReplaceModal()">Đồng ý, tạo bộ mới</button>
+        </div>
+    </div>
+</div>
+
 <!-- ==================== MODAL CHI TIẾT BUỔI TỰ HỌC ==================== -->
 <div id="sessionDetailModal" class="modal-backdrop" onclick="if(event.target===this) closeSessionDetailModal()">
     <div class="modal-box session-detail-modal" role="dialog" aria-modal="true" aria-labelledby="sessionModalTitle">
@@ -1051,7 +1066,7 @@
 <div id="toastBox" class="toast-container" aria-live="polite"></div>
 
 <!-- ==================== JAVASCRIPT LOGIC ==================== -->
-<script src="/static/app.js?v=19" defer></script>
+<script src="/static/app.js?v=20" defer></script>
 <script src="/static/progress.js?v=2" defer></script>
 <script src="/static/quiz.js?v=9" defer></script>
 <script src="/static/week.js?v=5" defer></script>

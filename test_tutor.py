@@ -21,6 +21,7 @@ from app import (
     _extract_pptx_shapes,
     _extract_topic_key,
     _prepare_chat_with_state,
+    _strip_internal_tutor_leak,
     _validate_chat_image,
     _validate_chat_images,
     advance_tutor_state,
@@ -731,8 +732,8 @@ def test_advance_tutor_state_does_not_leak_quiz_error_prompt_into_suggest():
     assert suggest3["label"] == "Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi"
 
 
-def test_prompt_forbids_inline_quiz_questions_and_in_active_quiz_suppresses_cta():
-    # 1) Proactive review và beg_limit đều phải cấm AI tự viết/liệt kê danh sách câu hỏi Quiz
+def test_prompt_forbids_inline_quiz_and_strips_internal_state_leak():
+    # 1) Proactive review và beg_limit đều phải cấm AI tự viết/liệt kê danh sách câu hỏi Quiz & cấm in lộ chỉ dẫn nội bộ
     p_pro = build_system_prompt(
         MODES[0],
         LEVELS[1],
@@ -744,6 +745,8 @@ def test_prompt_forbids_inline_quiz_questions_and_in_active_quiz_suppresses_cta(
     assert "TUYỆT ĐỐI KHÔNG" in p_pro
     assert "liệt kê" in p_pro
     assert "thẻ gợi ý bên dưới" in p_pro
+    assert "[TRẠNG THÁI PHIÊN SOCRATIC]" in p_pro  # nằm trong câu cấm in ra chứ không phải header báo cáo
+    assert "Áp dụng chiến lược sư phạm mức 0/4" in p_pro
 
     p_beg = build_system_prompt(
         MODES[0],
@@ -756,7 +759,7 @@ def test_prompt_forbids_inline_quiz_questions_and_in_active_quiz_suppresses_cta(
     assert "TUYỆT ĐỐI KHÔNG" in p_beg
     assert "liệt kê" in p_beg
 
-    # 2) Khi đang làm dở bài Quiz (in_active_quiz=True) -> không sinh suggest_quiz, không nhắc thẻ bên dưới, không đốt cooldown
+    # 2) Dù in_active_quiz=True vẫn trả về suggest_quiz để hiển thị thẻ gợi ý (popup xác nhận xử lý khi user bấm)
     req = ChatPayload(
         mode=MODES[0],
         level=LEVELS[1],
@@ -767,6 +770,21 @@ def test_prompt_forbids_inline_quiz_questions_and_in_active_quiz_suppresses_cta(
     )
     sys_prompt, _, err, next_state, suggest_quiz, _, _, _ = _prepare_chat_with_state(req)
     assert err == ""
-    assert suggest_quiz is None
-    assert "thẻ gợi ý bên dưới" not in sys_prompt
-    assert next_state["quiz_suggested_at"] == 0
+    assert suggest_quiz is not None and suggest_quiz["show"] is True
+    assert "thẻ gợi ý bên dưới" in sys_prompt
+    assert next_state["quiz_suggested_at"] == 4
+
+    # 3) Bộ lọc _strip_internal_tutor_leak gỡ sạch khối [TRẠNG THÁI PHIÊN SOCRATIC] nếu AI lỡ in ra
+    leaked = (
+        "Ngược lại, **GBN (Go-Back-N)** mới là bên **không cần bộ đệm**.\n\n"
+        "[TRẠNG THÁI PHIÊN SOCRATIC]\n\n"
+        "- Cấp gợi ý hiện tại: 2/4\n"
+        "- Ý định lượt này: Người học trả lời sai câu hỏi kiểm tra -> đặt câu hỏi nhẹ.\n\n"
+        "**Câu hỏi kiểm tra lại cho bạn:** GBN xử lý gói sai thứ tự ra sao?"
+    )
+    cleaned = _strip_internal_tutor_leak(leaked)
+    assert "[TRẠNG THÁI PHIÊN SOCRATIC]" not in cleaned
+    assert "Cấp gợi ý hiện tại" not in cleaned
+    assert "Ý định lượt này" not in cleaned
+    assert "GBN (Go-Back-N)" in cleaned
+    assert "**Câu hỏi kiểm tra lại cho bạn:** GBN xử lý gói sai thứ tự ra sao?" in cleaned

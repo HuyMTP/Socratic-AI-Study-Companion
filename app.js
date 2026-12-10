@@ -1185,8 +1185,20 @@ function renderMathPlaceholders(sanitizedHtml, mathSlots) {
     });
 }
 
+function stripInternalTutorLeak(text) {
+    let s = String(text == null ? '' : text);
+    if (!s) return '';
+    // Gỡ khối [TRẠNG THÁI PHIÊN SOCRATIC] hoặc (CHỈ DẪN NỘI BỘ CHO GIA SƯ...) cùng các gạch đầu dòng đi kèm nếu AI lỡ in ra
+    s = s.replace(
+        /(?:^|\n)\s*(?:\[TRẠNG THÁI PHIÊN SOCRATIC\]|\(CHỈ DẪN NỘI BỘ CHO GIA SƯ[^)]*\):?)[^\n]*(?:[ \t]*\n+(?:[-*•]\s*)?(?:Cấp gợi ý hiện tại|Ý định lượt này|Gợi ý ôn tập chủ động|Người học đã yêu cầu giải hộ|Áp dụng chiến lược sư phạm)[^\n]*)*/gi,
+        '\n'
+    );
+    s = s.replace(/(?:^|\n)\s*[-*•]\s*(?:Cấp gợi ý hiện tại|Ý định lượt này)\s*:[^\n]*/gi, '\n');
+    return s.replace(/\n{3,}/g, '\n\n').trim();
+}
+
 function setAssistantContent(el, text) {
-    const raw = String(text == null ? '' : text);
+    const raw = stripInternalTutorLeak(text);
     if (window.marked && window.DOMPurify) {
         ensureDomPurifyHook();
         const { text: protectedText, mathSlots } = extractMathPlaceholders(raw);
@@ -1272,6 +1284,7 @@ window.addEventListener('DOMContentLoaded', () => {
             const panel = document.getElementById('floatingChatPanel');
             const fab = document.getElementById('floatingChatFab');
             const toastBox = document.getElementById('toastBox');
+            const quizConfirmModal = document.getElementById('quizReplaceConfirmModal');
             const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
             const inEl = el => Boolean(el && (el.contains(target) || (path && path.includes(el))));
             if (
@@ -1279,6 +1292,7 @@ window.addEventListener('DOMContentLoaded', () => {
                 && !inEl(panel)
                 && !inEl(fab)
                 && !inEl(toastBox)
+                && !inEl(quizConfirmModal)
             ) {
                 closeFloatingChat();
             }
@@ -1355,6 +1369,11 @@ window.addEventListener('DOMContentLoaded', () => {
             const tableImportModal = document.getElementById('tableImportModal');
             if (tableImportModal && tableImportModal.classList.contains('open')) {
                 closeTableImportModal();
+                return;
+            }
+            const quizConfirmModal = document.getElementById('quizReplaceConfirmModal');
+            if (quizConfirmModal && quizConfirmModal.classList.contains('open')) {
+                closeQuizReplaceModal();
                 return;
             }
             if (floatingChatOpen) {
@@ -3428,6 +3447,35 @@ function clearChat() {
     updatePromptSuggestionsVisibility();
 }
 
+let pendingQuizReplaceAction = null;
+
+function openQuizReplaceModal(activeQuiz, onConfirm) {
+    pendingQuizReplaceAction = typeof onConfirm === 'function' ? onConfirm : null;
+    const modal = document.getElementById('quizReplaceConfirmModal');
+    const desc = document.getElementById('quizReplaceModalDesc');
+    if (desc && activeQuiz) {
+        const label = activeQuiz.mode === 'review' ? 'lượt Ôn tập giãn cách' : 'bộ Quiz';
+        desc.textContent = `Bạn đang làm dở ${label} (Câu ${activeQuiz.current}/${activeQuiz.total}). Việc tạo bộ Quiz 5 câu mới sẽ ghi đè bài hiện tại. Bạn có chắc muốn tiếp tục không?`;
+    }
+    if (modal) {
+        modal.classList.add('open');
+        const confirmBtn = document.getElementById('quizReplaceConfirmBtn');
+        if (confirmBtn) setTimeout(() => confirmBtn.focus(), 30);
+    }
+}
+
+function closeQuizReplaceModal() {
+    pendingQuizReplaceAction = null;
+    const modal = document.getElementById('quizReplaceConfirmModal');
+    if (modal) modal.classList.remove('open');
+}
+
+function confirmQuizReplaceModal() {
+    const fn = pendingQuizReplaceAction;
+    closeQuizReplaceModal();
+    if (typeof fn === 'function') fn();
+}
+
 function sanitizeQuizCtaTopic(raw) {
     const s = String(raw || '').replace(/\s+/g, ' ').trim();
     if (!s) return '';
@@ -3518,32 +3566,7 @@ function renderChatQuizCtaInBox(boxId, suggestQuiz) {
             launchQuiz(false);
             return;
         }
-        actions.innerHTML = '';
-        const confirmMsg = document.createElement('div');
-        confirmMsg.className = 'chat-quiz-cta-confirm-msg';
-        confirmMsg.textContent = `Bạn đang làm dở câu ${activeQuiz.current}/${activeQuiz.total}. Tạo bộ Quiz mới sẽ bỏ bài hiện tại?`;
-
-        const confirmBtn = document.createElement('button');
-        confirmBtn.type = 'button';
-        confirmBtn.className = 'btn-white-pill btn-sm';
-        confirmBtn.textContent = 'Tạo bộ mới';
-        confirmBtn.onclick = ev => {
-            if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
-            launchQuiz(true);
-        };
-
-        const keepBtn = document.createElement('button');
-        keepBtn.type = 'button';
-        keepBtn.className = 'btn-dark-pill btn-sm';
-        keepBtn.textContent = 'Quay lại làm tiếp';
-        keepBtn.onclick = ev => {
-            if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
-            actions.innerHTML = '';
-            actions.appendChild(startBtn);
-            closeFloatingChat();
-        };
-
-        actions.append(confirmMsg, confirmBtn, keepBtn);
+        openQuizReplaceModal(activeQuiz, () => launchQuiz(true));
     };
     actions.appendChild(startBtn);
 
@@ -4593,6 +4616,7 @@ async function submitChatPrompt(promptText, opts = {}) {
             scheduleProposal = streamRes.scheduleProposal || null;
         }
 
+        replyText = stripInternalTutorLeak(replyText);
         if (loadingMain) setAssistantContent(loadingMain, replyText);
         if (loadingFloat) setAssistantContent(loadingFloat, replyText);
         if (replyText.startsWith('⚠️') || (streamRes && (streamRes.rateLimited || streamRes.hasError))) {
@@ -4604,8 +4628,7 @@ async function submitChatPrompt(promptText, opts = {}) {
                 notifyCloudStateChanged();
             }
             const assistantMsg = { role: 'assistant', content: replyText };
-            const suppressQuizCta = (typeof isQuizInProgress === 'function') && isQuizInProgress();
-            if (suggestQuiz && suggestQuiz.show && !suppressQuizCta) {
+            if (suggestQuiz && suggestQuiz.show) {
                 assistantMsg.cta = suggestQuiz;
             }
             if (scheduleProposal && scheduleProposal.proposal_id) {
@@ -4615,7 +4638,7 @@ async function submitChatPrompt(promptText, opts = {}) {
             if (assistantMsg.proposal) {
                 syncScheduleProposalCards(assistantMsg.proposal);
             }
-            if (suggestQuiz && suggestQuiz.show && !suppressQuizCta) {
+            if (suggestQuiz && suggestQuiz.show) {
                 appendChatQuizCta(suggestQuiz);
             }
         }
