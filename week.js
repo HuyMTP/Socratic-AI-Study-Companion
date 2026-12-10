@@ -216,7 +216,7 @@ function renderWeek() {
             } else if (blocked) {
                 div.setAttribute('role', 'button');
                 div.setAttribute('tabindex', '0');
-                div.setAttribute('aria-label', `Khung giờ bận: ${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)}) — Bấm để gỡ chặn`);
+                div.setAttribute('aria-label', `Bận (${fmtHM(b.start)}–${fmtHM(b.end)}) — Bấm để gỡ khung giờ bận`);
                 div.onclick = () => {
                     if (typeof removeBlockedSlotFromWeek === 'function') removeBlockedSlotFromWeek(b.blockedIndex);
                 };
@@ -229,7 +229,7 @@ function renderWeek() {
             }
 
             if (blocked) {
-                const blockedLabel = (b.title && b.title !== 'Giờ bận') ? `Bận · ${b.title}` : 'Giờ bận';
+                const blockedLabel = 'Bận';
                 if (isCompact) {
                     const line = document.createElement('div');
                     line.className = 'week-block-compact-line';
@@ -250,7 +250,7 @@ function renderWeek() {
                 closeBadge.setAttribute('aria-hidden', 'true');
                 closeBadge.textContent = '×';
                 div.appendChild(closeBadge);
-                div.title = `${b.title} (${fmtHM(b.start)}–${fmtHM(b.end)}) — Bấm để gỡ khung giờ bận`;
+                div.title = `Bận (${fmtHM(b.start)}–${fmtHM(b.end)}) — Bấm để gỡ khung giờ bận`;
             } else {
                 if (isCompact) {
                     const line = document.createElement('div');

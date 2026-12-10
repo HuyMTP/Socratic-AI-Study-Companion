@@ -3101,6 +3101,7 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
     completed_changed = []
     applied_count = 0
     needs_reschedule = False
+    added_blocked_checks = []
 
     def _task_info_for_idx(idx):
         if 0 <= idx < len(deadlines_copy):
@@ -3136,6 +3137,99 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
 
     def _sort_working():
         working_schedule.sort(key=lambda r: (_s(r.get("date_iso")), _row_start_min(r)))
+
+    def _blocked_overlaps_unlocked(sched_rows, d_date, wd_int, s_min, e_min):
+        for r in sched_rows:
+            if not isinstance(r, dict) or r.get("completed") or r.get("locked"):
+                continue
+            rd, rs, re_min, _ = _parse_session_bounds(r)
+            if rd is None or rs < 0 or re_min <= rs:
+                continue
+            if d_date is not None:
+                if rd != d_date:
+                    continue
+            elif wd_int is None or rd.weekday() != wd_int:
+                continue
+            if _intervals_overlap(rs, re_min, s_min, e_min):
+                return True
+        return False
+
+    def _try_shift_overlaps_on_day(d_date, anchor_start, anchor_end, anchor_sids):
+        if d_date is None:
+            return None
+        overlapping = []
+        overlap_idx_set = set()
+        for i, r in enumerate(working_schedule):
+            if not isinstance(r, dict) or r.get("completed") or r.get("locked"):
+                continue
+            rsid = _s(r.get("session_id"))
+            if rsid and rsid in anchor_sids:
+                continue
+            rd, rs, re_min, _ = _parse_session_bounds(r)
+            if rd != d_date or rs < 0 or re_min <= rs:
+                continue
+            if _intervals_overlap(rs, re_min, anchor_start - brk, anchor_end + brk):
+                overlapping.append((i, r, rs, re_min))
+                overlap_idx_set.add(i)
+        if not overlapping:
+            return []
+
+        occupied_on_day = []
+        for i, r in enumerate(working_schedule):
+            if i in overlap_idx_set or not isinstance(r, dict):
+                continue
+            rd, rs, re_min, _ = _parse_session_bounds(r)
+            if rd == d_date and 0 <= rs < re_min:
+                occupied_on_day.append((rs, re_min))
+
+        day_classes = classes_by_wd.get(d_date.weekday(), [])
+        b_by_date, b_by_wd = _normalize_blocked_slots(blocked_copy)
+        day_blocked = b_by_date.get(d_date, []) + b_by_wd.get(d_date.weekday(), [])
+        min_s = WINDOWS["Sáng"][0]
+        if d_date == today:
+            now_ceil = ((now.hour * 60 + now.minute + 15 + 14) // 15) * 15
+            min_s = max(min_s, now_ceil)
+        max_e = WINDOWS["Tối"][1]
+
+        overlapping.sort(key=lambda item: item[2])
+        shifts = []
+        for idx_ov, orig_row, rs, re_min in overlapping:
+            r_dur = re_min - rs
+            if r_dur <= 0 or min_s + r_dur > max_e:
+                return None
+            candidates = list(range(anchor_end + brk, max_e - r_dur + 1, 15))
+            early_limit = anchor_start - brk - r_dur
+            if early_limit >= min_s:
+                candidates.extend(range(early_limit, min_s - 1, -15))
+            chosen = None
+            for cand_s in candidates:
+                cand_e = cand_s + r_dur
+                if not (min_s <= cand_s < cand_e <= max_e):
+                    continue
+                if any(_intervals_overlap(cand_s, cand_e, cs - BUFFER, ce + BUFFER) for cs, ce in day_classes):
+                    continue
+                if any(_intervals_overlap(cand_s, cand_e, bs, be) for bs, be in day_blocked):
+                    continue
+                if any(_intervals_overlap(cand_s, cand_e, os_m - brk, oe_m + brk) for os_m, oe_m in occupied_on_day):
+                    continue
+                chosen = (cand_s, cand_e)
+                break
+            if chosen is None:
+                return None
+            cand_s, cand_e = chosen
+            r_tidx = orig_row.get("task_index") if orig_row.get("task_index") is not None else 0
+            shifted_row = _make_schedule_row(
+                d_date,
+                cand_s,
+                cand_e,
+                r_tidx,
+                _row_task_name(orig_row),
+                _s(orig_row.get("subject")),
+                locked=False,
+            )
+            occupied_on_day.append((cand_s, cand_e))
+            shifts.append((idx_ov, orig_row, shifted_row))
+        return shifts
 
     for call in (tool_calls or []):
         if not isinstance(call, dict):
@@ -3203,7 +3297,7 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             time_note = f"từ {_fmt_hm(s_min)}" if e_min >= 22 * 60 else f"{_fmt_hm(s_min)}–{_fmt_hm(e_min)}"
             config_notes.append(f"Nghỉ {_period_label(s_min)} {day_label} ({time_note})")
             applied_count += 1
-            needs_reschedule = True
+            added_blocked_checks.append((d_date, wd_int, s_min, e_min))
 
         elif name == "remove_blocked_slot":
             d_iso = _s(args.get("date_iso"))
@@ -3284,7 +3378,83 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 if warn:
                     tool_warnings.append(warn)
                 applied_count += 1
-                needs_reschedule = True
+
+                new_lk = locked_copy[-1]
+                d_date = _parse_iso_date(new_lk.get("date_iso"))
+                s_min = int(new_lk.get("start_min", 0))
+                e_min = int(new_lk.get("end_min", 0))
+                dur = int(new_lk.get("duration_min", 0))
+                t_idx = int(new_lk.get("task_index", 0))
+                task_name = _s(new_lk.get("task_title"))
+                task_subj = _s(new_lk.get("subject"))
+
+                src_idx = -1
+                source_sid = _s(args.get("source_session_id"))
+                if source_sid:
+                    cand = _find_sched_index(source_sid)
+                    if cand >= 0 and not working_schedule[cand].get("completed"):
+                        src_idx = cand
+                if src_idx < 0:
+                    same_day_cands = []
+                    any_day_cands = []
+                    for wi, wr in enumerate(working_schedule):
+                        if not isinstance(wr, dict) or wr.get("completed") or wr.get("locked"):
+                            continue
+                        try:
+                            wr_tidx = int(wr.get("task_index"))
+                        except (TypeError, ValueError):
+                            continue
+                        if wr_tidx != t_idx:
+                            continue
+                        w_date, w_s, w_e, w_dur = _parse_session_bounds(wr)
+                        if w_dur != dur or w_date is None or w_s < 0:
+                            continue
+                        any_day_cands.append(wi)
+                        if d_date is not None and w_date == d_date:
+                            score = (0 if _intervals_overlap(w_s, w_e, s_min, e_min) else 1, abs(w_s - s_min))
+                            same_day_cands.append((score, wi))
+                    if same_day_cands:
+                        same_day_cands.sort(key=lambda item: item[0])
+                        src_idx = same_day_cands[0][1]
+                    elif len(any_day_cands) == 1:
+                        src_idx = any_day_cands[0]
+
+                handled_locally = False
+                if src_idx >= 0 and d_date is not None:
+                    old_row = working_schedule[src_idx]
+                    old_d, old_s, old_e, old_dur = _parse_session_bounds(old_row)
+                    if old_dur == dur:
+                        new_row = _make_schedule_row(d_date, s_min, e_min, t_idx, task_name, task_subj, locked=True)
+                        new_row["session_id"] = _s(new_lk.get("session_id")) or new_row["session_id"]
+                        working_schedule[src_idx] = new_row
+                        shifts = _try_shift_overlaps_on_day(d_date, s_min, e_min, {new_row["session_id"]})
+                        if shifts is not None:
+                            for sh_idx, _, sh_new in shifts:
+                                working_schedule[sh_idx] = sh_new
+                            _sort_working()
+                            old_sid = _s(old_row.get("session_id"))
+                            if old_sid:
+                                explicit_handled_sids.add(old_sid)
+                            explicit_handled_sids.add(new_row["session_id"])
+                            if old_d == d_date and old_s == s_min and old_e == e_min:
+                                explicit_changes.append(f"Giữ cố định {task_name} vào {_friendly_session_when(new_row)}")
+                            else:
+                                explicit_changes.append(
+                                    f"Đổi {task_name} từ {_friendly_session_when(old_row)} sang {_friendly_session_when(new_row)}"
+                                )
+                            for _, sh_old, sh_new in shifts:
+                                sh_old_sid = _s(sh_old.get("session_id"))
+                                if sh_old_sid:
+                                    explicit_handled_sids.add(sh_old_sid)
+                                explicit_handled_sids.add(sh_new["session_id"])
+                                explicit_changes.append(
+                                    f"Đổi {_row_task_name(sh_old)} từ {_friendly_session_when(sh_old)} sang {_friendly_session_when(sh_new)}"
+                                )
+                            handled_locally = True
+                        else:
+                            working_schedule[src_idx] = old_row
+                if not handled_locally:
+                    needs_reschedule = True
             else:
                 conflicts.append(msg)
 
@@ -3798,6 +3968,12 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             )
             summary.append(f"Hoán đổi {title_a} và {title_b}")
             applied_count += 1
+
+    if not needs_reschedule and added_blocked_checks:
+        for bd, bwd, bs, be in added_blocked_checks:
+            if _blocked_overlaps_unlocked(working_schedule, bd, bwd, bs, be):
+                needs_reschedule = True
+                break
 
     if needs_reschedule:
         dl_df = to_df(deadlines_copy, DEADLINE_HEADERS, MAX_TASKS)
