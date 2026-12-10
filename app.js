@@ -4534,7 +4534,8 @@ async function submitChatPrompt(promptText, opts = {}) {
             return { role: m.role, content: text };
         }),
         tutor_state: normalizeTutorState(state.tutorState),
-        schedule_context: buildChatScheduleContext(Boolean(opts.preferTools))
+        schedule_context: buildChatScheduleContext(Boolean(opts.preferTools)),
+        in_active_quiz: Boolean(typeof isQuizInProgress === 'function' && isQuizInProgress())
     };
     if (attachedImgs.length) {
         payload.images = attachedImgs

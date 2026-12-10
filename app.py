@@ -996,12 +996,17 @@ def build_system_prompt(mode, level, context, tutor_state=None, intent=None, sug
         if intent == "specific_question":
             lines.append("- Ý định lượt này: Người học hỏi điểm cụ thể hoặc tự nêu hướng làm -> giải đáp trực tiếp, rõ ràng câu hỏi đó (KHÔNG vòng vo), sau đó hỏi 1 câu kiểm tra hiểu ngắn.")
         if beg >= TUTOR_BEG_LIMIT:
-            lines.append(
-                f"- Người học đã yêu cầu giải hộ/đưa đáp án {beg} lần liên tiếp: từ chối nhẹ nhàng không giải hộ, động viên họ làm thử bộ Quiz 5 câu ngay ở thẻ gợi ý bên dưới để củng cố phần kiến thức này."
-            )
+            if isinstance(suggest_quiz, dict):
+                lines.append(
+                    f"- Người học đã yêu cầu giải hộ/đưa đáp án {beg} lần liên tiếp: từ chối nhẹ nhàng không giải hộ, gợi ý tùy chọn họ có thể thử bộ Quiz 5 câu ở thẻ gợi ý bên dưới để củng cố kiến thức. TUYỆT ĐỐI KHÔNG tự soạn hay liệt kê danh sách câu hỏi Quiz trong tin nhắn — giao diện sẽ tự hiển thị nút riêng để người học chọn làm hoặc bỏ qua."
+                )
+            else:
+                lines.append(
+                    f"- Người học đã yêu cầu giải hộ/đưa đáp án {beg} lần liên tiếp: từ chối nhẹ nhàng không giải hộ, gợi ý hướng tư duy ngắn gọn để họ tự làm và TUYỆT ĐỐI KHÔNG tự liệt kê danh sách câu hỏi Quiz trong tin nhắn."
+                )
         elif isinstance(suggest_quiz, dict) and suggest_quiz.get("reason") == "proactive_review":
             lines.append(
-                "- Gợi ý ôn tập chủ động: Sau phần giải thích, kết thúc bằng 1 câu ngắn mời người học thử sức với bộ Quiz 5 câu ở thẻ gợi ý bên dưới để chốt kiến thức vừa học."
+                "- Gợi ý ôn tập chủ động: Sau phần giải thích, kết thúc bằng đúng 1 câu mời tùy chọn ngắn (ví dụ: 'Nếu muốn chốt lại kiến thức, bạn có thể thử bộ Quiz 5 câu ở thẻ gợi ý bên dưới nhé.'). TUYỆT ĐỐI KHÔNG tự soạn hay liệt kê các câu hỏi Quiz trong tin nhắn — hệ thống giao diện sẽ tự hiển thị thẻ nút bấm riêng để người học tự chọn có làm hay không."
             )
         prompt += "\n" + "\n".join(lines)
     return prompt
@@ -5022,6 +5027,7 @@ class ChatPayload(BaseModel):
     image_base64: Optional[str] = None
     image_mime: Optional[str] = None
     images: Optional[List[Dict[str, str]]] = None
+    in_active_quiz: bool = False
 
 class SchedulePayload(BaseModel):
     timetable: List[List[str]]
@@ -5362,6 +5368,9 @@ def _prepare_chat_with_state(req: ChatPayload):
             req.mode,
             has_docs=has_docs,
         )
+        if bool(getattr(req, "in_active_quiz", False)):
+            suggest_quiz = None
+            next_state["quiz_suggested_at"] = prev_state["quiz_suggested_at"]
     sys_prompt = build_system_prompt(
         req.mode,
         req.level,
