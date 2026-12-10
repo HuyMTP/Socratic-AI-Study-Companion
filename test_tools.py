@@ -1814,6 +1814,54 @@ def test_api_table_extract_rejects_empty_input():
     assert "dán văn bản hoặc chọn ảnh" in res["error"].lower()
 
 
+def test_parse_weekdays_range_list_and_strict_rejection():
+    pw = backend.parse_weekdays
+    assert pw("2-5") == [0, 1, 2, 3]
+    assert pw("2, 4, 6") == [0, 2, 4]
+    assert pw("2-5, CN") == [0, 1, 2, 3, 6]
+    assert pw("6-CN") == [4, 5, 6]
+    assert pw("T2 - Thứ 4") == [0, 1, 2]
+    assert pw("Chủ nhật") == [6]
+
+    # Chặn các thứ ngoài 2–7 / CN hoặc dải ngược
+    for bad in ("", "1", "8", "5-2", "2-8", "2, 9", "abc", "2,"):
+        assert pw(bad) == [], f"Should reject invalid weekday spec: {bad!r}"
+
+
+def test_build_schedule_respects_multi_weekday_range_and_list():
+    now = datetime(2026, 12, 7, 7, 0, tzinfo=TZ)  # Thứ 2 07/12/2026
+    tt_df = backend.to_df(
+        [
+            ["Học sáng", "2-5", "08:00", "12:00", "A1"],
+            ["Họp tối", "2, 5", "18:00", "22:30", "Online"],
+        ],
+        ["Môn học", "Thứ", "Bắt đầu", "Kết thúc", "Phòng"],
+        50,
+    )
+    dl_df = backend.to_df(
+        [["Ôn tập Mạng", "Mạng máy tính", "12/12", "6"]],
+        ["Nội dung", "Môn học", "Hạn", "Giờ"],
+        50,
+    )
+    sched, warnings = backend.build_schedule(
+        tt_df,
+        dl_df,
+        hours_per_day=4.0,
+        preferred="Sáng",
+        preferred_slots=["Sáng", "Tối"],
+        now=now,
+    )
+    assert warnings == []
+    assert len(sched) > 0
+    for _, s in sched.iterrows():
+        d_wd = datetime.strptime(s["date_iso"], "%Y-%m-%d").weekday()
+        s_min, e_min = s["start_min"], s["end_min"]
+        if d_wd in (0, 1, 2, 3):  # T2–T5 bị chặn 08:00–12:00 (+15p đệm)
+            assert not (s_min < 12 * 60 + 15 and 8 * 60 - 15 < e_min)
+        if d_wd in (0, 3):  # T2 & T5 bị chặn 18:00–22:30 (+15p đệm)
+            assert not (s_min < 22 * 60 + 45 and 18 * 60 - 15 < e_min)
+
+
 
 
 

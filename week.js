@@ -34,7 +34,40 @@ function parseHM(s) {
     return ((h < 24 && mi < 60) || (h === 24 && mi === 0)) ? h * 60 + mi : null;
 }
 
+function _parseSingleWeekdayStrict(s) {
+    const t = String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!t) return null;
+    if (/^(?:ch[ủu]\s*nh[ậa]t|cn)$/.test(t)) return 6;
+    const m = t.match(/^(?:th[ứu]\s*|t)?([2-7])$/);
+    return m ? parseInt(m[1], 10) - 2 : null;
+}
+
+function parseWeekdayIndices(s) {
+    const raw = String(s || '').trim();
+    if (!raw) return [];
+    const parts = raw.split(',').map(p => p.trim());
+    if (parts.some(p => !p)) return [];
+    const out = [];
+    for (const part of parts) {
+        if (/[-–—]/.test(part)) {
+            const ends = part.split(/\s*[-–—]\s*/).map(x => x.trim());
+            if (ends.length !== 2) return [];
+            const a = _parseSingleWeekdayStrict(ends[0]);
+            const b = _parseSingleWeekdayStrict(ends[1]);
+            if (a === null || b === null || a > b) return [];
+            for (let d = a; d <= b; d++) out.push(d);
+        } else {
+            const d = _parseSingleWeekdayStrict(part);
+            if (d === null) return [];
+            out.push(d);
+        }
+    }
+    return Array.from(new Set(out)).sort((x, y) => x - y);
+}
+
 function parseWeekdayIndex(s) {
+    const list = parseWeekdayIndices(s);
+    if (list.length) return list[0];
     const t = String(s || '').toLowerCase();
     if (!t.trim()) return null;
     if (t.includes('cn') || t.includes('chủ')) return 6;
@@ -66,8 +99,10 @@ function weekBlocks(monday) {
     const cols = WEEK_NAMES.map(() => []);
     const ttRows = typeof collectTable === 'function' ? collectTable('ttBody') : [];
     ttRows.forEach(r => {
-        const wd = parseWeekdayIndex(r[1]), s = parseHM(r[2]), e = parseHM(r[3]);
-        if (wd !== null && s !== null && e !== null && s < e) cols[wd].push({ start: s, end: e, title: r[0], sub: r[4] || '', kind: 'class' });
+        const wds = parseWeekdayIndices(r[1]), s = parseHM(r[2]), e = parseHM(r[3]);
+        if (wds.length && s !== null && e !== null && s < e) {
+            wds.forEach(wd => cols[wd].push({ start: s, end: e, title: r[0], sub: r[4] || '', kind: 'class' }));
+        }
     });
     const dmLabels = WEEK_NAMES.map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return fmtDM(d); });
     const isoLabels = WEEK_NAMES.map((_, i) => { const d = new Date(monday); d.setDate(d.getDate() + i); return fmtYMD(d); });
@@ -288,7 +323,7 @@ function renderWeek() {
     root.appendChild(grid);
     const emptyHint = document.getElementById('weekEmptyHint');
     if (emptyHint) {
-        emptyHint.style.display = (state.scheduleResult && state.scheduleResult.length > 0) ? 'none' : 'block';
+        emptyHint.style.display = (state.scheduleResult && state.scheduleResult.length > 0) ? 'none' : 'flex';
     }
     if (typeof renderWeekRescheduleBar === 'function') renderWeekRescheduleBar();
     if (typeof renderDeadlineProgress === 'function') renderDeadlineProgress();

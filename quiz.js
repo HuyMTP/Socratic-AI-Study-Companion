@@ -482,10 +482,37 @@ function renderReviewBox() {
     box.appendChild(row);
 }
 
+function setQuizView(view) {
+    show('quizSetup', view === 'setup');
+    show('quizLoading', view === 'loading');
+    show('quizRun', view === 'run');
+    show('quizResult', view === 'result');
+}
+
+function isQuizInProgress() {
+    const runEl = el('quizRun');
+    return Boolean(
+        runEl &&
+        runEl.style.display !== 'none' &&
+        Array.isArray(quiz.questions) &&
+        quiz.questions.length > 0 &&
+        !quiz.busy
+    );
+}
+
+function getQuizInProgressInfo() {
+    if (!isQuizInProgress()) return null;
+    return {
+        current: Math.min(quiz.questions.length, (quiz.index || 0) + 1),
+        total: quiz.questions.length,
+        mode: quiz.mode
+    };
+}
+
 function renderQuizSetup() {
     quiz.mode = 'quiz';
     renderReviewBox();
-    show('quizSetup', true); show('quizLoading', false); show('quizRun', false); show('quizResult', false);
+    setQuizView('setup');
     const sel = el('quizDoc');
     if (!sel) return;
     const prev = sel.value;
@@ -544,6 +571,7 @@ async function startQuiz() {
         context = chosen.map(d => d.content.trim()).join('\n\n').slice(0, MAX_CONTEXT_CHARS);
     }
 
+    quiz.mode = 'quiz';
     quiz.key = quizKey(choice, topic);
     quiz.level = levelOf(quiz.key);
 
@@ -565,7 +593,7 @@ async function startQuiz() {
         startBtn.disabled = true;
         startBtn.classList.add('is-loading');
     }
-    show('quizSetup', false); show('quizLoading', true);
+    setQuizView('loading');
     try {
         const exclude = getRecentQuizQuestions(quiz.key);
         const data = await postJSON('/api/quiz/generate', {
@@ -584,7 +612,7 @@ async function startQuiz() {
         }));
         rememberQuizQuestions(quiz.key, quiz.questions);
         quiz.index = 0; quiz.correct = 0; quiz.answered = false;
-        show('quizLoading', false); show('quizRun', true);
+        setQuizView('run');
         renderQuestion();
     } catch (err) {
         const cleanMsg = String(err.message || '').replace(/^⚠️\s*/, '');
@@ -602,8 +630,11 @@ async function startQuiz() {
 function openQuizFromTutor(opts = {}) {
     if (quiz.busy) return;
     const topic = String(opts.topic || '').trim().slice(0, 120);
+    if (opts.forceReplace) {
+        quiz = newQuizState();
+    }
     if (typeof navigateTo === 'function') navigateTo('quiz');
-    else renderQuizSetup();
+    renderQuizSetup();
 
     const sel = el('quizDoc');
     const docs = docOptions();
@@ -666,7 +697,7 @@ function startReview() {
         };
     });
     if (repaired) touchProgress();
-    show('quizSetup', false); show('quizLoading', false); show('quizResult', false); show('quizRun', true);
+    setQuizView('run');
     renderQuestion();
 }
 
@@ -813,7 +844,7 @@ function calibrationMessage(actual, total) {
 
 async function finishReview() {
     const total = quiz.questions.length;
-    show('quizRun', false); show('quizResult', true);
+    setQuizView('result');
     el('quizScoreText').textContent = `${quiz.correct}/${total} câu đúng`;
     el('quizCalibration').textContent = 'Câu đúng được giãn ra xa hơn (1 → 3 → 7 → 14 ngày), câu sai quay lại vào ngày mai. Ôn đều đặn như vậy giúp nhớ lâu hơn học dồn.';
     el('quizLevelResult').textContent = `Đã hoàn thành lượt ôn tập · còn ${dueReviewItems().length} câu cần ôn hôm nay.`;
@@ -840,7 +871,7 @@ async function finishQuiz() {
     recordActivity();
     touchProgress();
 
-    show('quizRun', false); show('quizResult', true);
+    setQuizView('result');
     el('quizScoreText').textContent = `${quiz.correct}/${total} câu đúng`;
     el('quizCalibration').textContent = calibrationMessage(quiz.correct, total);
     const msg = change === 'up' ? `Cấp độ tăng lên ${newLevel}/5 (${LEVEL_NAMES[newLevel]}).`

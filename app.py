@@ -786,6 +786,9 @@ def _extract_topic_key(text):
     s = re.sub(r"\s+", " ", str(text or "").strip())
     if not s:
         return ""
+    ascii_raw = _strip_accents(s).lower()
+    if ascii_raw.startswith("minh vua lam sai cau trac nghiem"):
+        return ""
     s = re.sub(
         r"^(?:(?:hay|vui long)\s+)?(?:(?:cho\s+(?:minh|toi|em)\s+hoi|hoi|giai thich|tim hieu|on tap|"
         r"tom tat|lam\s+(?:ho|gium|dum|luon)|giai\s+(?:ho|gium|dum|luon|giup)|cho\s+xin)\s+"
@@ -831,7 +834,10 @@ def _extract_topic_key(text):
     tokens = [w for w in re.findall(r"\w+", _strip_accents(s).lower()) if len(w) >= 2 and w not in _TUTOR_GENERIC_TOKENS]
     if not tokens:
         return ""
-    return s[:80].strip()
+    if len(s) > 72:
+        cut = s[:72].rsplit(" ", 1)[0].strip(" ?!.,:;\"'()[]{}-")
+        return (cut or s[:72].strip()) + "…"
+    return s
 
 
 def classify_tutor_intent(message, prev_topic_key=""):
@@ -871,7 +877,12 @@ def advance_tutor_state(prev_state, latest_user_msg, mode, has_docs=False):
     extracted = _extract_topic_key(latest_user_msg)
 
     def _make_suggest(reason, topic_str):
-        clean_topic = re.sub(r"\s+", " ", str(topic_str or "").strip())[:80]
+        clean_topic = re.sub(r"\s+", " ", str(topic_str or "").strip())
+        if _strip_accents(clean_topic).lower().startswith("minh vua lam sai cau trac nghiem"):
+            clean_topic = ""
+        elif len(clean_topic) > 72:
+            cut = clean_topic[:72].rsplit(" ", 1)[0].strip(" ?!.,:;\"'()[]{}-")
+            clean_topic = (cut or clean_topic[:72].strip()) + "…"
         label = (
             f"Ôn nhanh 5 câu Quiz về {clean_topic}"
             if clean_topic
@@ -1023,6 +1034,51 @@ def parse_weekday(s):
     m = re.search(r"\d", s)
     return int(m.group()) - 2 if (m and 2 <= int(m.group()) <= 7) else None
 
+def _parse_single_weekday_strict(s):
+    t = re.sub(r"\s+", " ", _s(s).lower())
+    if not t:
+        return None
+    if re.match(r"^(?:ch[ủu]\s*nh[ậa]t|cn)$", t):
+        return 6
+    m = re.match(r"^(?:th[ứu]\s*|t)?([2-7])$", t)
+    return int(m.group(1)) - 2 if m else None
+
+def parse_weekdays(s):
+    """Phân tích ô Thứ thành danh sách index 0..6 (T2..CN); hỗ trợ đơn, dải '2-5', liệt kê '2, 4, 6'."""
+    raw = _s(s)
+    if not raw:
+        return []
+    parts = [p.strip() for p in raw.split(",")]
+    if any(not p for p in parts):
+        return []
+    out = []
+    for part in parts:
+        if re.search(r"[-–—]", part):
+            ends = [x.strip() for x in re.split(r"\s*[-–—]\s*", part)]
+            if len(ends) != 2:
+                return []
+            a = _parse_single_weekday_strict(ends[0])
+            b = _parse_single_weekday_strict(ends[1])
+            if a is None or b is None or a > b:
+                return []
+            out.extend(range(a, b + 1))
+        else:
+            d = _parse_single_weekday_strict(part)
+            if d is None:
+                return []
+            out.append(d)
+    return sorted(set(out))
+
+def _format_weekdays_canon(wds):
+    if not wds:
+        return ""
+    lbl = lambda wd: "CN" if wd == 6 else str(wd + 2)
+    if len(wds) == 1:
+        return lbl(wds[0])
+    if len(wds) >= 3 and wds == list(range(wds[0], wds[-1] + 1)):
+        return f"{lbl(wds[0])}-{lbl(wds[-1])}"
+    return ", ".join(lbl(w) for w in wds)
+
 def parse_time(s):
     m = re.match(r"^\s*(\d{1,2})\s*[:hH]\s*(\d{0,2})\s*$", _s(s))
     if not m: return None
@@ -1046,7 +1102,7 @@ def parse_due(s, today):
 def parse_hours(s):
     try:
         h = float(_s(s).replace(",", "."))
-        return h if h > 0 else None
+        return h if math.isfinite(h) and 0 < h <= 200 else None
     except ValueError:
         return None
 
@@ -1569,11 +1625,12 @@ def build_schedule(
     default_rank = len(subject_rank_map)
 
     for _, r in clean_table(timetable_df, ["Môn học"] * 5).iterrows():
-        wd, s, e = parse_weekday(r.iloc[1]), parse_time(r.iloc[2]), parse_time(r.iloc[3])
-        if wd is None or s is None or e is None or s >= e:
+        wds, s, e = parse_weekdays(r.iloc[1]), parse_time(r.iloc[2]), parse_time(r.iloc[3])
+        if not wds or s is None or e is None or s >= e:
             problems.append(f"Bỏ qua TKB '{_s(r.iloc[0])}': thứ/giờ chưa hợp lệ.")
             continue
-        classes.setdefault(wd, []).append((s, e))
+        for wd in wds:
+            classes.setdefault(wd, []).append((s, e))
 
     overrides_map = {}
     if isinstance(task_overrides, dict):
@@ -2777,9 +2834,10 @@ def _friendly_session_when(row):
 def _build_classes_by_wd(timetable_df):
     classes_by_wd = {}
     for _, r in clean_table(timetable_df, ["Môn học"] * 5).iterrows():
-        wd, cs, ce = parse_weekday(r.iloc[1]), parse_time(r.iloc[2]), parse_time(r.iloc[3])
-        if wd is not None and cs is not None and ce is not None and cs < ce:
-            classes_by_wd.setdefault(wd, []).append((cs, ce))
+        wds, cs, ce = parse_weekdays(r.iloc[1]), parse_time(r.iloc[2]), parse_time(r.iloc[3])
+        if wds and cs is not None and ce is not None and cs < ce:
+            for wd in wds:
+                classes_by_wd.setdefault(wd, []).append((cs, ce))
     return classes_by_wd
 
 
@@ -3013,11 +3071,7 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
         return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} nằm ngoài giờ tự học cho phép (05:00–24:00).", None
 
     # Kiểm tra trùng TKB cố định (+/- BUFFER)
-    classes_by_wd = {}
-    for _, r in clean_table(timetable_df, ["Môn học"] * 5).iterrows():
-        wd, cs, ce = parse_weekday(r.iloc[1]), parse_time(r.iloc[2]), parse_time(r.iloc[3])
-        if wd is not None and cs is not None and ce is not None and cs < ce:
-            classes_by_wd.setdefault(wd, []).append((cs, ce))
+    classes_by_wd = _build_classes_by_wd(timetable_df)
     wd = d_date.weekday()
     if any(_intervals_overlap(s_min, e_min, cs - BUFFER, ce + BUFFER) for cs, ce in classes_by_wd.get(wd, [])):
         return False, f"Khung giờ {d_date:%d/%m} {_fmt_hm(s_min)}–{_fmt_hm(e_min)} bị trùng với lịch học cố định trên trường.", None
@@ -5119,8 +5173,12 @@ def extract_table_rows_with_ai(target: str, text: str = "", image_parts: Optiona
         if not title:
             continue
         if target == "timetable":
-            wd_int = parse_weekday(str(item.get("day") or ""))
-            day_str = "CN" if wd_int == 6 else (str(wd_int + 2) if wd_int is not None else "")
+            raw_day = str(item.get("day") or "")
+            wds = parse_weekdays(raw_day)
+            if not wds:
+                wd_single = parse_weekday(raw_day)
+                wds = [wd_single] if wd_single is not None else []
+            day_str = _format_weekdays_canon(wds)
             s_min = parse_time(str(item.get("start") or ""))
             e_min = parse_time(str(item.get("end") or ""))
             start_str = f"{s_min // 60:02d}:{s_min % 60:02d}" if s_min is not None else ""

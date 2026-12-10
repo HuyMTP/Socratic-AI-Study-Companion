@@ -1967,6 +1967,15 @@ button svg {
 .chat-quiz-cta-actions .btn-white-pill {
     min-height: 40px;
 }
+.chat-quiz-cta-actions .btn-dark-pill {
+    min-height: 40px;
+}
+.chat-quiz-cta-confirm-msg {
+    width: 100%;
+    font-size: 0.82rem;
+    color: var(--warning-text);
+    line-height: 1.45;
+}
 
 /* ==================== BỘ 3: FLOATING CHAT, CHỈNH TAY LỊCH & DIFF PREVIEW ==================== */
 .floating-chat-fab {
@@ -2469,6 +2478,32 @@ button svg {
 .week-reschedule-actions button {
     min-height: 40px;
 }
+.week-empty-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    margin-bottom: 12px;
+    border-radius: var(--radius-md);
+    background: var(--primary-soft);
+    border: 1px solid var(--primary-soft-border);
+    color: var(--text-primary);
+    font-size: 0.86rem;
+    line-height: 1.45;
+}
+.week-empty-banner-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 220px;
+}
+.week-empty-banner-text .ui-icon {
+    color: var(--primary);
+    flex-shrink: 0;
+}
 .week-block-study.is-locked {
     border-width: 1.5px;
     border-color: var(--primary);
@@ -2578,6 +2613,58 @@ button svg {
     gap: 8px;
     flex-wrap: wrap;
 }
+.table-next-bar {
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+}
+.table-next-bar.is-subtle {
+    padding: 10px 14px;
+    background: transparent;
+    border: 1px dashed var(--border-subtle);
+}
+.table-next-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 220px;
+}
+.table-next-info .ui-icon {
+    color: var(--primary);
+    flex-shrink: 0;
+}
+.table-next-text {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    line-height: 1.45;
+}
+.table-next-link {
+    background: none;
+    border: none;
+    padding: 4px 2px;
+    font-family: inherit;
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--primary);
+    cursor: pointer;
+    white-space: nowrap;
+}
+.table-next-link:hover {
+    text-decoration: underline;
+}
+.table-next-link:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+}
 .table-import-textarea {
     width: 100%;
     min-height: 104px;
@@ -2652,6 +2739,15 @@ table.finto-table td input:focus,
 table.finto-table td input:focus-visible {
     background: var(--primary-soft);
     box-shadow: inset 0 0 0 2px var(--primary);
+}
+table.finto-table td input.is-invalid {
+    border-color: var(--danger) !important;
+    background: var(--danger-soft) !important;
+    color: var(--danger-text);
+    box-shadow: inset 0 0 0 1px var(--danger);
+}
+table.finto-table td input.is-invalid:focus {
+    box-shadow: inset 0 0 0 2px var(--danger);
 }
 .row-del-btn {
     background: transparent;
@@ -5130,9 +5226,27 @@ table.finto-table td input.dl-done-check,
         grid-template-columns: 1fr;
     }
     .week-reschedule-bar,
-    .week-reschedule-actions {
+    .week-reschedule-actions,
+    .week-empty-banner,
+    .table-next-bar {
         flex-direction: column;
         align-items: stretch;
+    }
+    .week-empty-banner-text,
+    .table-next-info {
+        min-width: 0;
+    }
+    .week-empty-banner .btn-white-pill,
+    .table-next-bar .btn-white-pill {
+        width: 100%;
+        min-height: 42px;
+        justify-content: center;
+    }
+    .table-next-link {
+        align-self: flex-start;
+        min-height: 36px;
+        display: inline-flex;
+        align-items: center;
     }
     .week-reschedule-actions button {
         width: 100%;

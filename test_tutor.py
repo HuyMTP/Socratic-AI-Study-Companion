@@ -19,6 +19,7 @@ from app import (
     _build_gemini_body,
     _extract_docx_blocks,
     _extract_pptx_shapes,
+    _extract_topic_key,
     _validate_chat_image,
     _validate_chat_images,
     advance_tutor_state,
@@ -652,3 +653,78 @@ def test_validate_and_forward_multiple_chat_images_up_to_10(monkeypatch):
     )
     assert "tối đa 10 ảnh" in api_chat(too_many_req)["reply"]
     assert len(captured) == before
+
+
+def test_extract_topic_key_ignores_quiz_error_prompt_and_truncates_cleanly():
+    quiz_err_prompt = (
+        "Mình vừa làm sai câu trắc nghiệm sau (Nguồn: haha):\n"
+        "- Câu hỏi: Khi một người dùng gửi gói tin UDP qua mạng thì tầng vận chuyển làm gì?\n"
+        "- Mình đã chọn: A. Tạo kết nối 3 bước\n"
+        "- Đáp án đúng: B. Gửi datagram không kết nối"
+    )
+    assert _extract_topic_key(quiz_err_prompt) == ""
+
+    long_topic = (
+        "Cơ chế điều khiển tắc nghẽn cửa sổ trượt trong giao thức truyền tải TCP "
+        "khi xảy ra mất gói tin liên tiếp trên đường truyền"
+    )
+    extracted = _extract_topic_key(long_topic)
+    assert extracted.endswith("…")
+    assert len(extracted) <= 73
+    # Không cắt đứt nửa chừng chữ "đường" hay "truyền" -> phần trước dấu … phải nằm nguyên trên ranh giới từ
+    prefix = extracted[:-1]
+    assert long_topic.startswith(prefix)
+    assert long_topic[len(prefix)] == " "
+
+
+def test_advance_tutor_state_does_not_leak_quiz_error_prompt_into_suggest():
+    dirty_state = {
+        "hint_level": 0,
+        "beg_streak": 0,
+        "topic_key": "Mình vừa làm sai câu trắc nghiệm sau (Nguồn: haha): - Câu hỏi: Khi một người dùn",
+        "academic_turns": 2,
+        "quiz_suggested_at": 0,
+    }
+    next_state, intent, suggest = advance_tutor_state(
+        dirty_state,
+        "Cho mình xin đáp án luôn đi",
+        MODES[0],
+        has_docs=True,
+    )
+    # Nếu beg_streak=0 -> chuyển thành câu hỏi cụ thể hoặc nâng beg_streak; kiểm tra riêng turn đạt ngưỡng beg_limit
+    dirty_beg_state = {
+        "hint_level": 2,
+        "beg_streak": 4,
+        "topic_key": dirty_state["topic_key"],
+        "academic_turns": 2,
+        "quiz_suggested_at": 0,
+    }
+    next_state2, intent2, suggest2 = advance_tutor_state(
+        dirty_beg_state,
+        "Cho mình đáp án luôn đi",
+        MODES[0],
+        has_docs=True,
+    )
+    assert intent2 == "beg_answer"
+    assert suggest2 is not None and suggest2["show"] is True
+    assert suggest2["topic"] == ""
+    assert suggest2["label"] == "Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi"
+
+    # Trường hợp gửi thẳng câu hỏi sai từ nút Hỏi Gia sư khi đến lượt proactive_review
+    review_state = {
+        "hint_level": 0,
+        "beg_streak": 0,
+        "topic_key": "",
+        "academic_turns": 3,
+        "quiz_suggested_at": 0,
+    }
+    next_state3, _, suggest3 = advance_tutor_state(
+        review_state,
+        "Mình vừa làm sai câu trắc nghiệm sau (Nguồn: haha):\n- Câu hỏi: UDP khác TCP chỗ nào?",
+        MODES[0],
+        has_docs=True,
+    )
+    assert next_state3["topic_key"] == ""
+    assert suggest3 is not None
+    assert suggest3["topic"] == ""
+    assert suggest3["label"] == "Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi"

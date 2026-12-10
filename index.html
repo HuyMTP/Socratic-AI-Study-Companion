@@ -26,7 +26,7 @@
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js" defer></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" defer></script>
-    <link rel="stylesheet" href="/static/styles.css?v=13">
+    <link rel="stylesheet" href="/static/styles.css?v=16">
 </head>
 <body>
 <a href="#main-content" class="skip-link">Bỏ qua đến nội dung chính</a>
@@ -657,15 +657,21 @@
                             </div>
                         </div>
                         <div id="weekRescheduleBar" class="week-reschedule-bar" style="display:none;" role="status" aria-live="polite"></div>
+                        <div id="weekEmptyHint" class="week-empty-banner" role="status" aria-live="polite">
+                            <div class="week-empty-banner-text">
+                                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                <span id="weekEmptyHintText">Chưa có lịch tự xếp nào trên Lịch tuần.</span>
+                            </div>
+                            <button type="button" class="btn-white-pill btn-sm" onclick="navigateTo('ai-scheduler')">Xếp lịch tự động →</button>
+                        </div>
                         <div style="overflow-x:auto; -webkit-overflow-scrolling: touch;"><div id="weekGrid"></div></div>
-                        <p id="weekEmptyHint" class="card-caption" style="margin-top:14px; margin-bottom:0;">Chưa có lịch tự xếp nào. Vào <button type="button" style="background:none;border:none;color:var(--primary);font-weight:600;cursor:pointer;padding:0;text-decoration:underline;font-family:inherit;font-size:inherit;" onclick="navigateTo('ai-scheduler')">Xếp lịch tự động</button> để xếp lịch ngay.</p>
                     </div>
                 </div>
 
                 <div id="planPanel-study-calendar" class="plan-tab-panel" role="tabpanel">
                     <div class="finto-card">
                         <div class="table-quick-bar">
-                            <p class="card-caption table-quick-hint">Cột <strong>Thứ</strong> nhập 2–7 hoặc CN, cột <strong>Giờ</strong> nhập dạng 07:00.</p>
+                            <p class="card-caption table-quick-hint">Cột <strong>Thứ</strong> nhập 2–7 hoặc CN (hỗ trợ <code>2-5</code>, <code>2, 4, 6</code>), cột <strong>Giờ</strong> nhập dạng 07:00.</p>
                             <div class="table-quick-actions">
                                 <button type="button" class="btn-dark-pill btn-sm" onclick="openTableImportModal('timetable')">Nhập ảnh / văn bản</button>
                                 <button type="button" class="btn-dark-pill btn-sm" onclick="downloadTableTemplate('timetable')">Tải mẫu (.csv)</button>
@@ -676,7 +682,7 @@
                                 <thead>
                                     <tr>
                                         <th>Hoạt động / Môn</th>
-                                        <th style="width:90px;">Thứ</th>
+                                        <th style="width:105px;">Thứ</th>
                                         <th style="width:130px;">Giờ bắt đầu</th>
                                         <th style="width:130px;">Giờ kết thúc</th>
                                         <th style="width:120px;">Địa điểm</th>
@@ -685,6 +691,10 @@
                                 </thead>
                                 <tbody id="ttBody"></tbody>
                             </table>
+                        </div>
+                        <div class="table-next-bar is-subtle">
+                            <span class="table-next-text">Nhập xong lịch cố định? Tiếp tục thêm công việc và hạn chót để hệ thống chia buổi tự động.</span>
+                            <button type="button" class="table-next-link" onclick="navigateTo('tasks-deadlines')">Sang Công việc &amp; Hạn chót →</button>
                         </div>
                     </div>
                 </div>
@@ -712,6 +722,13 @@
                                 </thead>
                                 <tbody id="dlBody"></tbody>
                             </table>
+                        </div>
+                        <div id="deadlinesNextBar" class="table-next-bar">
+                            <div class="table-next-info">
+                                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                                <span id="deadlinesNextText" class="table-next-text">Thêm công việc và hạn chót xong, chuyển sang Xếp lịch tự động để chia buổi lên Lịch tuần.</span>
+                            </div>
+                            <button type="button" class="btn-white-pill btn-sm" onclick="navigateTo('ai-scheduler')">Sang Xếp lịch tự động →</button>
                         </div>
                     </div>
                 </div>
@@ -1033,9 +1050,9 @@
 <div id="toastBox" class="toast-container" aria-live="polite"></div>
 
 <!-- ==================== JAVASCRIPT LOGIC ==================== -->
-<script src="/static/app.js?v=14" defer></script>
+<script src="/static/app.js?v=18" defer></script>
 <script src="/static/progress.js?v=2" defer></script>
-<script src="/static/quiz.js?v=8" defer></script>
-<script src="/static/week.js?v=3" defer></script>
+<script src="/static/quiz.js?v=9" defer></script>
+<script src="/static/week.js?v=5" defer></script>
 </body>
 </html>

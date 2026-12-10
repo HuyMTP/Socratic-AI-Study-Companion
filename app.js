@@ -133,6 +133,7 @@ let state = {
     completedTasks: {},
     sessionLoggedMins: {},
     freeFocusTarget: '',
+    freeFocusTargetIndex: null,
     lastScheduleSnapshot: null,
     timetable: DEFAULT_TIMETABLE.map(r => r.slice()),
     deadlines: DEFAULT_DEADLINES.map(r => r.slice())
@@ -1503,6 +1504,148 @@ function toggleSidebar() {
 // ============================================================
 // BẢNG DỮ LIỆU VÀ DÁN TỪ EXCEL (CTRL+V)
 // ============================================================
+function _parseSingleWeekdayStrict(s) {
+    const t = String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!t) return null;
+    if (/^(?:ch[ủu]\s*nh[ậa]t|cn)$/.test(t)) return 6;
+    const m = t.match(/^(?:th[ứu]\s*|t)?([2-7])$/);
+    return m ? parseInt(m[1], 10) - 2 : null;
+}
+
+function parseStrictWeekdayList(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return [];
+    const parts = s.split(',').map(p => p.trim());
+    if (parts.some(p => !p)) return [];
+    const out = [];
+    for (const part of parts) {
+        if (/[-–—]/.test(part)) {
+            const ends = part.split(/\s*[-–—]\s*/).map(x => x.trim());
+            if (ends.length !== 2) return [];
+            const a = _parseSingleWeekdayStrict(ends[0]);
+            const b = _parseSingleWeekdayStrict(ends[1]);
+            if (a === null || b === null || a > b) return [];
+            for (let d = a; d <= b; d++) out.push(d);
+        } else {
+            const d = _parseSingleWeekdayStrict(part);
+            if (d === null) return [];
+            out.push(d);
+        }
+    }
+    return Array.from(new Set(out)).sort((x, y) => x - y);
+}
+
+function formatWeekdaySpec(raw) {
+    const wds = parseStrictWeekdayList(raw);
+    if (!wds.length) return null;
+    const lbl = wd => (wd === 6 ? 'CN' : String(wd + 2));
+    if (wds.length === 1) return lbl(wds[0]);
+    const isContig = wds.length >= 3 && wds.every((w, i) => i === 0 || w === wds[i - 1] + 1);
+    if (isContig) return `${lbl(wds[0])}-${lbl(wds[wds.length - 1])}`;
+    return wds.map(lbl).join(', ');
+}
+
+function parseStrictTimeMin(raw) {
+    const m = String(raw || '').trim().match(/^(\d{1,2})(?:\s*[:hH]\s*(\d{2})|\s*[hH])$/);
+    if (!m) return null;
+    const h = parseInt(m[1], 10);
+    const mi = parseInt(m[2] || '0', 10);
+    if (h < 0 || h > 23 || mi < 0 || mi > 59) return null;
+    return h * 60 + mi;
+}
+
+function parseStrictDueDate(raw) {
+    const s = String(raw || '').trim();
+    const m = s.match(/^(\d{1,2})[/\-.](\d{1,2})(?:[/\-.](\d{2,4}))?$/);
+    if (!m) return null;
+    const day = parseInt(m[1], 10);
+    const month = parseInt(m[2], 10);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    let year = new Date().getFullYear();
+    if (m[3]) {
+        const y = parseInt(m[3], 10);
+        year = y < 100 ? 2000 + y : y;
+    }
+    const d = new Date(year, month - 1, day);
+    if (Number.isNaN(d.getTime()) || d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) {
+        return null;
+    }
+    return { day, month, formatted: `${String(day).padStart(2, '0')}/${String(month).padStart(2, '0')}` };
+}
+
+function parseStrictHours(raw) {
+    const s = String(raw || '').trim();
+    if (!/^\d+(?:[.,]\d{1,2})?$/.test(s)) return null;
+    const val = parseFloat(s.replace(',', '.'));
+    if (!Number.isFinite(val) || val < 0.5 || val > 200) return null;
+    return val;
+}
+
+function validateTableRow(tr, tbodyId) {
+    if (!tr) return 0;
+    const inputs = Array.from(tr.querySelectorAll('input:not([type="checkbox"])'));
+    if (!inputs.length) return 0;
+    const vals = inputs.map(i => i.value.trim());
+    const setErr = (inp, msg) => {
+        if (!inp) return 0;
+        if (msg) {
+            inp.classList.add('is-invalid');
+            inp.title = msg;
+            inp.setAttribute('aria-invalid', 'true');
+            return 1;
+        }
+        inp.classList.remove('is-invalid');
+        inp.removeAttribute('title');
+        inp.removeAttribute('aria-invalid');
+        return 0;
+    };
+
+    if (vals.every(v => v === '')) {
+        inputs.forEach(inp => setErr(inp, ''));
+        return 0;
+    }
+
+    let invalidCount = 0;
+    if (tbodyId === 'ttBody') {
+        invalidCount += setErr(inputs[0], vals[0] ? '' : 'Vui lòng nhập tên hoạt động hoặc môn học.');
+        invalidCount += setErr(inputs[1], parseStrictWeekdayList(vals[1]).length ? '' : 'Chỉ nhập thứ 2–7 hoặc CN (hỗ trợ 2-5 hoặc 2, 4, 6).');
+        const sMin = parseStrictTimeMin(vals[2]);
+        const eMin = parseStrictTimeMin(vals[3]);
+        invalidCount += setErr(inputs[2], sMin !== null ? '' : 'Nhập giờ bắt đầu dạng HH:MM (00:00–23:59).');
+        const endBad = eMin === null || (sMin !== null && eMin <= sMin);
+        invalidCount += setErr(inputs[3], endBad ? 'Giờ kết thúc phải đúng HH:MM và sau giờ bắt đầu.' : '');
+        invalidCount += setErr(inputs[4], '');
+        return invalidCount;
+    }
+
+    invalidCount += setErr(inputs[0], vals[0] ? '' : 'Vui lòng nhập tên công việc.');
+    invalidCount += setErr(inputs[1], '');
+    invalidCount += setErr(inputs[2], parseStrictDueDate(vals[2]) ? '' : 'Nhập hạn chót có thật dạng dd/mm (VD: 20/12).');
+    invalidCount += setErr(inputs[3], parseStrictHours(vals[3]) !== null ? '' : 'Nhập số giờ hợp lệ từ 0.5 đến 200 (VD: 2 hoặc 3.5).');
+    return invalidCount;
+}
+
+function validateTable(tbodyId) {
+    const tbody = document.getElementById(tbodyId);
+    if (!tbody) return { invalidCount: 0, firstInput: null };
+    let invalidCount = 0;
+    let firstInput = null;
+    Array.from(tbody.querySelectorAll('tr')).forEach(tr => {
+        invalidCount += validateTableRow(tr, tbodyId);
+        if (!firstInput) firstInput = tr.querySelector('input.is-invalid');
+    });
+    return { invalidCount, firstInput };
+}
+
+function validateAllTables() {
+    const tt = validateTable('ttBody');
+    const dl = validateTable('dlBody');
+    const invalidCount = tt.invalidCount + dl.invalidCount;
+    const firstTab = tt.firstInput ? 'study-calendar' : (dl.firstInput ? 'tasks-deadlines' : null);
+    const firstInput = tt.firstInput || dl.firstInput || null;
+    return { invalidCount, firstTab, firstInput };
+}
+
 function renderTable(tbodyId, rows, colCount) {
     const tbody = document.getElementById(tbodyId);
     if (!tbody) return;
@@ -1542,13 +1685,49 @@ function addRow(tbodyId, colCount, values = []) {
     const colPlaceholders = tbodyId === 'ttBody'
         ? ['Tên hoạt động / môn...', '2–7 / CN', '07:00', '09:30', 'Địa điểm']
         : ['Tên công việc / nội dung...', 'Lĩnh vực / Môn', 'dd/mm', 'Giờ'];
+    const colMaxLens = tbodyId === 'ttBody'
+        ? [120, 24, 5, 5, 40]
+        : [120, 60, 10, 5];
     for (let i = 0; i < colCount; i++) {
         const td = document.createElement('td');
         const inp = document.createElement('input');
-        inp.value = values[i] || '';
+        inp.value = String(values[i] || '').replace(/[\r\n\t]+/g, ' ');
         if (colLabels[i]) inp.setAttribute('aria-label', colLabels[i]);
         if (colPlaceholders[i]) inp.placeholder = colPlaceholders[i];
-        inp.addEventListener('input', refreshDashboardAndAnalytics);
+        if (colMaxLens[i]) inp.maxLength = colMaxLens[i];
+        inp.addEventListener('input', () => {
+            const clean = inp.value.replace(/[\r\n\t]+/g, ' ');
+            if (clean !== inp.value) inp.value = clean;
+            validateTableRow(tr, tbodyId);
+            refreshDashboardAndAnalytics();
+        });
+        inp.addEventListener('blur', () => {
+            const v = inp.value.trim();
+            if (v) {
+                if (tbodyId === 'ttBody') {
+                    if (i === 1) {
+                        const fmtWd = formatWeekdaySpec(v);
+                        if (fmtWd) inp.value = fmtWd;
+                    } else if (i === 2 || i === 3) {
+                        const mins = parseStrictTimeMin(v);
+                        if (mins !== null) inp.value = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+                    }
+                } else {
+                    if (i === 2) {
+                        const dObj = parseStrictDueDate(v);
+                        if (dObj) inp.value = dObj.formatted;
+                    } else if (i === 3) {
+                        const hrs = parseStrictHours(v);
+                        if (hrs !== null) {
+                            const rounded = Math.round(hrs * 10) / 10;
+                            inp.value = Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+                        }
+                    }
+                }
+            }
+            validateTableRow(tr, tbodyId);
+            refreshDashboardAndAnalytics();
+        });
         td.appendChild(inp);
         tr.appendChild(td);
     }
@@ -1581,6 +1760,7 @@ function addRow(tbodyId, colCount, values = []) {
     tdDel.appendChild(btn);
     tr.appendChild(tdDel);
     tbody.appendChild(tr);
+    validateTableRow(tr, tbodyId);
 }
 
 const MAX_TABLE_IMPORT_IMAGES = 3;
@@ -1613,6 +1793,8 @@ function parseDelimitedLine(line, delimiter) {
 }
 
 function normalizeImportedWeekday(raw) {
+    const formatted = formatWeekdaySpec(raw);
+    if (formatted) return formatted;
     const s = String(raw || '').trim().toLowerCase();
     if (!s) return '';
     if (/^(?:ch[ủu]\s*nh[ậa]t|cn|sun(?:day)?)$/.test(s)) return 'CN';
@@ -2301,7 +2483,8 @@ function getDeadlineProgressList() {
         const title = String(r[0] || '').trim();
         const subject = String(r[1] || '').trim();
         const due = String(r[2] || '').trim();
-        const totalHours = Math.max(0, parseFloat(String(r[3] || '0').replace(',', '.')) || 0);
+        const strictHrs = parseStrictHours(r[3]);
+        const totalHours = strictHrs !== null ? strictHrs : 0;
         const totalMins = Math.round(totalHours * 60);
         const key = taskDoneKey(title, subject);
         const isTaskTicked = Boolean(title && state.completedTasks && state.completedTasks[key]);
@@ -2534,6 +2717,37 @@ function toggleDeadlineRowCompleted(tr, checked) {
     emit('scheduleUpdated');
 }
 
+function renderPlanFlowHints(precomputedItems = null) {
+    const items = precomputedItems || getDeadlineProgressList();
+    const pending = items.filter(it => !it.isDone && it.title);
+    const totalRemMins = pending.reduce((acc, it) => acc + Math.max(0, (it.totalMins || 0) - (it.doneMins || 0)), 0);
+    const remHours = Math.round((totalRemMins / 60) * 10) / 10;
+    const remHoursText = Number.isInteger(remHours) ? String(remHours) : remHours.toFixed(1);
+    const hasSchedule = Array.isArray(state.scheduleResult) && state.scheduleResult.length > 0;
+
+    const dlNextEl = document.getElementById('deadlinesNextText');
+    if (dlNextEl) {
+        if (pending.length > 0) {
+            const hoursPart = totalRemMins > 0 ? ` (${remHoursText} giờ còn lại)` : '';
+            dlNextEl.textContent = hasSchedule
+                ? `Đang có ${pending.length} công việc cần làm${hoursPart}. Nếu vừa thêm hoặc sửa, sang Xếp lịch tự động để cập nhật Lịch tuần.`
+                : `Đã nhập ${pending.length} công việc${hoursPart} — công việc chưa tự hiện lên Lịch tuần, sang bước tiếp theo để chỉnh và xếp lịch.`;
+        } else {
+            dlNextEl.textContent = 'Thêm công việc và hạn chót xong, chuyển sang Xếp lịch tự động để chia buổi lên Lịch tuần.';
+        }
+    }
+
+    const weekHintTextEl = document.getElementById('weekEmptyHintText');
+    if (weekHintTextEl) {
+        if (pending.length > 0) {
+            const hoursPart = totalRemMins > 0 ? ` (${remHoursText} giờ)` : '';
+            weekHintTextEl.textContent = `Bạn đang có ${pending.length} công việc${hoursPart} chưa được xếp lên Lịch tuần.`;
+        } else {
+            weekHintTextEl.textContent = 'Chưa có lịch tự xếp nào. Nhập công việc rồi vào Xếp lịch tự động để chia buổi.';
+        }
+    }
+}
+
 function renderDeadlineProgress() {
     const items = getDeadlineProgressList();
     const trList = Array.from(document.querySelectorAll('#dlBody tr'));
@@ -2578,6 +2792,7 @@ function renderDeadlineProgress() {
     });
 
     if (typeof renderFocusTargetUI === 'function') renderFocusTargetUI(items);
+    renderPlanFlowHints(items);
 }
 
 function refreshDashboardAndAnalytics() {
@@ -3213,16 +3428,33 @@ function clearChat() {
     updatePromptSuggestionsVisibility();
 }
 
+function sanitizeQuizCtaTopic(raw) {
+    const s = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    const norm = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    if (norm.startsWith('minh vua lam sai cau trac nghiem') || norm.includes('- cau hoi:')) {
+        return '';
+    }
+    if (s.length > 64) {
+        const cut = s.slice(0, 64).replace(/\s+\S*$/, '').replace(/[?!.,:;"'()[\]{}\-\s]+$/, '');
+        return (cut || s.slice(0, 64).trim()) + '…';
+    }
+    return s;
+}
+
 function renderChatQuizCtaInBox(boxId, suggestQuiz) {
     const box = document.getElementById(boxId);
     if (!box || !suggestQuiz || !suggestQuiz.show) return;
     box.querySelectorAll('.chat-quiz-cta').forEach(el => el.remove());
 
-    const topicStr = String(suggestQuiz.topic || (state.tutorState && state.tutorState.topic_key) || '').trim();
+    const topicStr = sanitizeQuizCtaTopic(suggestQuiz.topic || (state.tutorState && state.tutorState.topic_key) || '');
     const fallbackDesc = topicStr
         ? `Ôn nhanh 5 câu Quiz về ${topicStr}`
         : 'Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi';
-    const descText = String(suggestQuiz.label || '').trim() || fallbackDesc;
+    const rawLabel = String(suggestQuiz.label || '').trim();
+    const rawLabelNorm = rawLabel.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const isDirtyLabel = rawLabelNorm.includes('minh vua lam sai cau trac nghiem') || rawLabelNorm.includes('- cau hoi:');
+    const descText = (!isDirtyLabel && rawLabel) ? rawLabel : fallbackDesc;
     const isBegLimit = suggestQuiz.reason === 'beg_limit';
 
     const card = document.createElement('div');
@@ -3248,7 +3480,8 @@ function renderChatQuizCtaInBox(boxId, suggestQuiz) {
     closeBtn.style.cssText = 'width:32px; height:32px; font-size:1.1rem; flex-shrink:0;';
     closeBtn.setAttribute('aria-label', 'Ẩn gợi ý Quiz');
     closeBtn.textContent = '×';
-    closeBtn.onclick = () => {
+    closeBtn.onclick = e => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
         document.querySelectorAll('.chat-quiz-cta').forEach(el => el.remove());
         const lastMsg = state.messages[state.messages.length - 1];
         if (lastMsg && lastMsg.cta) {
@@ -3260,21 +3493,57 @@ function renderChatQuizCtaInBox(boxId, suggestQuiz) {
 
     const actions = document.createElement('div');
     actions.className = 'chat-quiz-cta-actions';
-    const startBtn = document.createElement('button');
-    startBtn.type = 'button';
-    startBtn.className = 'btn-white-pill btn-sm';
-    startBtn.textContent = 'Làm Quiz 5 câu ngay';
-    startBtn.onclick = () => {
+    const launchQuiz = forceReplace => {
         closeFloatingChat();
         if (typeof openQuizFromTutor === 'function') {
             openQuizFromTutor({
                 topic: topicStr,
                 useChat: !state.uploadedDocs.length,
-                autoStart: true
+                autoStart: true,
+                forceReplace: Boolean(forceReplace)
             });
         } else if (typeof navigateTo === 'function') {
             navigateTo('quiz');
         }
+    };
+
+    const startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'btn-white-pill btn-sm';
+    startBtn.textContent = 'Làm Quiz 5 câu ngay';
+    startBtn.onclick = e => {
+        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        const activeQuiz = (typeof getQuizInProgressInfo === 'function') ? getQuizInProgressInfo() : null;
+        if (!activeQuiz) {
+            launchQuiz(false);
+            return;
+        }
+        actions.innerHTML = '';
+        const confirmMsg = document.createElement('div');
+        confirmMsg.className = 'chat-quiz-cta-confirm-msg';
+        confirmMsg.textContent = `Bạn đang làm dở câu ${activeQuiz.current}/${activeQuiz.total}. Tạo bộ Quiz mới sẽ bỏ bài hiện tại?`;
+
+        const confirmBtn = document.createElement('button');
+        confirmBtn.type = 'button';
+        confirmBtn.className = 'btn-white-pill btn-sm';
+        confirmBtn.textContent = 'Tạo bộ mới';
+        confirmBtn.onclick = ev => {
+            if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+            launchQuiz(true);
+        };
+
+        const keepBtn = document.createElement('button');
+        keepBtn.type = 'button';
+        keepBtn.className = 'btn-dark-pill btn-sm';
+        keepBtn.textContent = 'Quay lại làm tiếp';
+        keepBtn.onclick = ev => {
+            if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+            actions.innerHTML = '';
+            actions.appendChild(startBtn);
+            closeFloatingChat();
+        };
+
+        actions.append(confirmMsg, confirmBtn, keepBtn);
     };
     actions.appendChild(startBtn);
 
@@ -4334,7 +4603,8 @@ async function submitChatPrompt(promptText, opts = {}) {
                 notifyCloudStateChanged();
             }
             const assistantMsg = { role: 'assistant', content: replyText };
-            if (suggestQuiz && suggestQuiz.show) {
+            const suppressQuizCta = (typeof isQuizInProgress === 'function') && isQuizInProgress();
+            if (suggestQuiz && suggestQuiz.show && !suppressQuizCta) {
                 assistantMsg.cta = suggestQuiz;
             }
             if (scheduleProposal && scheduleProposal.proposal_id) {
@@ -4344,7 +4614,7 @@ async function submitChatPrompt(promptText, opts = {}) {
             if (assistantMsg.proposal) {
                 syncScheduleProposalCards(assistantMsg.proposal);
             }
-            if (suggestQuiz && suggestQuiz.show) {
+            if (suggestQuiz && suggestQuiz.show && !suppressQuizCta) {
                 appendChatQuizCta(suggestQuiz);
             }
         }
@@ -4740,6 +5010,17 @@ function resetScheduleView() {
 }
 
 async function runScheduleAlgorithm(opts = {}) {
+    const tblCheck = validateAllTables();
+    if (tblCheck.invalidCount > 0) {
+        showToast(`Có ${tblCheck.invalidCount} ô nhập chưa hợp lệ (đánh dấu đỏ), bạn sửa lại trước khi xếp lịch nhé.`, 'warning', 'table:invalid');
+        if (tblCheck.firstTab && currentActivePage !== tblCheck.firstTab) {
+            navigateTo(tblCheck.firstTab);
+        }
+        if (tblCheck.firstInput) {
+            setTimeout(() => tblCheck.firstInput.focus(), 60);
+        }
+        return;
+    }
     const uiState = getSchedulerUiState();
     const { apiPayload } = buildSchedulePayload(uiState);
 
@@ -5195,10 +5476,10 @@ function validateManualSessionEdit(session, dateIso, startMin, durationMin) {
     // 1. Trùng TKB trên trường (+/- 15p đệm)
     const ttRows = collectTable('ttBody');
     for (const r of ttRows) {
-        const rWd = typeof parseWeekdayIndex === 'function' ? parseWeekdayIndex(r[1]) : null;
+        const rWds = parseStrictWeekdayList(r[1]);
         const rS = parseTimeMinSafe(r[2]);
         const rE = parseTimeMinSafe(r[3]);
-        if (rWd === wd && rS !== null && rE !== null && rS < rE) {
+        if (rWds.includes(wd) && rS !== null && rE !== null && rS < rE) {
             if (overlap(startMin, endMin, rS - 15, rE + 15)) {
                 return { ok: false, error: `Trùng lịch học cố định môn '${r[0] || 'trên lớp'}' (${r[2]}–${r[3]}).` };
             }
@@ -5600,7 +5881,20 @@ function recordCompletedFocusChunk(completedSec) {
     if (!pomo.activeSessionId) {
         const activeText = getSelectedFreeFocusText();
         const dlRows = collectTable('dlBody');
-        const matchedIdx = matchDeadlineRowByText(activeText, dlRows);
+        const selTitleLow = String(state.freeFocusTarget || '').trim().toLowerCase();
+        const selIdx = state.freeFocusTargetIndex;
+        let matchedIdx = -1;
+        if (
+            selTitleLow &&
+            Number.isInteger(selIdx) &&
+            selIdx >= 0 &&
+            dlRows[selIdx] &&
+            String(dlRows[selIdx][0] || '').trim().toLowerCase() === selTitleLow
+        ) {
+            matchedIdx = selIdx;
+        } else {
+            matchedIdx = matchDeadlineRowByText(activeText, dlRows);
+        }
         if (matchedIdx < 0) return null;
 
         if (!state.scheduleConstraints || typeof state.scheduleConstraints !== 'object') {
@@ -5740,8 +6034,10 @@ function toggleFocusTargetMenu(where, event) {
     }
 }
 
-function selectFreeFocusTarget(title) {
-    state.freeFocusTarget = String(title || '').trim();
+function selectFreeFocusTarget(title, taskIndex = null) {
+    const cleanTitle = String(title || '').trim();
+    state.freeFocusTarget = cleanTitle;
+    state.freeFocusTargetIndex = (cleanTitle && Number.isInteger(taskIndex) && taskIndex >= 0) ? taskIndex : null;
     closeFocusTargetMenu();
     renderFocusTargetUI();
 }
@@ -5824,7 +6120,7 @@ function renderFocusTargetMenu(menuEl, isOpen, items) {
     const form = document.createElement('form');
     form.onsubmit = e => {
         e.preventDefault();
-        selectFreeFocusTarget(inp.value);
+        selectFreeFocusTarget(inp.value, null);
     };
     const inp = document.createElement('input');
     inp.type = 'text';
@@ -5838,15 +6134,26 @@ function renderFocusTargetMenu(menuEl, isOpen, items) {
     const list = document.createElement('div');
     list.className = 'focus-target-menu-list';
     const currentLow = String(state.freeFocusTarget || '').trim().toLowerCase();
+    const selIdx = Number.isInteger(state.freeFocusTargetIndex) ? state.freeFocusTargetIndex : null;
+    const exactIndexValid = selIdx !== null && items.some(it => it.index === selIdx && it.title && it.title.toLowerCase() === currentLow);
+    const titleMatches = (!exactIndexValid && currentLow)
+        ? items.filter(it => {
+            if (!it.title) return false;
+            const t = it.title.toLowerCase();
+            const fmt = it.subject ? `${t} (${it.subject.toLowerCase()})` : t;
+            return currentLow === t || currentLow === fmt;
+        })
+        : [];
+    const uniqueMatchIdx = titleMatches.length === 1 ? titleMatches[0].index : null;
 
     if (items.length) {
         items.forEach(it => {
             if (!it.title) return;
             const opt = document.createElement('button');
             opt.type = 'button';
-            const isSel = currentLow && currentLow === it.title.toLowerCase();
+            const isSel = exactIndexValid ? (it.index === selIdx) : (uniqueMatchIdx !== null && it.index === uniqueMatchIdx);
             opt.className = 'focus-target-option' + (isSel ? ' is-selected' : '');
-            opt.onclick = () => selectFreeFocusTarget(it.title);
+            opt.onclick = () => selectFreeFocusTarget(it.title, it.index);
 
             const nameSpan = document.createElement('span');
             nameSpan.style.cssText = 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
@@ -7288,6 +7595,7 @@ function resetWorkspaceForAccountSwitch() {
     state.completedTasks = {};
     state.sessionLoggedMins = {};
     state.freeFocusTarget = '';
+    state.freeFocusTargetIndex = null;
     state.lastScheduleSnapshot = null;
     clearPendingManualEdits();
     clearInterval(pomo.timerId);
@@ -7495,6 +7803,7 @@ function clearPersonalData(message, wipeAll = false) {
     state.completedTasks = {};
     state.sessionLoggedMins = {};
     state.freeFocusTarget = '';
+    state.freeFocusTargetIndex = null;
     state.lastScheduleSnapshot = null;
     clearPendingManualEdits();
     clearInterval(pomo.timerId);
@@ -7691,6 +8000,17 @@ async function saveToSupabase() {
     if (!state.session) {
         showToast('Vui lòng đăng nhập tài khoản trước khi lưu.', 'warning');
         openAuthModal();
+        return;
+    }
+    const tblCheck = validateAllTables();
+    if (tblCheck.invalidCount > 0) {
+        showToast(`Có ${tblCheck.invalidCount} ô nhập chưa hợp lệ (đánh dấu đỏ), bạn sửa lại trước khi lưu nhé.`, 'warning', 'table:invalid');
+        if (tblCheck.firstTab && currentActivePage !== tblCheck.firstTab) {
+            navigateTo(tblCheck.firstTab);
+        }
+        if (tblCheck.firstInput) {
+            setTimeout(() => tblCheck.firstInput.focus(), 60);
+        }
         return;
     }
     try {
