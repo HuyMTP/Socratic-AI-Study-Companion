@@ -2419,27 +2419,31 @@ SCHEDULE_TOOL_DECLARATIONS = [
     },
     {
         "name": "add_blocked_slot",
-        "description": "Thêm khung giờ bận không xếp buổi tự học (theo date_iso YYYY-MM-DD hoặc weekday 0=T2..6=CN).",
+        "description": "Thêm khung giờ bận không xếp buổi tự học (dùng start_time/end_time dạng HH:MM 24h, theo date_iso YYYY-MM-DD hoặc weekday 0=T2..6=CN).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "date_iso": {"type": "STRING"},
                 "weekday": {"type": "INTEGER"},
+                "start_time": {"type": "STRING"},
+                "end_time": {"type": "STRING"},
                 "start_min": {"type": "INTEGER"},
                 "end_min": {"type": "INTEGER"},
                 "reason": {"type": "STRING"},
             },
-            "required": ["start_min", "end_min"],
+            "required": ["start_time", "end_time"],
         },
     },
     {
         "name": "remove_blocked_slot",
-        "description": "Gỡ khung giờ bận đã chặn theo date_iso hoặc weekday và khoảng giờ.",
+        "description": "Gỡ khung giờ bận đã chặn theo date_iso hoặc weekday và khoảng giờ (start_time/end_time dạng HH:MM 24h).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "date_iso": {"type": "STRING"},
                 "weekday": {"type": "INTEGER"},
+                "start_time": {"type": "STRING"},
+                "end_time": {"type": "STRING"},
                 "start_min": {"type": "INTEGER"},
                 "end_min": {"type": "INTEGER"},
             },
@@ -2461,17 +2465,18 @@ SCHEDULE_TOOL_DECLARATIONS = [
     },
     {
         "name": "pin_session",
-        "description": "Ghim cứng hoặc dời một buổi tự học vào ngày/giờ cụ thể (duration_min bội số 30p, từ 30 đến 120).",
+        "description": "Ghim cứng hoặc dời một buổi tự học vào ngày/giờ cụ thể (start_time dạng HH:MM 24h; duration_min bội số 30p, từ 30 đến 120).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "task_index": {"type": "INTEGER"},
                 "date_iso": {"type": "STRING"},
+                "start_time": {"type": "STRING"},
                 "start_min": {"type": "INTEGER"},
                 "duration_min": {"type": "INTEGER"},
                 "source_session_id": {"type": "STRING"},
             },
-            "required": ["task_index", "date_iso", "start_min", "duration_min"],
+            "required": ["task_index", "date_iso", "start_time", "duration_min"],
         },
     },
     {
@@ -2503,17 +2508,18 @@ SCHEDULE_TOOL_DECLARATIONS = [
     },
     {
         "name": "add_study_session",
-        "description": "Thêm mới một buổi tự học được ghim vào ngày/giờ cụ thể (tự tạo dòng bài tập mới nếu chưa có trong danh sách).",
+        "description": "Thêm mới một buổi tự học được ghim vào ngày/giờ cụ thể (start_time dạng HH:MM 24h; nếu bỏ trống title sẽ tự chọn bài tập ưu tiên nhất đang có, còn nếu là môn/bài mới sẽ tự tạo dòng bài tập mới).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
                 "title": {"type": "STRING"},
                 "subject": {"type": "STRING"},
                 "date_iso": {"type": "STRING"},
+                "start_time": {"type": "STRING"},
                 "start_min": {"type": "INTEGER"},
                 "duration_min": {"type": "INTEGER"},
             },
-            "required": ["title", "date_iso", "start_min", "duration_min"],
+            "required": ["date_iso", "start_time", "duration_min"],
         },
     },
     {
@@ -2530,7 +2536,7 @@ SCHEDULE_TOOL_DECLARATIONS = [
     },
     {
         "name": "split_session",
-        "description": "Tách một buổi tự học theo session_id thành 2 hoặc nhiều ca ngắn hơn với ngày và khung giờ cụ thể.",
+        "description": "Tách một buổi tự học theo session_id thành 2 hoặc nhiều ca ngắn hơn (start_time dạng HH:MM 24h).",
         "parameters": {
             "type": "OBJECT",
             "properties": {
@@ -2541,10 +2547,11 @@ SCHEDULE_TOOL_DECLARATIONS = [
                         "type": "OBJECT",
                         "properties": {
                             "date_iso": {"type": "STRING"},
+                            "start_time": {"type": "STRING"},
                             "start_min": {"type": "INTEGER"},
                             "duration_min": {"type": "INTEGER"},
                         },
-                        "required": ["date_iso", "start_min", "duration_min"],
+                        "required": ["date_iso", "start_time", "duration_min"],
                     },
                 },
             },
@@ -2655,10 +2662,12 @@ def _build_schedule_tool_prompt_block(schedule_ctx, now=None):
         "QUY TẮC BẮT BUỘC KHI CHỈNH LỊCH:",
         "- BẮT BUỘC đối chiếu đúng Thứ/Ngày người học nhắc (ví dụ \"Chủ nhật\" / \"CN\", \"thứ 6\" / \"T6\", \"hôm nay\", \"ngày mai\") với Bảng quy đổi 14 ngày ở trên và cột ngày của danh sách buổi học. TUYỆT ĐỐI KHÔNG tự đổi sang buổi của ngày khác (ví dụ đang nói Chủ nhật nhưng chọn nhầm buổi Thứ 5).",
         "- Khi người học nói tiếp mạch hội thoại trước (ví dụ \"đổi sang 19:45\", \"dời sớm hơn 15 phút\", \"bỏ buổi đó\"), ưu tiên bám đúng ngày/buổi đã nhắc ở các lượt ngay trước trong lịch sử chat.",
-        "- Khi người học muốn \"bắt đầu học ca đầu từ X giờ\" (ví dụ 19:45 tối CN), nếu dùng `add_blocked_slot` cho buổi đó thì kéo dài khung bận tới đúng X giờ (ví dụ 18:00–19:45 thay vì chỉ 18:00–19:00) để không bị hở khe lẻ phía trước; khi gọi `pin_session` để dời ca cũ sang X giờ, truyền đúng `source_session_id` của ca có cùng thời lượng cần dời (ví dụ ca đầu 18:00–19:30).",
+        "- Quy đổi giờ tiếng Việt sang 24h (LUÔN truyền start_time/end_time dạng HH:MM, không tự nhân ra phút): 1h–5h chiều = 13:00–17:00; 6h tối = 18:00; 7h tối = 19:00; 8h tối = 20:00; 9h tối = 21:00; 10h tối = 22:00; 11h tối = 23:00.",
+        "- Khi người học nêu nhiều yêu cầu trong cùng một câu (ví dụ vừa báo bận khung A–B, vừa muốn học buổi trước đó và/hoặc buổi sau đó cách giờ bận một khoảng nghỉ), BẮT BUỘC gọi ĐỦ toàn bộ các tool cần thiết trong cùng 1 lượt (ví dụ 1 lệnh `add_blocked_slot` + đầy đủ các lệnh `pin_session` tương ứng), không dừng lại sau 1 lệnh duy nhất.",
+        "- Khi người học muốn \"bắt đầu học ca đầu từ X giờ\", nếu dùng `add_blocked_slot` cho buổi đó thì đặt `end_time` tới đúng giờ X để không bị hở khe lẻ phía trước; khi gọi `pin_session` để dời ca cũ sang giờ X, truyền đúng `source_session_id` của ca có cùng thời lượng cần dời.",
         "- Nếu người học yêu cầu thay đổi lịch, đổi/ghim buổi, chặn/gỡ giờ bận, đổi khung giờ ưu tiên hoặc sửa số giờ bài tập: BẮT BUỘC gọi các tool đã khai báo (tối đa đủ bộ thay đổi). TUYỆT ĐỐI KHÔNG tự bịa khung giờ hay viết lịch tự do bằng chữ mà không gọi tool.",
         "- Nếu người học yêu cầu bỏ ghim / hủy ghim / mở khóa một buổi: gọi `unpin_session(session_id)`.",
-        "- Nếu người học muốn thêm 1 buổi tự học mới vào ngày/giờ cụ thể (kể cả môn chưa có trong danh sách bài tập, ví dụ 'thêm 1 buổi ôn tiếng Anh tối T6 từ 19:00 đến 20:30'): gọi `add_study_session(title, date_iso, start_min, duration_min, subject?)`.",
+        "- Nếu người học muốn thêm 1 buổi tự học mới vào ngày/giờ cụ thể (kể cả môn chưa có trong danh sách bài tập, ví dụ 'thêm 1 buổi ôn tiếng Anh tối T6 từ 19:00 đến 20:30'): gọi `add_study_session(date_iso, start_time, duration_min, title?, subject?)`. Nếu người học KHÔNG nêu tên môn/bài cụ thể (ví dụ 'thêm 1 buổi học tối mai'), ưu tiên dùng `pin_session` với `task_index` có sẵn hoặc bỏ trống `title` ở `add_study_session` để hệ thống tự chọn bài tập ưu tiên nhất đang có (TUYỆT ĐỐI không tự đặt tên chung chung như 'Tự học' hay 'Ôn tập').",
         "- Nếu người học muốn kéo dài hoặc rút ngắn một buổi đang có (ví dụ 'kéo dài buổi Giải tích tối nay thêm 30 phút'): gọi `resize_session(session_id, duration_min)`.",
         "- Nếu người học muốn tách/chia một buổi thành 2 ca ngắn hơn (ví dụ 'tách buổi Giải tích 2 tiếng thành 2 ca 1 tiếng'): gọi `split_session(session_id, parts)`.",
         "- Nếu người học muốn đổi chỗ/hoán đổi 2 buổi với nhau (ví dụ 'đổi chỗ buổi Giải tích tối T3 với buổi CTDL tối T5'): gọi `swap_sessions(session_id_a, session_id_b)`.",
@@ -2942,6 +2951,30 @@ def _has_unlocked_overlap(working_schedule, d_date, s_min, e_min, exclude_sids=N
     return False
 
 
+def _parse_tool_time_min(obj, time_key="start_time", min_key="start_min", allow_24=False):
+    if not isinstance(obj, dict):
+        return None
+    raw_t = _s(obj.get(time_key))
+    if raw_t:
+        m = re.match(r"^\s*(\d{1,2})\s*[:hH]\s*(\d{0,2})\s*$", raw_t)
+        if m:
+            hh, mm = int(m.group(1)), int(m.group(2) or 0)
+            if allow_24 and hh == 24 and mm == 0:
+                return 1440
+            if 0 <= hh < 24 and 0 <= mm < 60:
+                return hh * 60 + mm
+        return None
+    raw_m = obj.get(min_key)
+    if raw_m is None or (isinstance(raw_m, str) and not raw_m.strip()):
+        return None
+    try:
+        val = int(raw_m)
+    except (TypeError, ValueError):
+        return None
+    hi = 1440 if allow_24 else 1439
+    return val if 0 <= val <= hi else None
+
+
 def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_list, completed_list, blocked_list, today):
     try:
         t_idx = int(args.get("task_index"))
@@ -2955,10 +2988,12 @@ def _validate_and_apply_pin_session(args, deadlines_copy, timetable_df, locked_l
     if d_date is None or d_date < today:
         return False, f"Ngày '{d_iso_raw}' của '{_s(deadlines_copy[t_idx][0])}' không hợp lệ hoặc đã qua.", None
 
+    s_min = _parse_tool_time_min(args, "start_time", "start_min", allow_24=False)
     try:
-        s_min = int(args.get("start_min"))
         dur = int(args.get("duration_min"))
     except (TypeError, ValueError):
+        dur = None
+    if s_min is None or dur is None:
         return False, "Giờ bắt đầu hoặc thời lượng buổi học không hợp lệ.", None
 
     e_min = s_min + dur
@@ -3139,6 +3174,41 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
     def _sort_working():
         working_schedule.sort(key=lambda r: (_s(r.get("date_iso")), _row_start_min(r)))
 
+    _GENERIC_STUDY_TITLES = {
+        "tu hoc",
+        "on tap",
+        "buoi hoc",
+        "hoc bai",
+        "buoi tu hoc",
+        "on bai",
+        "hoc",
+        "study",
+        "self study",
+    }
+
+    def _is_generic_study_title(raw_title):
+        norm = re.sub(r"\s+", " ", _strip_accents(_s(raw_title)).lower()).strip()
+        return (not norm) or (norm in _GENERIC_STUDY_TITLES)
+
+    def _pick_priority_task_index():
+        prio_map = {p.lower(): i for i, p in enumerate(subject_priority)}
+        best_score = None
+        best_idx = None
+        for i, row_dl in enumerate(deadlines_copy):
+            dt = _s(row_dl[0])
+            if not dt:
+                continue
+            ds = _s(row_dl[1])
+            done_flag = 1 if _task_done_key(dt, ds) in completed_tasks_copy else 0
+            p_rank = prio_map.get(ds.lower(), prio_map.get(dt.lower(), len(subject_priority)))
+            due_d = parse_due(row_dl[2], today)
+            due_key = (0, due_d.toordinal()) if due_d is not None else (1, 9999999)
+            score = (done_flag, p_rank, due_key, i)
+            if best_score is None or score < best_score:
+                best_score = score
+                best_idx = i
+        return best_idx
+
     def _blocked_overlaps_unlocked(sched_rows, d_date, wd_int, s_min, e_min):
         for r in sched_rows:
             if not isinstance(r, dict) or r.get("completed") or r.get("locked"):
@@ -3258,10 +3328,9 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             needs_reschedule = True
 
         elif name == "add_blocked_slot":
-            try:
-                s_min = int(args.get("start_min"))
-                e_min = int(args.get("end_min"))
-            except (TypeError, ValueError):
+            s_min = _parse_tool_time_min(args, "start_time", "start_min", allow_24=False)
+            e_min = _parse_tool_time_min(args, "end_time", "end_min", allow_24=True)
+            if s_min is None or e_min is None:
                 conflicts.append("Khung giờ nghỉ/bận chưa hợp lệ.")
                 continue
             if not (0 <= s_min < e_min <= 1440):
@@ -3308,13 +3377,8 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 wd_int = int(wd) if wd is not None else None
             except (TypeError, ValueError):
                 wd_int = parse_weekday(wd)
-            s_arg = args.get("start_min")
-            e_arg = args.get("end_min")
-            try:
-                s_min = int(s_arg) if s_arg is not None else None
-                e_min = int(e_arg) if e_arg is not None else None
-            except (TypeError, ValueError):
-                s_min = e_min = None
+            s_min = _parse_tool_time_min(args, "start_time", "start_min", allow_24=False)
+            e_min = _parse_tool_time_min(args, "end_time", "end_min", allow_24=True)
 
             kept, removed_cnt = [], 0
             for b in blocked_copy:
@@ -3676,6 +3740,13 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
         elif name == "add_study_session":
             title = _s(args.get("title"))[:120]
             subject = _s(args.get("subject"))[:80]
+            fallback_idx = None
+            if not title or (not subject and _is_generic_study_title(title)):
+                prio_idx = _pick_priority_task_index()
+                if prio_idx is not None:
+                    fallback_idx = prio_idx
+                    title = _s(deadlines_copy[prio_idx][0])
+                    subject = _s(deadlines_copy[prio_idx][1])
             d_iso = _s(args.get("date_iso"))
             d_date = _parse_iso_date(d_iso)
             if not title:
@@ -3684,10 +3755,12 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
             if d_date is None or d_date < today:
                 conflicts.append(f"Ngày '{d_iso}' của buổi '{title}' không hợp lệ hoặc đã qua.")
                 continue
+            s_min = _parse_tool_time_min(args, "start_time", "start_min", allow_24=False)
             try:
-                s_min = int(args.get("start_min"))
                 dur = int(args.get("duration_min"))
             except (TypeError, ValueError):
+                dur = None
+            if s_min is None or dur is None:
                 conflicts.append("Giờ bắt đầu hoặc thời lượng buổi học mới chưa hợp lệ.")
                 continue
             if dur < UNIT_MIN or dur > 180 or (dur % UNIT_MIN != 0):
@@ -3701,15 +3774,16 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 conflicts.append(err_msg)
                 continue
 
-            matched_idx = None
+            matched_idx = fallback_idx
             t_low = title.lower()
             s_low = subject.lower()
-            for i, row_dl in enumerate(deadlines_copy):
-                dt = _s(row_dl[0]).lower()
-                ds = _s(row_dl[1]).lower()
-                if dt == t_low and (not s_low or ds == s_low):
-                    matched_idx = i
-                    break
+            if matched_idx is None:
+                for i, row_dl in enumerate(deadlines_copy):
+                    dt = _s(row_dl[0]).lower()
+                    ds = _s(row_dl[1]).lower()
+                    if dt == t_low and (not s_low or ds == s_low):
+                        matched_idx = i
+                        break
             if matched_idx is None:
                 for i, row_dl in enumerate(deadlines_copy):
                     if _s(row_dl[0]).lower() == t_low:
@@ -3824,10 +3898,12 @@ def apply_schedule_tool_calls(tool_calls, schedule_ctx, now=None):
                 if pd_date is None or pd_date < today:
                     part_err = f"Ngày '{pd_iso}' của ca tách không hợp lệ hoặc đã qua."
                     break
+                ps = _parse_tool_time_min(p, "start_time", "start_min", allow_24=False)
                 try:
-                    ps = int(p.get("start_min"))
                     pdur = int(p.get("duration_min"))
                 except (TypeError, ValueError):
+                    pdur = None
+                if ps is None or pdur is None:
                     part_err = "Giờ bắt đầu hoặc thời lượng ca tách chưa hợp lệ."
                     break
                 if pdur < UNIT_MIN or pdur > 180 or (pdur % UNIT_MIN != 0):

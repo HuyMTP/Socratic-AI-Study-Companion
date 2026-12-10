@@ -1337,4 +1337,161 @@ def test_pin_session_recovers_from_mismatched_source_id_and_blocked_first_sessio
     ]
 
 
+def test_hhmm_start_end_time_multi_tool_blocked_and_two_sessions():
+    now = datetime(2026, 12, 10, 10, 0, tzinfo=TZ)
+    ctx = {
+        "timetable": [],
+        "deadlines": [["Bài tập lớn Lập trình", "Lập trình căn bản", "24/12", "6"]],
+        "hours_per_day": 4.0,
+        "break_minutes": 15,
+        "preferred_slots": ["Tối"],
+        "subject_priority": [],
+        "locked_sessions": [],
+        "blocked_slots": [],
+        "completed_sessions": [],
+        "current_schedule": [
+            {
+                "Ngày": "CN 13/12",
+                "Khung giờ": "18:00–19:30",
+                "Nội dung": "Bài tập lớn Lập trình (Lập trình căn bản)",
+                "session_id": "s_cn1",
+                "task_index": 0,
+                "task_title": "Bài tập lớn Lập trình",
+                "subject": "Lập trình căn bản",
+                "date_iso": "2026-12-13",
+                "start_min": 18 * 60,
+                "end_min": 19 * 60 + 30,
+                "duration_min": 90,
+                "locked": False,
+                "completed": False,
+            },
+            {
+                "Ngày": "CN 13/12",
+                "Khung giờ": "19:45–20:45",
+                "Nội dung": "Bài tập lớn Lập trình (Lập trình căn bản)",
+                "session_id": "s_cn2",
+                "task_index": 0,
+                "task_title": "Bài tập lớn Lập trình",
+                "subject": "Lập trình căn bản",
+                "date_iso": "2026-12-13",
+                "start_min": 19 * 60 + 45,
+                "end_min": 20 * 60 + 45,
+                "duration_min": 60,
+                "locked": False,
+                "completed": False,
+            },
+        ],
+    }
+
+    # Truyền start_time/end_time dạng HH:MM cho cả 3 lệnh cùng lượt (ưu tiên start_time nếu start_min bị AI tính nhầm)
+    prop = apply_schedule_tool_calls(
+        [
+            {
+                "name": "add_blocked_slot",
+                "args": {"date_iso": "2026-12-13", "start_time": "20:00", "end_time": "21:00", "start_min": 1080, "end_min": 1140},
+            },
+            {
+                "name": "pin_session",
+                "args": {"task_index": 0, "date_iso": "2026-12-13", "start_time": "18:30", "duration_min": 60},
+            },
+            {
+                "name": "pin_session",
+                "args": {"task_index": 0, "date_iso": "2026-12-13", "start_time": "21:30", "duration_min": 120},
+            },
+        ],
+        ctx,
+        now=now,
+    )
+    assert prop["can_apply"] is True
+    assert prop["conflicts"] == []
+    assert prop["proposed_constraints"]["blockedSlots"][0]["start_min"] == 20 * 60
+    assert prop["proposed_constraints"]["blockedSlots"][0]["end_min"] == 21 * 60
+    cn_slots = [
+        (r["Khung giờ"], bool(r.get("locked")))
+        for r in prop["proposed_schedule"]
+        if r.get("date_iso") == "2026-12-13"
+    ]
+    assert ("18:30–19:30", True) in cn_slots
+    assert ("21:30–23:30", True) in cn_slots
+
+    # Hỗ trợ end_time="24:00" (1440) trong add_blocked_slot
+    late_blk = apply_schedule_tool_calls(
+        [{"name": "add_blocked_slot", "args": {"date_iso": "2026-12-14", "start_time": "17:00", "end_time": "24:00"}}],
+        ctx,
+        now=now,
+    )
+    assert late_blk["can_apply"] is True
+    assert late_blk["proposed_constraints"]["blockedSlots"][0]["start_min"] == 17 * 60
+    assert late_blk["proposed_constraints"]["blockedSlots"][0]["end_min"] == 1440
+
+
+def test_add_study_session_auto_picks_highest_priority_task_when_unspecified():
+    now = datetime(2026, 12, 10, 8, 0, tzinfo=TZ)
+    ctx = {
+        "timetable": [],
+        "deadlines": [
+            ["Bài tập lớn Giải tích", "Giải tích 1", "14/12", "4"],
+            ["Ôn tập CTDL", "CTDL", "12/12", "3"],
+        ],
+        "hours_per_day": 4.0,
+        "break_minutes": 15,
+        "preferred_slots": ["Tối"],
+        "subject_priority": ["CTDL"],
+        "locked_sessions": [],
+        "blocked_slots": [],
+        "completed_sessions": [],
+        "completed_tasks": {},
+        "current_schedule": [],
+    }
+
+    # 1) Bỏ trống title -> tự chọn "Ôn tập CTDL" (task_index=1) và không tạo dòng bài tập mới
+    prop1 = apply_schedule_tool_calls(
+        [{
+            "name": "add_study_session",
+            "args": {"date_iso": "2026-12-10", "start_time": "19:00", "duration_min": 60},
+        }],
+        ctx,
+        now=now,
+    )
+    assert prop1["can_apply"] is True
+    assert prop1["conflicts"] == []
+    assert len(prop1["proposed_deadlines"]) == 2
+    assert prop1["proposed_schedule"][0]["task_index"] == 1
+    assert prop1["proposed_schedule"][0]["task_title"] == "Ôn tập CTDL"
+
+    # 2) AI truyền tên chung chung "Tự học" nhưng bài ưu tiên đã hoàn thành -> nhảy sang bài chưa xong (task_index=0)
+    ctx_done = copy.deepcopy(ctx)
+    ctx_done["completed_tasks"] = {
+        "ôn tập ctdl||ctdl": {"completedAt": 1733760000000, "title": "Ôn tập CTDL", "subject": "CTDL"}
+    }
+    prop2 = apply_schedule_tool_calls(
+        [{
+            "name": "add_study_session",
+            "args": {"title": "Tự học", "date_iso": "2026-12-10", "start_time": "19:00", "duration_min": 60},
+        }],
+        ctx_done,
+        now=now,
+    )
+    assert prop2["can_apply"] is True
+    assert len(prop2["proposed_deadlines"]) == 2
+    assert prop2["proposed_schedule"][0]["task_index"] == 0
+    assert prop2["proposed_schedule"][0]["task_title"] == "Bài tập lớn Giải tích"
+
+    # 3) Danh sách bài tập trống mà không truyền title -> báo lỗi xung đột rõ ràng
+    ctx_empty = copy.deepcopy(ctx)
+    ctx_empty["deadlines"] = []
+    prop3 = apply_schedule_tool_calls(
+        [{
+            "name": "add_study_session",
+            "args": {"date_iso": "2026-12-10", "start_time": "19:00", "duration_min": 60},
+        }],
+        ctx_empty,
+        now=now,
+    )
+    assert prop3["can_apply"] is False
+    assert any("tên bài tập" in c.lower() for c in prop3["conflicts"])
+
+
+
+
 

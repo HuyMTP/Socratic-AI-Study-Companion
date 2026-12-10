@@ -3108,24 +3108,32 @@ async function submitChatPrompt(promptText, opts = {}) {
     const loadingMain = appendBubble('chatBox', 'assistant', '*Gia sư đang suy nghĩ...*');
     const loadingFloat = appendBubble('floatingChatBox', 'assistant', '*Gia sư đang suy nghĩ...*');
 
+    const recentMsgs = state.messages.slice(-60);
+    const activeProposalIdxs = [];
+    recentMsgs.forEach((m, i) => {
+        if (m.role !== 'assistant' || !m.proposal || typeof m.proposal !== 'object') return;
+        if (m.proposalStatus === 'cancelled' || m.proposalStatus === 'undone') return;
+        const ch = Array.isArray(m.proposal.human_changes) && m.proposal.human_changes.length
+            ? m.proposal.human_changes
+            : (Array.isArray(m.proposal.tool_summaries) ? m.proposal.tool_summaries : []);
+        if (ch.length) activeProposalIdxs.push(i);
+    });
+    const keepProposalIdx = new Set(activeProposalIdxs.slice(-2));
+
     const payload = {
         mode: mode,
         level: level,
         context_text: state.contextText,
-        messages: state.messages.slice(-60).map(m => {
+        messages: recentMsgs.map((m, idx) => {
             let text = String(m.content || '');
-            if (m.role === 'assistant' && m.proposal && typeof m.proposal === 'object') {
+            if (keepProposalIdx.has(idx)) {
                 const changes = Array.isArray(m.proposal.human_changes) && m.proposal.human_changes.length
                     ? m.proposal.human_changes
                     : (Array.isArray(m.proposal.tool_summaries) ? m.proposal.tool_summaries : []);
-                if (changes.length) {
-                    const statusLabel = m.proposalStatus === 'applied'
-                        ? 'đã áp dụng'
-                        : (m.proposalStatus === 'undone'
-                            ? 'đã hoàn tác'
-                            : (m.proposalStatus === 'cancelled' ? 'đã hủy' : 'đang chờ xác nhận'));
-                    text = `${text}\n[Chi tiết đề xuất lịch (${statusLabel}): ${changes.join('; ')}]`;
-                }
+                const statusLabel = (m.proposalStatus === 'applied' || m.proposalStatus === 'applied_locked')
+                    ? 'đã áp dụng'
+                    : 'đang chờ xác nhận';
+                text = `${text}\n[Chi tiết đề xuất lịch (${statusLabel}): ${changes.join('; ')}]`;
             }
             return { role: m.role, content: text };
         }),
