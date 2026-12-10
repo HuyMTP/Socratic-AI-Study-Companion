@@ -161,8 +161,8 @@ function renderToday() {
     const grid = makeEl('div');
     grid.className = 'today-grid-2col';
 
-    // Cột trái: Buổi tự học hôm nay
-    const s1 = todaySection('Buổi tự học');
+    // Cột trái: Lịch hôm nay
+    const s1 = todaySection('Lịch hôm nay');
     const label = todayLabel();
     const nowDate = new Date();
     const todayIso = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
@@ -214,8 +214,8 @@ function renderToday() {
             s1.appendChild(row);
         });
     } else {
-        s1.appendChild(todayLine('Chưa có buổi tự học nào cho hôm nay.', true));
-        const b = makeEl('button', 'Tạo lịch tự học', 'margin-top:10px;');
+        s1.appendChild(todayLine('Chưa có lịch nào cho hôm nay.', true));
+        const b = makeEl('button', 'Xếp lịch tự động', 'margin-top:10px;');
         b.type = 'button';
         b.className = 'btn-dark-pill btn-sm';
         b.onclick = () => navigateTo('ai-scheduler');
@@ -232,7 +232,7 @@ function renderToday() {
     if (soon.length) {
         soon.forEach(r => s2.appendChild(todayLine(`${r.name}${r.subject ? ' (' + r.subject + ')' : ''}  ·  ${r.days === 0 ? 'hôm nay' : 'còn ' + r.days + ' ngày'}`)));
     } else {
-        s2.appendChild(todayLine('Không có bài tập nào sắp đến hạn.', true));
+        s2.appendChild(todayLine('Không có công việc nào sắp đến hạn.', true));
     }
 
     const dueN = dueReviewItems().length;
@@ -662,12 +662,23 @@ function renderQuestion() {
     el('quizProgressText').textContent = quiz.mode === 'review'
         ? `Ôn tập  ·  Câu ${quiz.index + 1}/${quiz.questions.length}  ·  Hộp ${q._item.box}/4`
         : `Câu ${quiz.index + 1}/${quiz.questions.length}  ·  Cấp ${quiz.level}/5 (${LEVEL_NAMES[quiz.level]})`;
-    el('quizQuestionText').textContent = q.question;
+    const qEl = el('quizQuestionText');
+    if (typeof setInlineMathContent === 'function') setInlineMathContent(qEl, q.question);
+    else qEl.textContent = q.question;
     const box = el('quizOptions');
     box.innerHTML = '';
     q.options.forEach((opt, i) => {
-        const b = makeEl('button', `${'ABCD'[i]}.  ${opt}`);
-        b.type = 'button'; b.className = 'quiz-option';
+        const b = makeEl('button');
+        b.type = 'button';
+        b.className = 'quiz-option';
+        const prefix = document.createElement('span');
+        prefix.className = 'quiz-option-prefix';
+        prefix.textContent = `${'ABCD'[i]}.  `;
+        const body = document.createElement('span');
+        body.className = 'quiz-option-body';
+        if (typeof setInlineMathContent === 'function') setInlineMathContent(body, opt);
+        else body.textContent = opt;
+        b.append(prefix, body);
         b.onclick = () => chooseOption(i);
         box.appendChild(b);
     });
@@ -734,7 +745,13 @@ function chooseOption(i) {
     if (typeof uiSvg === 'function') fbHead.appendChild(uiSvg(ok ? 'check' : 'x', 15));
     fbHead.appendChild(document.createTextNode(ok ? 'Chính xác!' : `Chưa đúng. Đáp án đúng là ${answerLetter}.`));
     fb.appendChild(fbHead);
-    if (q.explanation) fb.appendChild(makeEl('div', q.explanation, 'font-size:0.88rem; line-height:1.55;'));
+    if (q.explanation) {
+        const expEl = makeEl('div', '', 'font-size:0.88rem; line-height:1.55;');
+        expEl.className = 'quiz-explanation';
+        if (typeof setAssistantContent === 'function') setAssistantContent(expEl, q.explanation);
+        else expEl.textContent = q.explanation;
+        fb.appendChild(expEl);
+    }
     if (q.source) fb.appendChild(makeEl('div', 'Nguồn: ' + q.source, 'font-size:0.78rem; color:var(--text-secondary); margin-top:6px;'));
     if (q._after) fb.appendChild(makeEl('div', q._after, 'font-size:0.8rem; color:var(--text-secondary); margin-top:6px;'));
     else if (!ok) fb.appendChild(makeEl('div', 'Câu này đã vào hàng đợi ôn tập, bạn sẽ gặp lại vào ngày mai.', 'font-size:0.8rem; color:var(--text-secondary); margin-top:6px;'));

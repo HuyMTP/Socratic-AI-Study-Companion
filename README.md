@@ -30,11 +30,11 @@ Thay vì trả lời thẳng đáp án hay để AI tự bịa khung giờ rời
 
 ### 2. Xếp lịch tự học MCMF & Lịch tuần tương tác
 - **Thuật toán Min-Cost Max-Flow (MCMF):** Cài đặt bằng *Successive Shortest Path + Dijkstra + Johnson Potentials* với hàm chi phí lồi theo bậc tải mỗi ngày (`_daily_load_edge_cost`) nhằm tạo hiệu ứng giãn cách (*Spacing Effect*), hạn chế dồn bài sát hạn.
-- **Thứ tự ưu tiên ràng buộc rõ ràng:** `Buổi đã hoàn thành & Buổi đã ghim (locked_sessions)` > `Khung giờ bận (blocked_slots)` > `Tối ưu MCMF`. Bảo đảm thời gian nghỉ `break_minutes` (`5 / 15 / 30` phút) giữa các ca, không cắt vụn ca học qua mốc `12:00` / `18:00`, hỗ trợ nhiều khung giờ ưu tiên (`Sáng`, `Chiều`, `Tối`) và thứ tự ưu tiên môn học.
+- **Thứ tự ưu tiên ràng buộc rõ ràng:** `Buổi đã hoàn thành & Buổi đã ghim (locked_sessions)` > `Khung giờ bận (blocked_slots)` > `Tối ưu MCMF`. Bảo đảm thời gian nghỉ `break_minutes` (`5 / 15 / 30` phút) giữa các ca, không cắt vụn ca làm việc qua mốc `12:00` / `18:00`, hỗ trợ nhiều khung giờ ưu tiên (`Sáng`, `Chiều`, `Tối`) và mục **Ưu tiên lĩnh vực**.
 - **Lịch tuần trực quan & chỉnh tay an toàn:**
-  - Hiển thị song song giờ học cố định trên trường (TKB), buổi tự học, buổi đã hoàn thành và **khối `Bận`** (sọc chéo viền nét đứt — **bấm 1 chạm để gỡ chặn** và xếp lại phần còn lại).
-  - Bấm vào buổi tự học để mở modal chi tiết: bắt đầu tập trung ngay, điểm danh hoàn thành nhanh, bật/tắt **Ghim buổi học** ngay cạnh tiêu đề, hoặc chỉnh Ngày / Giờ bắt đầu / Thời lượng linh hoạt trong `05:00–24:00` (kèm cảnh báo mềm khi học quá sớm hoặc quá khuya).
-  - Đồng bộ 2 chiều giữa checkbox từng dòng ở bảng **Bài tập & Hạn nộp** (hỗ trợ dán nhiều dòng từ Excel bằng `Ctrl + V`) với trạng thái hoàn thành bên **Lịch tuần** và tiến độ giờ đã học.
+  - Hiển thị song song **Lịch cố định**, **Lịch tự xếp**, phiên đã hoàn thành và **khối `Bận`** (sọc chéo viền nét đứt — **bấm 1 chạm để gỡ chặn** và xếp lại phần còn lại).
+  - Bấm vào phiên trên lịch để mở modal chi tiết: bắt đầu tập trung ngay, điểm danh hoàn thành nhanh, bật/tắt **Ghim phiên** ngay cạnh tiêu đề, hoặc chỉnh Ngày / Giờ bắt đầu / Thời lượng linh hoạt trong `05:00–24:00` (kèm cảnh báo mềm khi làm việc quá sớm hoặc quá khuya).
+  - Đồng bộ 2 chiều giữa checkbox từng dòng ở bảng **Công việc & Hạn chót** (hỗ trợ dán nhiều dòng từ Excel bằng `Ctrl + V`) với trạng thái hoàn thành bên **Lịch tuần** và tiến độ giờ đã thực hiện.
 
 ### 3. Điều chỉnh lịch qua Chat với 11 Tool Gemini (Human-in-the-loop)
 Khi người học nhắn yêu cầu bằng tiếng Việt tự nhiên, backend khai báo 11 tool chuẩn OpenAPI cho Gemini:
@@ -58,7 +58,7 @@ Khi người học nhắn yêu cầu bằng tiếng Việt tự nhiên, backend 
 - **Ôn tập giãn cách Leitner:** Câu trả lời sai tự động vào hàng đợi ôn tập với chu kỳ hộp `1 → 3 → 7 → 14` ngày.
 
 ### 5. Góc tập trung (Pomodoro) & Bộ đếm siêng năng
-- **Đồng hồ Pomodoro:** Hỗ trợ preset `25/5` hoặc `45/10`, chế độ toàn màn hình (`#focusOverlay`), gắn trực tiếp vào buổi tự học trên lịch hoặc bài tập đang làm để tự cộng giờ hoàn thành, và tích hợp tìm kiếm/phát nhạc nền YouTube.
+- **Đồng hồ Pomodoro:** Hỗ trợ preset `25/5` hoặc `45/10`, chế độ toàn màn hình (`#focusOverlay`), gắn trực tiếp vào phiên **Lịch tự xếp** hoặc **Công việc** đang làm để tự cộng giờ hoàn thành, và tích hợp tìm kiếm/phát nhạc nền YouTube.
 - **Bộ đếm siêng năng (00:00–23:59 giờ địa phương):** Hiển thị tổng số ngày đã học và chuỗi ngày học liên tiếp (`🔥`) trên trang **Tổng quan**, tự lọc bỏ mọi ngày tương lai ở cả client lẫn server.
 
 ### 6. Đồng bộ đám mây (Supabase), Chế độ khách & Giao diện Warm Paper EdTech
@@ -73,10 +73,10 @@ Khi người học nhắn yêu cầu bằng tiếng Việt tự nhiên, backend 
 ```text
 Socratic AI Study Companion/
 ├── app.py                  # Backend FastAPI: Gemini Chat/SSE, 11 tool lịch, MCMF, Quiz BM25, Upload, Supabase & Rate Limiter
-├── index.html              # Giao diện đa trang SPA (Tổng quan, Gia sư AI, Tài liệu, Quiz, Lịch, Góc tập trung, Cài đặt)
+├── index.html              # Giao diện đa trang SPA (Tổng quan, Gia sư AI, Tài liệu, Quiz, Lịch trình & Công việc, Xếp lịch tự động, Góc tập trung, Cài đặt)
 ├── styles.css              # Design system Warm Paper EdTech (Light/Dark tokens, responsive 3 breakpoint)
 ├── app.js                  # State management, chat SSE + đa ảnh, modal chỉnh/ghim lịch, Diff/Undo, Pomodoro, Supabase client
-├── week.js                 # Lưới Lịch tuần (TKB, buổi tự học, giờ bận bấm gỡ, hỗ trợ 06:00–22:30 & 05:00–24:00)
+├── week.js                 # Lưới Lịch tuần (Lịch cố định, Lịch tự xếp, giờ bận bấm gỡ, hỗ trợ 06:00–22:30 & 05:00–24:00)
 ├── progress.js             # Bộ đếm siêng năng giờ địa phương, hộp Leitner, đồng bộ tiến độ Supabase (last-write-wins)
 ├── quiz.js                 # Trang Tổng quan (#todayCard), Quiz thích ứng 5 cấp, ôn tập giãn cách, hỏi lại Gia sư câu sai
 ├── DESIGN.md               # Tài liệu hệ thống thiết kế, color tokens, typography và quy tắc responsive

@@ -9,10 +9,10 @@ const PAGE_META = {
     'my-materials':     { category: 'Học tập',   title: 'Tài liệu học' },
     'quiz':             { category: 'Học tập',   title: 'Quiz ôn tập' },
     'focus-mode':       { category: 'Học tập',   title: 'Góc tập trung' },
-    'study-calendar':   { category: 'Kế hoạch',  title: 'Lịch học & Bài tập' },
-    'tasks-deadlines':  { category: 'Kế hoạch',  title: 'Lịch học & Bài tập' },
-    'ai-scheduler':     { category: 'Kế hoạch',  title: 'Tạo lịch tự học' },
-    'week':             { category: 'Kế hoạch',  title: 'Lịch học & Bài tập' },
+    'study-calendar':   { category: 'Kế hoạch',  title: 'Lịch trình & Công việc' },
+    'tasks-deadlines':  { category: 'Kế hoạch',  title: 'Lịch trình & Công việc' },
+    'ai-scheduler':     { category: 'Kế hoạch',  title: 'Xếp lịch tự động' },
+    'week':             { category: 'Kế hoạch',  title: 'Lịch trình & Công việc' },
     'settings':         { category: 'Cá nhân',   title: 'Cài đặt' }
 };
 
@@ -824,6 +824,7 @@ function setDeadlineAlertHours(hours) {
     saveUserSettings();
     applySettingsUI();
     applyDeadlineAlertHighlights();
+    refreshMascotAlerts();
     const label = h === 72 ? '3 ngày' : `${h} giờ`;
     showToast(`Đã đặt mốc cảnh báo bài tập sắp đến hạn: ${label}.`, 'success');
 }
@@ -1007,13 +1008,110 @@ function ensureDomPurifyHook() {
         }
     });
 }
+function escapeMathFallbackHtml(str) {
+    return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function normalizeLatexForKatex(expr) {
+    return String(expr || '')
+        .trim()
+        .replace(/(\\*)(%)/g, (m, slashes) => (slashes.length % 2 === 0 ? slashes + '\\%' : m));
+}
+
+function extractMathPlaceholders(rawText) {
+    const codeSlots = [];
+    const mathSlots = [];
+    const pushCode = (raw) => {
+        const token = `SOCRATICCODEPH${codeSlots.length}END`;
+        codeSlots.push(raw);
+        return token;
+    };
+    const pushMath = (expr, display, raw) => {
+        const token = `SOCRATICMATHPH${mathSlots.length}END`;
+        mathSlots.push({ expr, display: Boolean(display), raw });
+        return token;
+    };
+
+    let text = String(rawText == null ? '' : rawText);
+    text = text.replace(/```[\s\S]*?```/g, pushCode);
+    text = text.replace(/`[^`\n]+`/g, pushCode);
+
+    text = text.replace(/\$\$([\s\S]+?)\$\$/g, (match, inner) => {
+        if (!inner || !inner.trim()) return match;
+        return pushMath(inner, true, match);
+    });
+    text = text.replace(/(^|[^\\])\\\[([\s\S]+?)\\\]/g, (match, prefix, inner) => {
+        if (!inner || !inner.trim()) return match;
+        return prefix + pushMath(inner, true, match.slice(prefix.length));
+    });
+    text = text.replace(/(^|[^\\])\\\(([\s\S]+?)\\\)/g, (match, prefix, inner) => {
+        if (!inner || !inner.trim()) return match;
+        return prefix + pushMath(inner, false, match.slice(prefix.length));
+    });
+    text = text.replace(/(^|[^\\$])\$((?:\\.|[^$\s\\])(?:(?:\\.|[^$\r\n\\])*?(?:\\.|[^$\s\\]))?)\$(?![\d$])/g, (match, prefix, inner) => {
+        if (!inner || !inner.trim()) return match;
+        return prefix + pushMath(inner, false, '$' + inner + '$');
+    });
+
+    if (codeSlots.length) {
+        text = text.replace(/SOCRATICCODEPH(\d+)END/g, (m, idx) => {
+            const i = parseInt(idx, 10);
+            return i >= 0 && i < codeSlots.length ? codeSlots[i] : m;
+        });
+    }
+    return { text, mathSlots };
+}
+
+function renderMathPlaceholders(sanitizedHtml, mathSlots) {
+    if (!mathSlots || !mathSlots.length) return sanitizedHtml;
+    const hasKatex = Boolean(window.katex && typeof window.katex.renderToString === 'function');
+    return String(sanitizedHtml || '').replace(/SOCRATICMATHPH(\d+)END/g, (m, idx) => {
+        const i = parseInt(idx, 10);
+        const slot = (i >= 0 && i < mathSlots.length) ? mathSlots[i] : null;
+        if (!slot) return m;
+        if (!hasKatex) return escapeMathFallbackHtml(slot.raw);
+        try {
+            return window.katex.renderToString(normalizeLatexForKatex(slot.expr), {
+                displayMode: slot.display,
+                throwOnError: false,
+                strict: 'ignore',
+                trust: false
+            });
+        } catch (_) {
+            return escapeMathFallbackHtml(slot.raw);
+        }
+    });
+}
+
 function setAssistantContent(el, text) {
+    const raw = String(text == null ? '' : text);
     if (window.marked && window.DOMPurify) {
         ensureDomPurifyHook();
-        el.innerHTML = DOMPurify.sanitize(marked.parse(text));
+        const { text: protectedText, mathSlots } = extractMathPlaceholders(raw);
+        const sanitized = DOMPurify.sanitize(marked.parse(protectedText));
+        el.innerHTML = mathSlots.length ? renderMathPlaceholders(sanitized, mathSlots) : sanitized;
     } else {
-        el.textContent = text;
+        el.textContent = raw;
     }
+}
+
+function setInlineMathContent(el, text) {
+    if (!el) return;
+    const raw = String(text == null ? '' : text);
+    const { text: protectedText, mathSlots } = extractMathPlaceholders(raw);
+    let sanitized = '';
+    if (window.marked && typeof window.marked.parseInline === 'function' && window.DOMPurify) {
+        ensureDomPurifyHook();
+        sanitized = DOMPurify.sanitize(marked.parseInline(protectedText));
+    } else {
+        sanitized = escapeMathFallbackHtml(protectedText);
+    }
+    el.innerHTML = mathSlots.length ? renderMathPlaceholders(sanitized, mathSlots) : sanitized;
 }
 
 // ============================================================
@@ -1049,8 +1147,12 @@ window.addEventListener('DOMContentLoaded', () => {
     safeInitStep(() => renderDeadlineProgress());
     safeInitStep(() => syncFloatingChatVisibility(currentActivePage));
     safeInitStep(() => initChatImageHandlers());
+    safeInitStep(() => initMascotSystem());
 
-    document.addEventListener('visibilitychange', handleFocusVisibilityChange);
+    document.addEventListener('visibilitychange', () => {
+        handleFocusVisibilityChange();
+        if (document.visibilityState === 'visible') refreshMascotAlerts();
+    });
 
     document.querySelectorAll('input[name="ai_mode"]').forEach(r => {
         r.addEventListener('change', () => {
@@ -1333,11 +1435,11 @@ function addRow(tbodyId, colCount, values = []) {
         tr.appendChild(chkTd);
     }
     const colLabels = tbodyId === 'ttBody'
-        ? ['Môn học', 'Thứ', 'Giờ bắt đầu', 'Giờ kết thúc', 'Phòng học']
-        : ['Tên bài tập', 'Môn học', 'Hạn nộp', 'Số giờ cần học'];
+        ? ['Hoạt động / Môn', 'Thứ', 'Giờ bắt đầu', 'Giờ kết thúc', 'Địa điểm']
+        : ['Tên công việc', 'Lĩnh vực / Môn', 'Hạn chót', 'Số giờ ước tính'];
     const colPlaceholders = tbodyId === 'ttBody'
-        ? ['Tên môn học...', '2–7 / CN', '07:00', '09:30', 'Phòng']
-        : ['Tên bài tập / nội dung ôn...', 'Tên môn', 'dd/mm', 'Giờ'];
+        ? ['Tên hoạt động / môn...', '2–7 / CN', '07:00', '09:30', 'Địa điểm']
+        : ['Tên công việc / nội dung...', 'Lĩnh vực / Môn', 'dd/mm', 'Giờ'];
     for (let i = 0; i < colCount; i++) {
         const td = document.createElement('td');
         const inp = document.createElement('input');
@@ -1433,7 +1535,7 @@ function addTopicToSchedule() {
     if (subjEl) subjEl.value = '';
     refreshDashboardAndAnalytics();
     closeTopicModal();
-    showToast('Đã thêm vào danh sách Bài tập & Hạn nộp!', 'success');
+    showToast('Đã thêm vào danh sách Công việc & Hạn chót!', 'success');
 }
 
 function parseTimeMinSafe(s) {
@@ -1888,6 +1990,7 @@ function refreshDashboardAndAnalytics() {
 
     renderDeadlineProgress();
     syncSubjectPriorityFromTables();
+    refreshMascotAlerts();
     saveLocalSoon();
     emit('dataChanged');
 }
@@ -2513,6 +2616,354 @@ function isScheduleContextPage(pageId = currentActivePage) {
     return ['week', 'study-calendar', 'tasks-deadlines', 'ai-scheduler'].includes(pageId);
 }
 
+const MASCOT_DISMISS_KEY = 'aistudy.mascot.dismissed';
+let mascotThinking = false;
+let mascotCurrentMood = '';
+let mascotCurrentAlertSig = '';
+let mascotAlertInterval = null;
+let mascotEventsBound = false;
+
+function renderMascotSvg(mood = 'idle', size = 44) {
+    const outer = mood === 'streak'
+        ? 'var(--mascot-flame-dim-outer)'
+        : mood === 'deadline'
+            ? 'var(--mascot-flame-urgent-outer)'
+            : 'var(--mascot-flame-outer)';
+    const inner = mood === 'streak'
+        ? 'var(--mascot-flame-dim-inner)'
+        : mood === 'deadline'
+            ? 'var(--mascot-flame-urgent-inner)'
+            : 'var(--mascot-flame-inner)';
+    const face = 'var(--mascot-flame-face)';
+    const flameGroupAttr = mood === 'streak'
+        ? ' transform="translate(0,3) scale(0.92)" transform-origin="32 50"'
+        : '';
+
+    let eyesAndMouth = '';
+    if (mood === 'thinking') {
+        eyesAndMouth =
+            `<circle cx="26" cy="34" r="2.2" fill="${face}"/>` +
+            `<circle cx="38" cy="34" r="2.2" fill="${face}"/>` +
+            `<path d="M29 42 Q32 41 35 42" stroke="${face}" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
+    } else if (mood === 'streak') {
+        eyesAndMouth =
+            `<circle cx="26" cy="38" r="2.3" fill="${face}"/>` +
+            `<circle cx="38" cy="38" r="2.3" fill="${face}"/>` +
+            `<path d="M27.5 45.5 Q32 41.5 36.5 45.5" stroke="${face}" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
+    } else if (mood === 'deadline') {
+        eyesAndMouth =
+            `<circle cx="26" cy="37" r="2.8" fill="${face}"/>` +
+            `<circle cx="38" cy="37" r="2.8" fill="${face}"/>` +
+            `<ellipse cx="32" cy="44" rx="2.4" ry="2.9" fill="${face}"/>`;
+    } else {
+        eyesAndMouth =
+            `<path d="M23 37 Q26 33.8 29 37" stroke="${face}" stroke-width="2.3" stroke-linecap="round" fill="none"/>` +
+            `<path d="M35 37 Q38 33.8 41 37" stroke="${face}" stroke-width="2.3" stroke-linecap="round" fill="none"/>` +
+            `<path d="M28.5 42.5 Q32 45.8 35.5 42.5" stroke="${face}" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
+    }
+
+    let extra = '';
+    if (mood === 'thinking') {
+        extra =
+            '<circle cx="48" cy="14" r="2.4" fill="var(--mascot-spark)"/>' +
+            '<circle cx="53.5" cy="9" r="3.1" fill="var(--mascot-spark)" opacity="0.85"/>';
+    } else if (mood === 'streak') {
+        extra =
+            '<path d="M49 25 C49 25 52.5 29.2 50.8 32 C49.2 33.6 46.8 33 46.8 30.8 C46.8 28.6 49 25 49 25 Z" fill="var(--mascot-tear)"/>';
+    }
+
+    return `<svg class="mascot-flame-svg" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">` +
+        `<g${flameGroupAttr}>` +
+        `<path d="M32 9 C41 20 50 28 50 40 C50 50.5 42 56 32 56 C22 56 14 50.5 14 40 C14 31 19 24 23 19 C23 24 25.5 26 27 24 C29 20 29.5 13.5 32 9 Z" fill="${outer}"/>` +
+        `<path d="M32 24 C38 30 43 35 43 42.5 C43 49 38 52.5 32 52.5 C26 52.5 21 49 21 42.5 C21 36 26 30 32 24 Z" fill="${inner}"/>` +
+        eyesAndMouth +
+        '</g>' +
+        extra +
+        '</svg>';
+}
+
+function applyMascotMood(mood = 'idle') {
+    const fabAvatar = document.getElementById('mascotFabAvatar');
+    const panelAvatar = document.getElementById('mascotPanelAvatar');
+    if (mascotCurrentMood === mood && fabAvatar && fabAvatar.firstChild && panelAvatar && panelAvatar.firstChild) {
+        return;
+    }
+    mascotCurrentMood = mood;
+    if (fabAvatar) fabAvatar.innerHTML = renderMascotSvg(mood, 44);
+    if (panelAvatar) panelAvatar.innerHTML = renderMascotSvg(mood, 20);
+}
+
+function mascotLocalYmd(d = new Date()) {
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function mascotDaysUntil(dueText) {
+    const raw = String(dueText || '').trim();
+    if (!raw) return null;
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+
+    const isoMatch = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (isoMatch) {
+        const due = new Date(parseInt(isoMatch[1], 10), parseInt(isoMatch[2], 10) - 1, parseInt(isoMatch[3], 10));
+        if (Number.isNaN(due.getTime())) return null;
+        return Math.round((due - now) / 86400000);
+    }
+
+    const dmMatch = raw.match(/^\s*(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?/);
+    if (!dmMatch) return null;
+    const day = parseInt(dmMatch[1], 10);
+    const month = parseInt(dmMatch[2], 10);
+    let year = now.getFullYear();
+    const hasExplicitYear = Boolean(dmMatch[3]);
+    if (hasExplicitYear) {
+        const parsedYear = parseInt(dmMatch[3], 10);
+        year = parsedYear < 100 ? 2000 + parsedYear : parsedYear;
+    }
+    let due = new Date(year, month - 1, day);
+    if (Number.isNaN(due.getTime()) || due.getMonth() !== month - 1 || due.getDate() !== day) return null;
+    if (!hasExplicitYear && due < now && (now - due) / 86400000 > 60) {
+        due = new Date(year + 1, month - 1, day);
+    }
+    return Math.round((due - now) / 86400000);
+}
+
+function isMascotLoggedIn() {
+    return Boolean(state.session && state.session.access_token && state.session.user_id);
+}
+
+function getUpcomingDeadlineAlert() {
+    if (!isMascotLoggedIn()) return null;
+    const rows = collectTable('dlBody');
+    if (!Array.isArray(rows) || !rows.length) return null;
+    const doneMap = normalizeCompletedTasks(state.completedTasks);
+    const hoursWindow = [24, 48, 72].includes(Number(userSettings.deadlineAlertHours))
+        ? Number(userSettings.deadlineAlertHours)
+        : 48;
+    const maxDays = Math.ceil(hoursWindow / 24);
+    const urgent = [];
+
+    rows.forEach(r => {
+        const title = String(r[0] || '').trim();
+        const subject = String(r[1] || '').trim();
+        const dueText = String(r[2] || '').trim();
+        if (!title || !dueText) return;
+        if (doneMap[taskDoneKey(title, subject)]) return;
+        const days = mascotDaysUntil(dueText);
+        if (days === null || days < 0 || days > maxDays) return;
+        urgent.push({ title, days });
+    });
+
+    if (!urgent.length) return null;
+    urgent.sort((a, b) => a.days - b.days);
+    const top = urgent[0];
+    const whenText = top.days === 0 ? 'hôm nay' : `còn ${top.days} ngày`;
+    const message = urgent.length === 1
+        ? `Bạn có 1 công việc sắp đến hạn: ${top.title} (${whenText}).`
+        : `Bạn có ${urgent.length} công việc sắp đến hạn trong ${hoursWindow}h tới (gấp nhất: ${top.title} · ${whenText}).`;
+    const sig = 'dl:' + urgent.map(u => `${u.title}@${u.days}`).join('|');
+
+    return { count: urgent.length, hoursWindow, topTitle: top.title, topDays: top.days, message, sig };
+}
+
+function getStreakRiskAlert() {
+    const now = new Date();
+    if (now.getHours() < 18) return null;
+    if (typeof currentStreak !== 'function' || typeof progress !== 'object' || !progress) return null;
+
+    const today = mascotLocalYmd(now);
+    const studiedToday = Array.isArray(progress.studyDates) && progress.studyDates.includes(today);
+    const streak = currentStreak(today);
+    if (streak <= 0 || studiedToday) return null;
+
+    const minsLeft = Math.max(1, (23 * 60 + 59) - (now.getHours() * 60 + now.getMinutes()));
+    const hrs = Math.floor(minsLeft / 60);
+    const rem = minsLeft % 60;
+    let timeLeftText = '';
+    if (hrs > 0 && rem > 0) timeLeftText = `${hrs} giờ ${rem} phút`;
+    else if (hrs > 0) timeLeftText = `${hrs} giờ`;
+    else timeLeftText = `${minsLeft} phút`;
+
+    return {
+        streak,
+        timeLeftText,
+        message: `🔥 Chuỗi ${streak} ngày sắp mất trước 23:59 (còn ${timeLeftText}). Hoàn thành 1 phiên tập trung hoặc 5 câu Quiz để giữ chuỗi nhé!`,
+        sig: `st:${today}:${streak}`
+    };
+}
+
+function isMascotAlertDismissed(today, sig) {
+    if (!sig) return false;
+    const saved = storageGet(localStorage, MASCOT_DISMISS_KEY, null);
+    return Boolean(saved && saved.date === today && saved.sig === sig);
+}
+
+function dismissMascotBubbleToday() {
+    if (mascotCurrentAlertSig) {
+        storageSet(localStorage, MASCOT_DISMISS_KEY, {
+            date: mascotLocalYmd(),
+            sig: mascotCurrentAlertSig
+        });
+    }
+    const bubble = document.getElementById('mascotSpeechBubble');
+    if (bubble) bubble.hidden = true;
+}
+
+function handleMascotActionNavigate(pageId) {
+    dismissMascotBubbleToday();
+    navigateTo(pageId);
+}
+
+function renderMascotSpeechBubbleContent(bubble, dlAlert, streakAlert) {
+    bubble.textContent = '';
+
+    const head = document.createElement('div');
+    head.className = 'mascot-bubble-head';
+
+    const tag = document.createElement('span');
+    tag.className = 'mascot-bubble-tag';
+    tag.textContent = 'Lumi nhắc bạn';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'mascot-bubble-close';
+    closeBtn.setAttribute('aria-label', 'Ẩn thông báo hôm nay');
+    closeBtn.title = 'Ẩn hôm nay';
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', dismissMascotBubbleToday);
+
+    head.append(tag, closeBtn);
+    bubble.appendChild(head);
+
+    const list = document.createElement('div');
+    list.className = 'mascot-bubble-list';
+
+    if (streakAlert) {
+        const item = document.createElement('div');
+        item.className = 'mascot-bubble-item';
+
+        const p = document.createElement('p');
+        p.className = 'mascot-bubble-text';
+        p.textContent = streakAlert.message;
+
+        const actions = document.createElement('div');
+        actions.className = 'mascot-bubble-actions';
+
+        const focusBtn = document.createElement('button');
+        focusBtn.type = 'button';
+        focusBtn.className = 'mascot-bubble-cta';
+        focusBtn.textContent = 'Vào Góc tập trung';
+        focusBtn.addEventListener('click', () => handleMascotActionNavigate('focus-timer'));
+
+        const quizBtn = document.createElement('button');
+        quizBtn.type = 'button';
+        quizBtn.className = 'mascot-bubble-cta is-secondary';
+        quizBtn.textContent = 'Làm Quiz';
+        quizBtn.addEventListener('click', () => handleMascotActionNavigate('quiz'));
+
+        actions.append(focusBtn, quizBtn);
+        item.append(p, actions);
+        list.appendChild(item);
+    }
+
+    if (dlAlert) {
+        const item = document.createElement('div');
+        item.className = 'mascot-bubble-item';
+
+        const p = document.createElement('p');
+        p.className = 'mascot-bubble-text';
+        p.textContent = dlAlert.message;
+
+        const actions = document.createElement('div');
+        actions.className = 'mascot-bubble-actions';
+
+        const viewBtn = document.createElement('button');
+        viewBtn.type = 'button';
+        viewBtn.className = streakAlert ? 'mascot-bubble-cta is-secondary' : 'mascot-bubble-cta';
+        viewBtn.textContent = 'Xem công việc';
+        viewBtn.addEventListener('click', () => handleMascotActionNavigate('tasks-deadlines'));
+
+        actions.appendChild(viewBtn);
+        item.append(p, actions);
+        list.appendChild(item);
+    }
+
+    bubble.appendChild(list);
+}
+
+function refreshMascotAlerts() {
+    const dlAlert = getUpcomingDeadlineAlert();
+    const streakAlert = getStreakRiskAlert();
+    const hasAlert = Boolean(dlAlert || streakAlert);
+
+    const mood = mascotThinking
+        ? 'thinking'
+        : streakAlert
+            ? 'streak'
+            : dlAlert
+                ? 'deadline'
+                : 'idle';
+    applyMascotMood(mood);
+
+    const fab = document.getElementById('floatingChatFab');
+    if (fab) fab.classList.toggle('has-alert', hasAlert && !floatingChatOpen);
+
+    const badge = document.getElementById('mascotAlertBadge');
+    if (badge) {
+        if (!hasAlert) {
+            badge.hidden = true;
+            badge.classList.remove('is-streak');
+            badge.textContent = '';
+        } else if (dlAlert && streakAlert) {
+            badge.hidden = false;
+            badge.classList.remove('is-streak');
+            badge.textContent = String(dlAlert.count + 1);
+        } else if (dlAlert) {
+            badge.hidden = false;
+            badge.classList.remove('is-streak');
+            badge.textContent = String(dlAlert.count);
+        } else {
+            badge.hidden = false;
+            badge.classList.add('is-streak');
+            badge.textContent = '🔥';
+        }
+    }
+
+    const sig = [dlAlert ? dlAlert.sig : '', streakAlert ? streakAlert.sig : ''].filter(Boolean).join('+');
+    mascotCurrentAlertSig = sig;
+
+    const bubble = document.getElementById('mascotSpeechBubble');
+    if (!bubble) return;
+
+    const contextHidden = currentActivePage === 'socratic-ai' || Boolean(focusOverlayOpen) || Boolean(floatingChatOpen);
+    const today = mascotLocalYmd();
+    if (!hasAlert || contextHidden || isMascotAlertDismissed(today, sig)) {
+        bubble.hidden = true;
+        return;
+    }
+
+    bubble.classList.toggle('is-streak', Boolean(streakAlert));
+    bubble.classList.toggle('is-deadline', Boolean(dlAlert && !streakAlert));
+    renderMascotSpeechBubbleContent(bubble, dlAlert, streakAlert);
+    bubble.hidden = false;
+}
+
+function initMascotSystem() {
+    applyMascotMood('idle');
+    if (!mascotEventsBound) {
+        mascotEventsBound = true;
+        onEvent('progressChanged', () => refreshMascotAlerts());
+        onEvent('focusDone', () => refreshMascotAlerts());
+        onEvent('dataCleared', () => refreshMascotAlerts());
+        onEvent('loggedIn', () => refreshMascotAlerts());
+    }
+    if (!mascotAlertInterval) {
+        mascotAlertInterval = setInterval(refreshMascotAlerts, 60000);
+    }
+    refreshMascotAlerts();
+}
+
 function syncFloatingChatVisibility(pageId = currentActivePage) {
     const fab = document.getElementById('floatingChatFab');
     const panel = document.getElementById('floatingChatPanel');
@@ -2530,6 +2981,7 @@ function syncFloatingChatVisibility(pageId = currentActivePage) {
         inp.placeholder = 'Hỏi bài, giải thích kiến thức hoặc nhờ điều chỉnh lịch học...';
     }
     if (panel) panel.classList.toggle('open', floatingChatOpen && !shouldHide);
+    refreshMascotAlerts();
 }
 
 function openFloatingChat() {
@@ -2539,6 +2991,7 @@ function openFloatingChat() {
     const fab = document.getElementById('floatingChatFab');
     if (panel) panel.classList.add('open');
     if (fab) fab.setAttribute('aria-expanded', 'true');
+    refreshMascotAlerts();
     scrollChatToBottom('floatingChatBox');
     const inp = document.getElementById('floatingChatInput');
     if (inp) setTimeout(() => inp.focus(), 40);
@@ -2555,6 +3008,7 @@ function closeFloatingChat(restoreFocus = false) {
             try { fab.focus({ preventScroll: true }); } catch (e) { fab.focus(); }
         }
     }
+    refreshMascotAlerts();
 }
 
 function toggleFloatingChat() {
@@ -3083,6 +3537,8 @@ async function submitChatPrompt(promptText, opts = {}) {
 
     const sendBtn = opts.sendBtn || document.querySelector('.chat-input-bar button[type="submit"]');
     chatBusy = true;
+    mascotThinking = true;
+    refreshMascotAlerts();
     if (sendBtn) sendBtn.disabled = true;
     if (attachedImgs.length) clearPendingChatImage();
 
@@ -3232,6 +3688,8 @@ async function submitChatPrompt(promptText, opts = {}) {
         if (loadingFloat) loadingFloat.textContent = errText;
     } finally {
         chatBusy = false;
+        mascotThinking = false;
+        refreshMascotAlerts();
         if (sendBtn) sendBtn.disabled = false;
         updatePromptSuggestionsVisibility();
         scrollChatToBottom('chatBox');
@@ -3369,7 +3827,7 @@ function renderSubjectPriorityList() {
     if (!list.length) {
         const empty = document.createElement('div');
         empty.className = 'priority-empty';
-        empty.textContent = 'Chưa có môn học nào trong Thời khóa biểu hoặc Bài tập.';
+        empty.textContent = 'Chưa có lĩnh vực / môn nào trong Lịch cố định hoặc Công việc.';
         container.appendChild(empty);
         return;
     }
@@ -3574,7 +4032,7 @@ async function runScheduleAlgorithm(opts = {}) {
     const { apiPayload } = buildSchedulePayload(uiState);
 
     if (apiPayload.deadlines.length === 0) {
-        showToast('Hãy thêm ít nhất một bài tập ở mục Bài tập & Hạn nộp trước nhé.', 'warning');
+        showToast('Hãy thêm ít nhất một công việc ở mục Công việc & Hạn chót trước nhé.', 'warning');
         return;
     }
 
@@ -3590,13 +4048,13 @@ async function runScheduleAlgorithm(opts = {}) {
     try {
         data = await postJSON('/api/schedule', apiPayload);
     } catch (err) {
-        showToast('Không tạo được lịch học: ' + err.message, 'error');
+        showToast('Không tạo được lịch trình: ' + err.message, 'error');
         return;
     } finally {
         if (runBtn) {
             runBtn.disabled = false;
             runBtn.classList.remove('is-loading');
-            runBtn.textContent = prevText || 'Tạo lịch học cho tôi';
+            runBtn.textContent = prevText || 'Xếp lịch cho tôi';
         }
     }
 
@@ -3615,7 +4073,7 @@ async function runScheduleAlgorithm(opts = {}) {
     if (state.scheduleResult.length > 0) {
         emit('scheduleGenerated');
         refreshDashboardAndAnalytics();
-        showToast(`Đã tạo xong lịch tự học (${state.scheduleResult.length} buổi)!`, 'success');
+        showToast(`Đã xếp xong lịch (${state.scheduleResult.length} phiên)!`, 'success');
         if (warnings.length > 0) {
             showToast(warnings[0], 'warning');
         }
@@ -3626,7 +4084,7 @@ async function runScheduleAlgorithm(opts = {}) {
         if (warnings.length > 0) {
             showToast(warnings[0], 'warning');
         } else {
-            showToast('Chưa xếp được buổi tự học nào. Hãy kiểm tra lại hạn nộp và giờ trống.', 'warning');
+            showToast('Chưa xếp được phiên nào. Hãy kiểm tra lại hạn chót và giờ trống.', 'warning');
         }
     }
 }
@@ -3642,7 +4100,7 @@ function renderWeekRescheduleBar() {
     bar.style.display = 'flex';
     const txt = document.createElement('span');
     if (pendingManualEdits > 0) {
-        txt.innerHTML = `Đã chỉnh tay <strong>${pendingManualEdits}</strong> buổi tự học (giữ nguyên các buổi đã ghim).`;
+        txt.innerHTML = `Đã chỉnh tay <strong>${pendingManualEdits}</strong> phiên (giữ nguyên các phiên đã ghim).`;
     } else {
         txt.textContent = 'Đã gỡ khung giờ bận — bấm "Xếp lại phần còn lại" để tận dụng khoảng trống mới.';
     }
@@ -3753,7 +4211,7 @@ function syncSessionModalMetaAndPin(s) {
             pinBtn.style.display = 'inline-flex';
             pinBtn.classList.toggle('is-pinned', pinned);
             pinBtn.setAttribute('aria-pressed', String(pinned));
-            const label = pinned ? 'Bỏ ghim buổi học' : 'Ghim buổi học này';
+            const label = pinned ? 'Bỏ ghim phiên' : 'Ghim phiên này';
             pinBtn.title = label;
             pinBtn.setAttribute('aria-label', label);
         }
@@ -3823,13 +4281,13 @@ function toggleSessionPinFromModal() {
     refreshDashboardAndAnalytics();
     emit('scheduleUpdated');
     if (typeof renderWeek === 'function') renderWeek();
-    showToast(nextLocked ? 'Đã ghim buổi học' : 'Đã bỏ ghim buổi học', nextLocked ? 'success' : 'info');
+    showToast(nextLocked ? 'Đã ghim phiên làm việc' : 'Đã bỏ ghim phiên làm việc', nextLocked ? 'success' : 'info');
 }
 
 function openSessionDetailModal(sessionId) {
     const s = findScheduleSessionById(sessionId);
     if (!s) {
-        showToast('Không tìm thấy thông tin buổi tự học này.', 'warning');
+        showToast('Không tìm thấy thông tin phiên này.', 'warning');
         return;
     }
     activeModalSessionId = s.session_id;
@@ -3841,9 +4299,9 @@ function openSessionDetailModal(sessionId) {
     const unmarkBtn = document.getElementById('sessionModalUnmarkBtn');
     const startBtn = document.getElementById('sessionModalStartBtn');
 
-    if (titleEl) titleEl.textContent = s.task_title || s['Nội dung'] || 'Buổi tự học';
+    if (titleEl) titleEl.textContent = s.task_title || s['Nội dung'] || 'Lịch tự xếp';
     if (subjEl) {
-        subjEl.textContent = s.subject ? `Môn: ${s.subject}` : '';
+        subjEl.textContent = s.subject ? `Lĩnh vực: ${s.subject}` : '';
         subjEl.style.display = s.subject ? 'block' : 'none';
     }
 
@@ -3891,7 +4349,7 @@ function renderSessionEditSlot(s) {
 
     const title = document.createElement('div');
     title.style.cssText = 'font-family:var(--font-heading); font-size:0.84rem; font-weight:700; color:var(--text-primary); margin-bottom:10px;';
-    title.textContent = 'Chỉnh giờ buổi học';
+    title.textContent = 'Chỉnh giờ phiên';
     slot.appendChild(title);
 
     const grid = document.createElement('div');
@@ -3902,7 +4360,7 @@ function renderSessionEditSlot(s) {
     fDate.style.gridColumn = '1 / -1';
     const lDate = document.createElement('label');
     lDate.setAttribute('for', 'sessionEditDate');
-    lDate.textContent = 'Ngày học';
+    lDate.textContent = 'Ngày';
     const iDate = document.createElement('input');
     iDate.type = 'date';
     iDate.id = 'sessionEditDate';
@@ -3982,7 +4440,7 @@ function renderSessionEditSlot(s) {
     const saveBtn = document.createElement('button');
     saveBtn.type = 'button';
     saveBtn.className = 'btn-dark-pill session-edit-save-btn';
-    saveBtn.textContent = 'Lưu thay đổi buổi học';
+    saveBtn.textContent = 'Lưu thay đổi';
     saveBtn.onclick = () => saveSessionManualEdit();
     slot.appendChild(saveBtn);
 
@@ -4165,8 +4623,8 @@ function saveSessionManualEdit() {
     if (typeof renderWeek === 'function') renderWeek();
     showToast(
         autoExpandedRange
-            ? 'Đã lưu buổi học & mở rộng lưới tuần sang 05:00–24:00!'
-            : (isLocked ? 'Đã cập nhật & ghim buổi tự học!' : 'Đã cập nhật buổi tự học!'),
+            ? 'Đã lưu thay đổi & mở rộng lưới tuần sang 05:00–24:00!'
+            : (isLocked ? 'Đã cập nhật & ghim phiên!' : 'Đã cập nhật phiên!'),
         'success'
     );
     if (check.warning) showToast(check.warning, 'warning');
@@ -4521,7 +4979,7 @@ function showNextSessionBanner(completedSession, nextSession) {
 
         actions.append(goBtn, laterBtn);
     } else {
-        sub.textContent = 'Bạn đã hoàn thành toàn bộ buổi tự học trong ngày hôm nay!';
+        sub.textContent = 'Bạn đã hoàn thành toàn bộ lịch trong ngày hôm nay!';
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'btn-dark-pill btn-sm';
@@ -4584,7 +5042,7 @@ function renderFocusTargetSlot(slotEl, activeSession) {
         pill.className = 'focus-target-pill is-active';
         const txt = document.createElement('span');
         txt.className = 'focus-target-pill-text';
-        const title = activeSession.task_title || activeSession['Nội dung'] || 'Buổi tự học';
+        const title = activeSession.task_title || activeSession['Nội dung'] || 'Lịch tự xếp';
         const slot = activeSession['Khung giờ'] ? ` · ${activeSession['Khung giờ']}` : '';
         setBtnIconLabel(txt, 'pin', `${title}${slot}`, 13);
         txt.title = `${title}${slot}`;
@@ -5972,6 +6430,7 @@ function applySessionUI() {
     }
     syncAccountMenuUI();
     syncDisplayNameAcrossUI();
+    refreshMascotAlerts();
 }
 
 function startRenameDisplayName(event) {
@@ -6561,6 +7020,7 @@ async function loadFromSupabase(opts = {}) {
             saveLocalNow();
             recordLastSyncTime(state.session);
             refreshDashboardAndAnalytics();
+            refreshMascotAlerts();
             if (!silent) showToast('Đã tải lại dữ liệu thành công!', 'success');
         } else if (!silent) {
             showToast('Lỗi khi tải: ' + data.error, 'error');

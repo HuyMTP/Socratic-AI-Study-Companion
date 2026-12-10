@@ -3,7 +3,7 @@
 //   xám = giờ học trên trường (từ bảng thời khóa biểu), xanh = buổi tự học do thuật toán xếp
 // Chạy sau app.js
 // ============================================================
-PAGE_META['week'] = { category: 'Kế hoạch', title: 'Lịch học & Bài tập' };
+PAGE_META['week'] = { category: 'Kế hoạch', title: 'Lịch trình & Công việc' };
 
 const WEEK_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const PX_PER_MIN = 0.8;
@@ -85,7 +85,7 @@ function weekBlocks(monday) {
             cols[idx].push({
                 start: s,
                 end: e,
-                title: row['Nội dung'] || row.task_title || 'Buổi tự học',
+                title: row['Nội dung'] || row.task_title || 'Lịch tự xếp',
                 sub: row.subject || '',
                 kind: 'study',
                 sessionId: row.session_id || '',
