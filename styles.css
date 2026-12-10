@@ -4029,7 +4029,7 @@ body.focus-overlay-open {
 
 .toast-container {
     position: fixed;
-    bottom: 24px;
+    top: 76px;
     right: 24px;
     display: flex;
     flex-direction: column;
@@ -4304,7 +4304,7 @@ body.focus-overlay-open {
     }
     .today-progress-bar { gap: 8px 12px; }
 
-    .page-container { padding: 16px 14px calc(56px + env(safe-area-inset-bottom)); }
+    .page-container { padding: 16px 14px calc(92px + env(safe-area-inset-bottom)); }
     .topbar { padding: 10px 14px; gap: 8px; }
     .topbar-right { gap: 6px; }
     .topbar-right .btn-white-pill { padding: 8px 12px; font-size: 0.8rem; }
@@ -4404,6 +4404,8 @@ body.focus-overlay-open {
     .view-tabs {
         display: flex;
         flex-wrap: nowrap;
+        gap: 2px;
+        padding: 3px;
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
         scrollbar-width: none;
@@ -4413,8 +4415,8 @@ body.focus-overlay-open {
     .view-tab {
         flex: 1 0 auto;
         white-space: nowrap;
-        padding: 8px 12px;
-        font-size: 0.82rem;
+        padding: 8px 9px;
+        font-size: 0.78rem;
         text-align: center;
         display: inline-flex;
         align-items: center;
@@ -4477,6 +4479,7 @@ body.focus-overlay-open {
     }
 
     .toast-container {
+        top: auto;
         left: 14px;
         right: 14px;
         bottom: calc(14px + env(safe-area-inset-bottom));
@@ -4644,6 +4647,20 @@ body.focus-overlay-open {
     align-items: center;
     gap: 4px;
     white-space: nowrap;
+}
+.week-block-short {
+    padding: 4px 8px 4px 10px;
+}
+.week-block-short .week-block-title {
+    white-space: nowrap;
+    line-height: 1.2;
+}
+.week-block-short .week-block-time {
+    margin-top: 1px;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .week-block-title {
     font-weight: 700;

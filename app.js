@@ -5077,7 +5077,7 @@ async function runScheduleAlgorithm(opts = {}) {
         if (runBtn) {
             runBtn.disabled = false;
             runBtn.classList.remove('is-loading');
-            runBtn.textContent = prevText || 'Xếp lịch cho tôi';
+            runBtn.textContent = prevText || 'Bắt đầu xếp lịch';
         }
     }
 

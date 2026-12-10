@@ -228,10 +228,12 @@ function renderWeek() {
             const study = b.kind === 'study';
             const blocked = b.kind === 'blocked';
             const isCompact = (study || blocked) && (clampedEnd - clampedStart) <= 45;
+            const isShort = !isCompact && (clampedEnd - clampedStart) <= 75;
             div.className = 'week-block ' + (study ? 'week-block-study' : (blocked ? 'week-block-blocked' : 'week-block-class'))
                 + (study && b.completed ? ' is-completed' : (study && b.loggedMin > 0 ? ' is-inprogress' : ''))
                 + (study && b.locked && !b.completed ? ' is-locked' : '')
-                + (isCompact ? ' week-block-compact' : '');
+                + (isCompact ? ' week-block-compact' : '')
+                + (isShort ? ' week-block-short' : '');
             div.style.top = `${top}px`;
             div.style.height = `${h}px`;
 
