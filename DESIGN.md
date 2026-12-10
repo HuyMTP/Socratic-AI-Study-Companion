@@ -2,7 +2,7 @@
 
 > **Surface Mode:** Operate Mode (task-focused study workspace: clarity, speed, restrained accent, calm paper ergonomics).
 > **Design System Name:** Warm Paper EdTech
-> **Stylesheet Entry:** `/static/styles.css?v=2` (root `styles.css`, served via `STATIC_FILES` in `app.py`)
+> **Stylesheet Entry:** `/static/styles.css?v=4` (root `styles.css`, served via `STATIC_FILES` in `app.py`)
 
 ---
 
@@ -13,8 +13,8 @@ All surface, border, text, and state colors are defined strictly inside `:root[d
 ### Light Mode (Warm Paper)
 | Token | Value | Role |
 |---|---|---|
-| `--bg-base` | `#FBF9F5` | Page canvas |
-| `--bg-sidebar` | `#F3EFE6` | Navigation rail |
+| `--bg-base` | `#F5F1E8` | Page canvas |
+| `--bg-sidebar` | `#EFEAE0` | Navigation rail |
 | `--bg-surface` | `#FFFFFF` | Cards, modals, tables |
 | `--bg-elevated` | `#F6F2EA` | Inputs, subtle fills, chips |
 | `--border-subtle` / `--border-hover` | `#E5DFD3` / `#CFC6B4` | Hairline separation |
@@ -73,6 +73,10 @@ All surface, border, text, and state colors are defined strictly inside `:root[d
   - `#floatingChatPanel` restores focus to `#floatingChatFab` when closed via `×` or `Esc`.
   - Editable table cells in `table.finto-table` display a high-contrast inset ring (`box-shadow: inset 0 0 0 2px var(--primary)`) on `:focus-visible`.
 - **Loading States:** `#quizLoading` uses `.quiz-skeleton` placeholder blocks instead of static empty text; `#runScheduleBtn` and `#quizStartBtn` apply `.is-loading` during async API requests.
+- **Visual Depth & Hierarchy:**
+  - Dashboard `#todayCard` uses `--shadow-md` elevation and a vertical divider separating Today's Sessions and Upcoming Deadlines; the 3 `.today-summary-card` tiles feature `.today-summary-icon` (`--primary-soft`) badges.
+  - Weekly Calendar blocks render an inner rounded vertical accent bar (`::before`) colored by role (`.week-block-class`, `.week-block-study`, `.is-locked`, `.is-completed`), and today's column header renders `.week-day-badge`.
+  - Pomodoro rings (`.focus-ring-svg`) use `8.5px` round-capped strokes with the phase label positioned above `#pomoDigits` inside the ring center.
 - **Reduced Motion:** `@media (prefers-reduced-motion: reduce)` disables transform hover lifts, skeleton pulses, entrance keyframe animations, and `scroll-behavior: smooth` while preserving crisp `80ms` state color transitions. JS `prefersReducedMotion()` disables `canvas-confetti` bursts automatically.
 
 ---

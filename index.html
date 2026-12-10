@@ -24,7 +24,7 @@
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3/dist/purify.min.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js" defer></script>
-    <link rel="stylesheet" href="/static/styles.css?v=3">
+    <link rel="stylesheet" href="/static/styles.css?v=4">
 </head>
 <body>
 <a href="#main-content" class="skip-link">Bỏ qua đến nội dung chính</a>
@@ -245,17 +245,32 @@
 
                 <div class="today-summary-grid">
                     <div class="today-summary-card" role="button" tabindex="0" onclick="openMaterialsDrawer()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openMaterialsDrawer();}">
-                        <div class="stat-label">Tài liệu đã nạp</div>
+                        <div class="today-summary-head">
+                            <div class="stat-label">Tài liệu đã nạp</div>
+                            <span class="today-summary-icon" aria-hidden="true">
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h7a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-7a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h8z"/></svg>
+                            </span>
+                        </div>
                         <div id="dashDocCount" class="stat-value">0</div>
                         <div class="card-caption" style="margin:0;">Bấm để mở Tài liệu học</div>
                     </div>
                     <div class="today-summary-card" role="button" tabindex="0" onclick="navigateTo('quiz')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('quiz');}">
-                        <div class="stat-label">Quiz đã làm hôm nay</div>
+                        <div class="today-summary-head">
+                            <div class="stat-label">Quiz đã làm hôm nay</div>
+                            <span class="today-summary-icon" aria-hidden="true">
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="9 12 11 14 15 10"/></svg>
+                            </span>
+                        </div>
                         <div id="dashQuizTodayCount" class="stat-value">0</div>
                         <div id="dashQuizTodayCaption" class="card-caption" style="margin:0;">Mục tiêu 3 quiz mỗi ngày</div>
                     </div>
                     <div class="today-summary-card" role="button" tabindex="0" onclick="navigateTo('quiz')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();navigateTo('quiz');}">
-                        <div class="stat-label">Cấp độ kiến thức</div>
+                        <div class="today-summary-head">
+                            <div class="stat-label">Cấp độ kiến thức</div>
+                            <span class="today-summary-icon" aria-hidden="true">
+                                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                            </span>
+                        </div>
                         <div id="dashKnowledgeBody" style="margin-top:8px;"></div>
                     </div>
                 </div>
@@ -427,8 +442,8 @@
                             <circle id="pomoRingProgress" class="focus-ring-progress" cx="120" cy="120" r="108"/>
                         </svg>
                         <div class="focus-ring-center">
-                            <div id="pomoDigits" class="pomo-digits">25:00</div>
                             <div id="pomoPhaseBadge" class="pomo-phase-label">TẬP TRUNG</div>
+                            <div id="pomoDigits" class="pomo-digits">25:00</div>
                         </div>
                     </div>
 
@@ -875,8 +890,8 @@
                 <circle id="focusOverlayRingProgress" class="focus-ring-progress" cx="120" cy="120" r="108"/>
             </svg>
             <div class="focus-ring-center">
-                <div id="focusOverlayDigits" class="pomo-digits">25:00</div>
                 <div id="focusOverlayPhase" class="pomo-phase-label">TẬP TRUNG</div>
+                <div id="focusOverlayDigits" class="pomo-digits">25:00</div>
             </div>
         </div>
 

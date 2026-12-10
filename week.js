@@ -130,8 +130,11 @@ function renderWeek() {
         const d = new Date(monday); d.setDate(d.getDate() + i);
         const isToday = d.getTime() === today.getTime();
         const h = document.createElement('div');
-        h.style.cssText = `text-align:center; padding:10px 0; font-size:0.84rem; font-weight:700; border-bottom:1px solid var(--border-subtle);${isToday ? ' color:var(--primary);' : ' color:var(--text-secondary);'}`;
-        h.textContent = `${name} ${fmtDM(d)}`;
+        h.className = 'week-day-header' + (isToday ? ' is-today' : '');
+        const badge = document.createElement('span');
+        badge.className = 'week-day-badge';
+        badge.textContent = `${name} ${fmtDM(d)}`;
+        h.appendChild(badge);
         grid.appendChild(h);
     });
 
@@ -195,7 +198,7 @@ function renderWeek() {
                 div.appendChild(line);
             } else {
                 const t = document.createElement('div');
-                t.style.fontWeight = '700';
+                t.className = 'week-block-title';
                 if (study && typeof uiSvg === 'function') {
                     if (b.completed) t.append(uiSvg('check', 11), document.createTextNode(' '));
                     else if (b.locked) t.append(uiSvg('pin', 11), document.createTextNode(' '));
@@ -203,7 +206,7 @@ function renderWeek() {
                 t.appendChild(document.createTextNode(b.title));
                 div.appendChild(t);
                 const s = document.createElement('div');
-                s.style.cssText = 'opacity:0.85; font-variant-numeric:tabular-nums;';
+                s.className = 'week-block-time';
                 const progressSuffix = study
                     ? (b.completed ? ' · Đã xong' : (b.loggedMin > 0 ? ` · ${b.loggedMin}/${b.durationMin}p` : ''))
                     : (b.sub ? ' · ' + b.sub : '');

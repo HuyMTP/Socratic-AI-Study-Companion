@@ -112,7 +112,8 @@ function daysUntil(dueText) {
 
 function todaySection(title) {
     const wrap = makeEl('div', undefined, 'margin-bottom:0;');
-    wrap.appendChild(makeEl('div', title, "font-family:var(--font-heading); font-size:0.76rem; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color:var(--primary); margin-bottom:8px;"));
+    wrap.className = 'today-section-col';
+    wrap.appendChild(makeEl('div', title, "font-family:var(--font-heading); font-size:0.76rem; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color:var(--primary); margin-bottom:10px;"));
     return wrap;
 }
 function todayLine(text, muted) {
