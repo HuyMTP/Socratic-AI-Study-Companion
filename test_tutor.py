@@ -20,6 +20,7 @@ from app import (
     _extract_docx_blocks,
     _extract_pptx_shapes,
     _extract_topic_key,
+    _prepare_chat_with_state,
     _validate_chat_image,
     _validate_chat_images,
     advance_tutor_state,
@@ -728,3 +729,44 @@ def test_advance_tutor_state_does_not_leak_quiz_error_prompt_into_suggest():
     assert suggest3 is not None
     assert suggest3["topic"] == ""
     assert suggest3["label"] == "Ôn nhanh 5 câu Quiz theo nội dung vừa trao đổi"
+
+
+def test_prompt_forbids_inline_quiz_questions_and_in_active_quiz_suppresses_cta():
+    # 1) Proactive review và beg_limit đều phải cấm AI tự viết/liệt kê danh sách câu hỏi Quiz
+    p_pro = build_system_prompt(
+        MODES[0],
+        LEVELS[1],
+        "",
+        tutor_state={"hint_level": 0, "beg_streak": 0, "topic_key": "TTL IPv4", "academic_turns": 4, "quiz_suggested_at": 4},
+        intent="specific_question",
+        suggest_quiz={"show": True, "reason": "proactive_review", "topic": "TTL IPv4", "label": "Ôn nhanh 5 câu Quiz về TTL IPv4"},
+    )
+    assert "TUYỆT ĐỐI KHÔNG" in p_pro
+    assert "liệt kê" in p_pro
+    assert "thẻ gợi ý bên dưới" in p_pro
+
+    p_beg = build_system_prompt(
+        MODES[0],
+        LEVELS[1],
+        "",
+        tutor_state={"hint_level": 4, "beg_streak": 5, "topic_key": "TTL IPv4", "academic_turns": 4, "quiz_suggested_at": 0},
+        intent="beg_answer",
+        suggest_quiz={"show": True, "reason": "beg_limit", "topic": "TTL IPv4", "label": "Ôn nhanh 5 câu Quiz về TTL IPv4"},
+    )
+    assert "TUYỆT ĐỐI KHÔNG" in p_beg
+    assert "liệt kê" in p_beg
+
+    # 2) Khi đang làm dở bài Quiz (in_active_quiz=True) -> không sinh suggest_quiz, không nhắc thẻ bên dưới, không đốt cooldown
+    req = ChatPayload(
+        mode=MODES[0],
+        level=LEVELS[1],
+        context_text="Tài liệu TTL",
+        messages=[{"role": "user", "content": "TTL giảm về 0 thì router làm gì?"}],
+        tutor_state={"hint_level": 0, "beg_streak": 0, "topic_key": "TTL", "academic_turns": 3, "quiz_suggested_at": 0},
+        in_active_quiz=True,
+    )
+    sys_prompt, _, err, next_state, suggest_quiz, _, _, _ = _prepare_chat_with_state(req)
+    assert err == ""
+    assert suggest_quiz is None
+    assert "thẻ gợi ý bên dưới" not in sys_prompt
+    assert next_state["quiz_suggested_at"] == 0
