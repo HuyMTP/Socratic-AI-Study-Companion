@@ -26,7 +26,7 @@
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js" defer></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
     <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" defer></script>
-    <link rel="stylesheet" href="/static/styles.css?v=8">
+    <link rel="stylesheet" href="/static/styles.css?v=10">
 </head>
 <body>
 <a href="#main-content" class="skip-link">Bỏ qua đến nội dung chính</a>
@@ -416,11 +416,13 @@
                         </div>
                     </div>
 
-                    <!-- 4. Thứ tự ưu tiên lĩnh vực -->
+                    <!-- 4. Thứ tự ưu tiên mức độ quan trọng -->
                     <div class="scheduler-group">
-                        <h2 class="step-title">4. Ưu tiên lĩnh vực</h2>
+                        <h2 class="step-title">4. Ưu tiên mức độ quan trọng</h2>
                         <div id="subjectPriorityList" class="priority-list"></div>
                     </div>
+
+                    <div id="schedulerLiveSummary" class="scheduler-live-summary" aria-live="polite"></div>
 
                     <button type="button" id="runScheduleBtn" class="btn-white-pill" style="width:100%; margin-top:22px; min-height:46px;" onclick="runScheduleAlgorithm()">
                         Xếp lịch cho tôi
@@ -566,11 +568,15 @@
                         </div>
                         <label id="quizTopicLabel" for="quizTopic" class="field-label">Chủ đề muốn tập trung (không bắt buộc)</label>
                         <input id="quizTopic" class="finto-input" placeholder="Ví dụ: co giãn của cầu" maxlength="120">
+                        <div id="quizTopicChips" class="quiz-topic-chips" hidden aria-label="Gợi ý chủ đề nhanh"></div>
                         <label id="quizWeakWrap" class="quiz-weak-toggle" for="quizFocusWeak" style="display:none;">
                             <input type="checkbox" id="quizFocusWeak" checked>
                             <span id="quizWeakSummary" class="quiz-weak-text"></span>
                         </label>
-                        <p id="quizLevelInfo" class="card-caption" style="margin-top:12px;"></p>
+                        <div class="quiz-lumi-hint">
+                            <span id="quizLumiAvatar" class="quiz-lumi-avatar" aria-hidden="true"></span>
+                            <p id="quizLevelInfo" class="card-caption"></p>
+                        </div>
                         <button type="button" id="quizStartBtn" class="btn-white-pill" style="width:100%; margin-top:20px;" onclick="startQuiz()">Bắt đầu làm Quiz</button>
                     </div>
 
@@ -589,6 +595,9 @@
 
                     <div id="quizRun" class="finto-card" style="display:none;">
                         <div id="quizProgressText" class="section-tag"></div>
+                        <div class="quiz-progress-track" aria-hidden="true">
+                            <div id="quizProgressBarFill" class="quiz-progress-fill"></div>
+                        </div>
                         <h2 id="quizQuestionText" class="card-title" style="font-size:1.15rem; line-height:1.5; margin-bottom:18px;"></h2>
                         <div id="quizOptions"></div>
                         <div id="quizFeedback" style="display:none; background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:14px 16px; margin-top:8px;"></div>
@@ -994,9 +1003,9 @@
 <div id="toastBox" class="toast-container" aria-live="polite"></div>
 
 <!-- ==================== JAVASCRIPT LOGIC ==================== -->
-<script src="/static/app.js?v=8" defer></script>
+<script src="/static/app.js?v=10" defer></script>
 <script src="/static/progress.js?v=2" defer></script>
-<script src="/static/quiz.js?v=4" defer></script>
+<script src="/static/quiz.js?v=5" defer></script>
 <script src="/static/week.js?v=3" defer></script>
 </body>
 </html>

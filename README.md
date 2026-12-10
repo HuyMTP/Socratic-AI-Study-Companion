@@ -30,7 +30,7 @@ Thay vì trả lời thẳng đáp án hay để AI tự bịa khung giờ rời
 
 ### 2. Xếp lịch tự học MCMF & Lịch tuần tương tác
 - **Thuật toán Min-Cost Max-Flow (MCMF):** Cài đặt bằng *Successive Shortest Path + Dijkstra + Johnson Potentials* với hàm chi phí lồi theo bậc tải mỗi ngày (`_daily_load_edge_cost`) nhằm tạo hiệu ứng giãn cách (*Spacing Effect*), hạn chế dồn bài sát hạn.
-- **Thứ tự ưu tiên ràng buộc rõ ràng:** `Buổi đã hoàn thành & Buổi đã ghim (locked_sessions)` > `Khung giờ bận (blocked_slots)` > `Tối ưu MCMF`. Bảo đảm thời gian nghỉ `break_minutes` (`5 / 15 / 30` phút) giữa các ca, không cắt vụn ca làm việc qua mốc `12:00` / `18:00`, hỗ trợ nhiều khung giờ ưu tiên (`Sáng`, `Chiều`, `Tối`) và mục **Ưu tiên lĩnh vực**.
+- **Thứ tự ưu tiên ràng buộc rõ ràng:** `Buổi đã hoàn thành & Buổi đã ghim (locked_sessions)` > `Khung giờ bận (blocked_slots)` > `Tối ưu MCMF`. Bảo đảm thời gian nghỉ `break_minutes` (`5 / 15 / 30` phút) giữa các ca, không cắt vụn ca làm việc qua mốc `12:00` / `18:00`, hỗ trợ nhiều khung giờ ưu tiên (`Sáng`, `Chiều`, `Tối`) và mục **Ưu tiên mức độ quan trọng**.
 - **Lịch tuần trực quan & chỉnh tay an toàn:**
   - Hiển thị song song **Lịch cố định**, **Lịch tự xếp**, phiên đã hoàn thành và **khối `Bận`** (sọc chéo viền nét đứt — **bấm 1 chạm để gỡ chặn** và xếp lại phần còn lại).
   - Bấm vào phiên trên lịch để mở modal chi tiết: bắt đầu tập trung ngay, điểm danh hoàn thành nhanh, bật/tắt **Ghim phiên** ngay cạnh tiêu đề, hoặc chỉnh Ngày / Giờ bắt đầu / Thời lượng linh hoạt trong `05:00–24:00` (kèm cảnh báo mềm khi làm việc quá sớm hoặc quá khuya).

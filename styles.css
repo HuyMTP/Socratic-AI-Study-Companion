@@ -1215,9 +1215,35 @@ button svg {
 }
 
 /* ==================== AI SCHEDULER (TẠO LỊCH TỰ HỌC) ==================== */
+#page-quiz .page-header,
+#page-ai-scheduler .page-header {
+    max-width: 720px;
+    margin-left: auto;
+    margin-right: auto;
+}
 .scheduler-single {
-    max-width: 640px;
+    max-width: 720px;
     margin: 0 auto;
+}
+.scheduler-live-summary {
+    margin-top: 18px;
+    margin-bottom: -6px;
+    padding: 11px 14px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.86rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+}
+.scheduler-live-summary svg {
+    width: 16px;
+    height: 16px;
+    color: var(--primary);
+    flex-shrink: 0;
 }
 .scheduler-group {
     padding-bottom: 18px;
@@ -1796,8 +1822,87 @@ button svg {
 
 /* ==================== QUIZ (1 CỘT TRUNG TÂM) ==================== */
 .quiz-single {
-    max-width: 640px;
+    max-width: 720px;
     margin: 0 auto;
+}
+.review-strip-done-icon {
+    display: inline-flex;
+    align-items: center;
+    color: var(--success);
+    flex-shrink: 0;
+}
+.quiz-topic-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+.quiz-topic-chips[hidden] {
+    display: none !important;
+}
+.quiz-topic-chip {
+    min-height: 34px;
+    padding: 5px 12px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-elevated);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+@media (hover: hover) {
+    .quiz-topic-chip:hover {
+        border-color: var(--primary);
+        color: var(--primary);
+        background: var(--primary-soft);
+    }
+}
+.quiz-topic-chip.is-active {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary);
+}
+.quiz-lumi-hint {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+}
+.quiz-lumi-hint .card-caption {
+    margin: 0;
+    line-height: 1.45;
+}
+.quiz-lumi-avatar {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: var(--mascot-fab-bg);
+    border: 1px solid var(--mascot-fab-border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.quiz-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: var(--radius-pill);
+    background: var(--track-bg);
+    overflow: hidden;
+    margin: 8px 0 16px;
+}
+.quiz-progress-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: var(--radius-pill);
+    background: var(--primary);
+    transition: width 0.28s ease;
 }
 .review-strip {
     background: var(--bg-surface);
@@ -1942,6 +2047,9 @@ button svg {
         transform: translateY(-2px);
         filter: brightness(1.06);
     }
+    .floating-chat-fab:hover .mascot-flame-svg {
+        animation: mascotHoverBounce 0.48s ease;
+    }
 }
 .floating-chat-fab.has-alert {
     animation: mascotNudge 2.8s ease-in-out infinite;
@@ -1963,6 +2071,106 @@ button svg {
 }
 .mascot-flame-svg {
     display: block;
+    overflow: visible;
+}
+.mascot-flame-body {
+    transform-origin: 32px 54px;
+}
+.mascot-flame-inner {
+    transform-origin: 32px 51px;
+}
+.mascot-eyes {
+    transform-origin: 32px 36px;
+}
+.mascot-spark-1 {
+    transform-origin: 48px 14px;
+}
+.mascot-spark-2 {
+    transform-origin: 53.5px 9px;
+}
+.mascot-tear {
+    transform-origin: 49px 29px;
+}
+
+.mascot-flame-svg.is-idle .mascot-flame-body {
+    animation: mascotFlameIdle 2.6s ease-in-out infinite;
+}
+.mascot-flame-svg.is-idle .mascot-flame-inner {
+    animation: mascotInnerFlicker 2.1s ease-in-out infinite;
+}
+.mascot-flame-svg.is-idle .mascot-eyes {
+    animation: mascotBlink 4.2s ease-in-out infinite;
+}
+
+.mascot-flame-svg.is-thinking .mascot-flame-body {
+    animation: mascotThinkSway 1.8s ease-in-out infinite;
+}
+.mascot-flame-svg.is-thinking .mascot-spark-1 {
+    animation: mascotSparkPulse 1.2s ease-in-out infinite;
+}
+.mascot-flame-svg.is-thinking .mascot-spark-2 {
+    animation: mascotSparkPulse 1.2s ease-in-out 0.35s infinite;
+}
+
+.mascot-flame-svg.is-streak .mascot-flame-body {
+    transform: translateY(3px) scale(0.92);
+    animation: mascotStreakShiver 2.2s ease-in-out infinite;
+}
+.mascot-flame-svg.is-streak .mascot-tear {
+    animation: mascotTearDrop 2.0s ease-in infinite;
+}
+
+.mascot-flame-svg.is-deadline .mascot-flame-body {
+    animation: mascotDeadlinePulse 1.3s ease-in-out infinite;
+}
+.floating-chat-fab.has-alert .mascot-alert-badge {
+    animation: mascotBadgePulse 1.8s ease-in-out infinite;
+}
+
+@keyframes mascotFlameIdle {
+    0%, 100% { transform: scaleX(1) scaleY(1); }
+    50% { transform: scaleX(0.97) scaleY(1.05); }
+}
+@keyframes mascotInnerFlicker {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.06, 0.96); }
+}
+@keyframes mascotBlink {
+    0%, 88%, 100% { transform: scaleY(1); }
+    93% { transform: scaleY(0.14); }
+}
+@keyframes mascotHoverBounce {
+    0% { transform: translateY(0) scale(1); }
+    40% { transform: translateY(-4px) scale(1.08); }
+    75% { transform: translateY(1px) scale(0.96); }
+    100% { transform: translateY(0) scale(1); }
+}
+@keyframes mascotThinkSway {
+    0%, 100% { transform: rotate(-3deg) scaleY(1); }
+    50% { transform: rotate(3deg) scaleY(1.04); }
+}
+@keyframes mascotSparkPulse {
+    0%, 100% { opacity: 0.35; transform: scale(0.75); }
+    50% { opacity: 1; transform: scale(1.18); }
+}
+@keyframes mascotStreakShiver {
+    0%, 100% { transform: translate(0, 3px) scale(0.92); }
+    25% { transform: translate(-1px, 3px) scale(0.91); }
+    75% { transform: translate(1px, 3px) scale(0.93); }
+}
+@keyframes mascotTearDrop {
+    0% { opacity: 0; transform: translateY(-2px) scale(0.85); }
+    25% { opacity: 1; transform: translateY(0) scale(1); }
+    85% { opacity: 0.9; transform: translateY(5px) scale(0.96); }
+    100% { opacity: 0; transform: translateY(6px) scale(0.85); }
+}
+@keyframes mascotDeadlinePulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.06, 1.09); }
+}
+@keyframes mascotBadgePulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.1); }
 }
 .mascot-panel-avatar {
     width: 26px;
@@ -4120,6 +4328,19 @@ body.focus-overlay-open {
         max-width: none;
         align-items: stretch;
     }
+    .quiz-topic-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        padding-bottom: 2px;
+    }
+    .quiz-topic-chips::-webkit-scrollbar { display: none; }
+    .quiz-topic-chip {
+        flex-shrink: 0;
+        white-space: nowrap;
+        min-height: 38px;
+    }
 }
 
 /* ==================== BỘ 1B: LỊCH TƯƠNG TÁC, TẬP TRUNG & TIẾN ĐỘ DEADLINE ==================== */
@@ -4797,6 +5018,28 @@ table.finto-table td input.dl-done-check,
         align-items: flex-start;
         min-height: 44px;
     }
+    .quiz-topic-chip {
+        min-height: 40px;
+    }
+    #paceSelector.choice-grid-3,
+    #breakSelector.choice-grid-3 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+    }
+    #paceSelector .choice-card,
+    #breakSelector .choice-card {
+        padding: 10px 8px;
+        text-align: center;
+        align-items: center;
+    }
+    #paceSelector .choice-card-title,
+    #breakSelector .choice-card-title {
+        font-size: 0.84rem;
+        justify-content: center;
+    }
+    #slotSelector .choice-card {
+        padding: 11px 13px;
+    }
     .floating-chat-fab {
         right: 16px;
         bottom: calc(16px + env(safe-area-inset-bottom));
@@ -4939,8 +5182,11 @@ table.finto-table td input.dl-done-check,
     .btn-white-pill.is-loading::before,
     .btn-dark-pill.is-loading::before,
     .floating-chat-fab.has-alert,
+    .floating-chat-fab:hover .mascot-flame-svg,
+    .floating-chat-fab.has-alert .mascot-alert-badge,
     .mascot-speech-bubble,
-    .mascot-flame-svg {
+    .mascot-flame-svg,
+    .mascot-flame-svg * {
         animation: none !important;
     }
     .btn-white-pill:hover:not(:disabled),

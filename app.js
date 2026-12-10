@@ -1990,6 +1990,7 @@ function refreshDashboardAndAnalytics() {
 
     renderDeadlineProgress();
     syncSubjectPriorityFromTables();
+    renderSchedulerLiveSummary();
     refreshMascotAlerts();
     saveLocalSoon();
     emit('dataChanged');
@@ -2624,59 +2625,53 @@ let mascotAlertInterval = null;
 let mascotEventsBound = false;
 
 function renderMascotSvg(mood = 'idle', size = 44) {
-    const outer = mood === 'streak'
+    const safeMood = ['idle', 'thinking', 'streak', 'deadline'].includes(mood) ? mood : 'idle';
+    const outer = safeMood === 'streak'
         ? 'var(--mascot-flame-dim-outer)'
-        : mood === 'deadline'
+        : safeMood === 'deadline'
             ? 'var(--mascot-flame-urgent-outer)'
             : 'var(--mascot-flame-outer)';
-    const inner = mood === 'streak'
+    const inner = safeMood === 'streak'
         ? 'var(--mascot-flame-dim-inner)'
-        : mood === 'deadline'
+        : safeMood === 'deadline'
             ? 'var(--mascot-flame-urgent-inner)'
             : 'var(--mascot-flame-inner)';
     const face = 'var(--mascot-flame-face)';
-    const flameGroupAttr = mood === 'streak'
-        ? ' transform="translate(0,3) scale(0.92)" transform-origin="32 50"'
-        : '';
 
-    let eyesAndMouth = '';
-    if (mood === 'thinking') {
-        eyesAndMouth =
-            `<circle cx="26" cy="34" r="2.2" fill="${face}"/>` +
-            `<circle cx="38" cy="34" r="2.2" fill="${face}"/>` +
-            `<path d="M29 42 Q32 41 35 42" stroke="${face}" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
-    } else if (mood === 'streak') {
-        eyesAndMouth =
-            `<circle cx="26" cy="38" r="2.3" fill="${face}"/>` +
-            `<circle cx="38" cy="38" r="2.3" fill="${face}"/>` +
-            `<path d="M27.5 45.5 Q32 41.5 36.5 45.5" stroke="${face}" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
-    } else if (mood === 'deadline') {
-        eyesAndMouth =
-            `<circle cx="26" cy="37" r="2.8" fill="${face}"/>` +
-            `<circle cx="38" cy="37" r="2.8" fill="${face}"/>` +
-            `<ellipse cx="32" cy="44" rx="2.4" ry="2.9" fill="${face}"/>`;
+    let eyes = '';
+    let mouth = '';
+    if (safeMood === 'thinking') {
+        eyes = `<circle cx="26" cy="34" r="2.2" fill="${face}"/><circle cx="38" cy="34" r="2.2" fill="${face}"/>`;
+        mouth = `<path d="M29 42 Q32 41 35 42" stroke="${face}" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
+    } else if (safeMood === 'streak') {
+        eyes = `<circle cx="26" cy="38" r="2.3" fill="${face}"/><circle cx="38" cy="38" r="2.3" fill="${face}"/>`;
+        mouth = `<path d="M27.5 45.5 Q32 41.5 36.5 45.5" stroke="${face}" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
+    } else if (safeMood === 'deadline') {
+        eyes = `<circle cx="26" cy="37" r="2.8" fill="${face}"/><circle cx="38" cy="37" r="2.8" fill="${face}"/>`;
+        mouth = `<ellipse cx="32" cy="44" rx="2.4" ry="2.9" fill="${face}"/>`;
     } else {
-        eyesAndMouth =
+        eyes =
             `<path d="M23 37 Q26 33.8 29 37" stroke="${face}" stroke-width="2.3" stroke-linecap="round" fill="none"/>` +
-            `<path d="M35 37 Q38 33.8 41 37" stroke="${face}" stroke-width="2.3" stroke-linecap="round" fill="none"/>` +
-            `<path d="M28.5 42.5 Q32 45.8 35.5 42.5" stroke="${face}" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
+            `<path d="M35 37 Q38 33.8 41 37" stroke="${face}" stroke-width="2.3" stroke-linecap="round" fill="none"/>`;
+        mouth = `<path d="M28.5 42.5 Q32 45.8 35.5 42.5" stroke="${face}" stroke-width="2.1" stroke-linecap="round" fill="none"/>`;
     }
 
     let extra = '';
-    if (mood === 'thinking') {
+    if (safeMood === 'thinking') {
         extra =
-            '<circle cx="48" cy="14" r="2.4" fill="var(--mascot-spark)"/>' +
-            '<circle cx="53.5" cy="9" r="3.1" fill="var(--mascot-spark)" opacity="0.85"/>';
-    } else if (mood === 'streak') {
+            '<circle class="mascot-spark-1" cx="48" cy="14" r="2.4" fill="var(--mascot-spark)"/>' +
+            '<circle class="mascot-spark-2" cx="53.5" cy="9" r="3.1" fill="var(--mascot-spark)"/>';
+    } else if (safeMood === 'streak') {
         extra =
-            '<path d="M49 25 C49 25 52.5 29.2 50.8 32 C49.2 33.6 46.8 33 46.8 30.8 C46.8 28.6 49 25 49 25 Z" fill="var(--mascot-tear)"/>';
+            '<path class="mascot-tear" d="M49 25 C49 25 52.5 29.2 50.8 32 C49.2 33.6 46.8 33 46.8 30.8 C46.8 28.6 49 25 49 25 Z" fill="var(--mascot-tear)"/>';
     }
 
-    return `<svg class="mascot-flame-svg" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">` +
-        `<g${flameGroupAttr}>` +
-        `<path d="M32 9 C41 20 50 28 50 40 C50 50.5 42 56 32 56 C22 56 14 50.5 14 40 C14 31 19 24 23 19 C23 24 25.5 26 27 24 C29 20 29.5 13.5 32 9 Z" fill="${outer}"/>` +
-        `<path d="M32 24 C38 30 43 35 43 42.5 C43 49 38 52.5 32 52.5 C26 52.5 21 49 21 42.5 C21 36 26 30 32 24 Z" fill="${inner}"/>` +
-        eyesAndMouth +
+    return `<svg class="mascot-flame-svg is-${safeMood}" width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true">` +
+        '<g class="mascot-flame-body">' +
+        `<path class="mascot-flame-outer" d="M32 9 C41 20 50 28 50 40 C50 50.5 42 56 32 56 C22 56 14 50.5 14 40 C14 31 19 24 23 19 C23 24 25.5 26 27 24 C29 20 29.5 13.5 32 9 Z" fill="${outer}"/>` +
+        `<path class="mascot-flame-inner" d="M32 24 C38 30 43 35 43 42.5 C43 49 38 52.5 32 52.5 C26 52.5 21 49 21 42.5 C21 36 26 30 32 24 Z" fill="${inner}"/>` +
+        `<g class="mascot-eyes">${eyes}</g>` +
+        `<g class="mascot-mouth">${mouth}</g>` +
         '</g>' +
         extra +
         '</svg>';
@@ -3816,6 +3811,7 @@ function moveSubjectPriority(index, delta) {
     list[target] = tmp;
     saveSchedulerPrefs();
     renderSubjectPriorityList();
+    renderSchedulerLiveSummary();
 }
 
 function renderSubjectPriorityList() {
@@ -3874,6 +3870,38 @@ function renderSubjectPriorityList() {
     });
 }
 
+function renderSchedulerLiveSummary() {
+    const box = document.getElementById('schedulerLiveSummary');
+    if (!box) return;
+    box.textContent = '';
+
+    if (typeof uiSvg === 'function') {
+        box.appendChild(uiSvg('calendar', 16));
+    }
+
+    const items = getDeadlineProgressList();
+    const pending = items.filter(it => !it.isDone && it.title);
+    const totalRemMins = pending.reduce((acc, it) => acc + Math.max(0, (it.totalMins || 0) - (it.doneMins || 0)), 0);
+    const remHours = Math.round((totalRemMins / 60) * 10) / 10;
+    const remHoursText = Number.isInteger(remHours) ? String(remHours) : remHours.toFixed(1);
+
+    const slotMap = { 'Sáng': 'Buổi sáng', 'Chiều': 'Buổi chiều', 'Tối': 'Buổi tối' };
+    const slotList = (Array.isArray(schedulerPrefs.preferredSlots) && schedulerPrefs.preferredSlots.length
+        ? schedulerPrefs.preferredSlots
+        : ['Tối']
+    ).map(s => slotMap[s] || s);
+
+    const msg = document.createElement('span');
+    if (pending.length > 0) {
+        const hrsText = schedulerPrefs.hoursPerDay.toFixed(1);
+        const hoursPart = totalRemMins > 0 ? ` (${remHoursText} giờ còn lại)` : '';
+        msg.textContent = `Sẵn sàng xếp ${pending.length} công việc${hoursPart} · ${hrsText} giờ/ngày, ưu tiên ${slotList.join(', ')}, nghỉ ${schedulerPrefs.breakMinutes} phút.`;
+    } else {
+        msg.textContent = 'Chưa có công việc cần xếp — thêm công việc ở mục Công việc & Hạn chót trước khi bấm xếp lịch nhé.';
+    }
+    box.appendChild(msg);
+}
+
 function renderSchedulerUI() {
     document.querySelectorAll('#paceSelector .choice-card').forEach(btn => {
         const active = btn.getAttribute('data-pace') === schedulerPrefs.studyPace;
@@ -3910,6 +3938,7 @@ function renderSchedulerUI() {
     });
 
     renderSubjectPriorityList();
+    renderSchedulerLiveSummary();
 }
 
 function getSchedulerUiState() {
