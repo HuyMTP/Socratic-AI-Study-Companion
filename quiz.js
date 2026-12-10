@@ -406,64 +406,8 @@ function updateWeakPointsNotice(key, docChoice, topic = '') {
     }
 }
 
-function getQuizTopicChipCandidates() {
-    const seen = new Set();
-    const out = [];
-    const addCandidate = raw => {
-        const clean = String(raw || '').replace(/\s+/g, ' ').trim();
-        if (!clean || clean.length < 2) return;
-        const short = clean.length > 36 ? clean.slice(0, 35).trim() + '…' : clean;
-        const norm = short.toLowerCase();
-        if (seen.has(norm)) return;
-        seen.add(norm);
-        out.push(short);
-    };
-
-    if (typeof collectTable === 'function') {
-        const dlRows = collectTable('dlBody') || [];
-        dlRows.forEach(r => addCandidate(r[1]));
-        dlRows.forEach(r => addCandidate(r[0]));
-        if (out.length < 4) {
-            const ttRows = collectTable('ttBody') || [];
-            ttRows.forEach(r => addCandidate(r[0]));
-        }
-    }
-    return out.slice(0, 4);
-}
-
-function renderQuizTopicChips() {
-    const chipsBox = el('quizTopicChips');
-    if (!chipsBox) return;
-    const candidates = getQuizTopicChipCandidates();
-    if (!candidates.length) {
-        chipsBox.hidden = true;
-        chipsBox.textContent = '';
-        return;
-    }
-    const topicEl = el('quizTopic');
-    const activeLower = topicEl ? topicEl.value.trim().toLowerCase() : '';
-    chipsBox.hidden = false;
-    chipsBox.textContent = '';
-
-    candidates.forEach(label => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'quiz-topic-chip' + (activeLower && activeLower === label.toLowerCase() ? ' is-active' : '');
-        btn.textContent = label;
-        btn.addEventListener('click', () => {
-            const inp = el('quizTopic');
-            if (!inp) return;
-            inp.value = label;
-            updateLevelInfo();
-            inp.focus();
-        });
-        chipsBox.appendChild(btn);
-    });
-}
-
 function updateLevelInfo() {
     const info = el('quizLevelInfo');
-    const avatarEl = el('quizLumiAvatar');
     const topicEl = el('quizTopic');
     const topicLabel = el('quizTopicLabel');
     const startBtn = el('quizStartBtn');
@@ -471,10 +415,6 @@ function updateLevelInfo() {
     const topic = topicEl ? topicEl.value : '';
     const hasDocs = docOptions().length > 0;
     const hasChat = Array.isArray(state.messages) && state.messages.length > 0;
-
-    if (avatarEl && !avatarEl.firstChild && typeof renderMascotSvg === 'function') {
-        avatarEl.innerHTML = renderMascotSvg('idle', 24);
-    }
 
     if (topicLabel) {
         topicLabel.textContent = choice === QUIZ_SOURCE_TOPIC
@@ -491,18 +431,15 @@ function updateLevelInfo() {
     const level = levelOf(key);
     const n = quizzesToday();
     if (info) {
-        let desc = '';
+        let prefix = '';
         if (choice === QUIZ_SOURCE_TOPIC && !topic.trim()) {
-            desc = 'Nhập hoặc chọn nhanh 1 chủ đề ở trên để khởi động 5 câu nhé!';
+            prefix = 'Chế độ không cần tài liệu: hãy nhập chủ đề bạn muốn tự kiểm tra ở ô trên. ';
         } else if (choice === QUIZ_SOURCE_CHAT) {
-            desc = 'Tạo 5 câu bám sát nội dung vừa trao đổi với Gia sư AI.';
-        } else {
-            desc = 'Sẵn sàng kiểm tra nhanh 5 câu để củng cố kiến thức.';
+            prefix = 'Tạo quiz bám sát nội dung vừa trao đổi với Gia sư AI. ';
         }
-        info.textContent = `Cấp ${level}/5 (${LEVEL_NAMES[level]}) · ${desc}`
-            + (n >= DAILY_QUIZ_SOFT_LIMIT ? ` Hôm nay bạn đã làm ${n} quiz, nghỉ một chút rồi ôn tiếp ngày mai nhé.` : '');
+        info.textContent = `${prefix}Cấp độ hiện tại: ${level}/5 (${LEVEL_NAMES[level]}).`
+            + (n >= DAILY_QUIZ_SOFT_LIMIT ? ` Hôm nay bạn đã làm ${n} quiz, nghỉ một chút rồi ôn tiếp ngày mai.` : '');
     }
-    renderQuizTopicChips();
     updateWeakPointsNotice(key, choice, topic);
 }
 
@@ -515,20 +452,23 @@ function renderReviewBox() {
     row.className = 'review-strip-inner';
     const left = makeEl('div');
     left.className = 'review-strip-text';
+    const titleWrap = makeEl('span');
+    titleWrap.className = 'review-strip-title-wrap';
     if (!due && typeof uiSvg === 'function') {
         const doneIcon = makeEl('span');
         doneIcon.className = 'review-strip-done-icon';
         doneIcon.appendChild(uiSvg('check', 15));
-        left.appendChild(doneIcon);
+        titleWrap.appendChild(doneIcon);
     }
     const title = makeEl('span', 'Ôn tập giãn cách');
     title.className = 'review-strip-title';
+    titleWrap.appendChild(title);
     const summaryText = due
-        ? `· ${due} câu cần ôn hôm nay (tổng ${total})`
+        ? `${due} câu cần ôn hôm nay (tổng ${total})`
         : (total
-            ? `· Chưa có câu đến hạn hôm nay (${total} câu đang chờ ôn định kỳ)`
-            : '· Chưa có câu cần ôn lại — làm 1 bài Quiz mới để hệ thống ghi nhớ điểm cần luyện nhé.');
-    left.append(title, makeEl('span', summaryText));
+            ? `Chưa có câu đến hạn hôm nay (${total} câu đang chờ ôn định kỳ).`
+            : 'Chưa có câu cần ôn lại — làm 1 bài Quiz mới để hệ thống ghi nhớ điểm cần luyện nhé.');
+    left.append(titleWrap, makeEl('span', summaryText));
     row.appendChild(left);
     if (due > 0) {
         const b = makeEl('button', `Ôn tập ngay (${due})`);
@@ -905,10 +845,7 @@ onEvent('pageShown', pageId => {
     if (pageId === 'quiz') renderQuizSetup();
     if (pageId === 'dashboard') renderToday();
 });
-onEvent('dataChanged', () => {
-    renderToday();
-    if (el('quizSetup') && el('quizSetup').style.display !== 'none') renderQuizTopicChips();
-});
+onEvent('dataChanged', renderToday);
 onEvent('progressChanged', () => {
     renderToday();
     if (el('quizSetup') && el('quizSetup').style.display !== 'none') renderQuizSetup();

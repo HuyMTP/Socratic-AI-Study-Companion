@@ -1825,68 +1825,15 @@ button svg {
     max-width: 720px;
     margin: 0 auto;
 }
+.review-strip-title-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
 .review-strip-done-icon {
     display: inline-flex;
     align-items: center;
     color: var(--success);
-    flex-shrink: 0;
-}
-.quiz-topic-chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 8px;
-}
-.quiz-topic-chips[hidden] {
-    display: none !important;
-}
-.quiz-topic-chip {
-    min-height: 34px;
-    padding: 5px 12px;
-    border-radius: var(--radius-pill);
-    border: 1px solid var(--border-subtle);
-    background: var(--bg-elevated);
-    color: var(--text-secondary);
-    font-size: 0.8rem;
-    font-weight: 600;
-    cursor: pointer;
-    transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
-}
-@media (hover: hover) {
-    .quiz-topic-chip:hover {
-        border-color: var(--primary);
-        color: var(--primary);
-        background: var(--primary-soft);
-    }
-}
-.quiz-topic-chip.is-active {
-    border-color: var(--primary);
-    background: var(--primary-soft);
-    color: var(--primary);
-}
-.quiz-lumi-hint {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 14px;
-    padding: 10px 12px;
-    border-radius: var(--radius-md);
-    background: var(--bg-elevated);
-    border: 1px solid var(--border-subtle);
-}
-.quiz-lumi-hint .card-caption {
-    margin: 0;
-    line-height: 1.45;
-}
-.quiz-lumi-avatar {
-    width: 32px;
-    height: 32px;
-    border-radius: 50%;
-    background: var(--mascot-fab-bg);
-    border: 1px solid var(--mascot-fab-border);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
     flex-shrink: 0;
 }
 .quiz-progress-track {
@@ -4328,19 +4275,6 @@ body.focus-overlay-open {
         max-width: none;
         align-items: stretch;
     }
-    .quiz-topic-chips {
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-        padding-bottom: 2px;
-    }
-    .quiz-topic-chips::-webkit-scrollbar { display: none; }
-    .quiz-topic-chip {
-        flex-shrink: 0;
-        white-space: nowrap;
-        min-height: 38px;
-    }
 }
 
 /* ==================== BỘ 1B: LỊCH TƯƠNG TÁC, TẬP TRUNG & TIẾN ĐỘ DEADLINE ==================== */
@@ -5017,9 +4951,6 @@ table.finto-table td input.dl-done-check,
     .quiz-weak-toggle {
         align-items: flex-start;
         min-height: 44px;
-    }
-    .quiz-topic-chip {
-        min-height: 40px;
     }
     #paceSelector.choice-grid-3,
     #breakSelector.choice-grid-3 {
