@@ -5,6 +5,8 @@ import logging
 import sys
 import types
 
+import pytest
+
 
 def _ensure_stub_deps():
     """Nạp stub nhẹ khi môi trường cục bộ chưa cài đủ thư viện trong requirements.txt."""
@@ -20,6 +22,8 @@ def _ensure_stub_deps():
 
         req_mod.RequestException = _RequestException
         req_mod.Session = _Session
+        req_mod.request = None
+        req_mod.post = None
         sys.modules["requests"] = req_mod
 
     if importlib.util.find_spec("pandas") is None:
@@ -51,10 +55,16 @@ def _ensure_stub_deps():
                 self.headers = headers or {}
                 self.client = types.SimpleNamespace(host=client_host)
 
+        class _HTTPException(Exception):
+            def __init__(self, status_code=500, detail=""):
+                super().__init__(detail)
+                self.status_code = status_code
+                self.detail = detail
+
         fa.FastAPI = _App
         fa.UploadFile = object
         fa.File = lambda *a, **kw: None
-        fa.HTTPException = Exception
+        fa.HTTPException = _HTTPException
         fa.Request = _Request
         sys.modules["fastapi"] = fa
 
@@ -76,8 +86,14 @@ def _ensure_stub_deps():
                 self.media_type = media_type
                 self.headers = headers or {}
 
+        class _FileResponse:
+            def __init__(self, path, media_type=None, headers=None):
+                self.path = path
+                self.media_type = media_type
+                self.headers = headers or {}
+
         fa_resp.HTMLResponse = object
-        fa_resp.FileResponse = object
+        fa_resp.FileResponse = _FileResponse
         fa_resp.JSONResponse = _JSONResponse
         fa_resp.StreamingResponse = _StreamingResponse
         sys.modules["fastapi.responses"] = fa_resp
@@ -374,3 +390,139 @@ def test_resolve_gemini_model_default_and_safety_fallback(monkeypatch):
     monkeypatch.setattr(backend, "GEMINI_MODEL", "gemini-4-hydrogen")
     body_4 = _build_gemini_body("sys", [{"role": "user", "content": "hi"}], temperature=0.5)
     assert "generationConfig" not in body_4
+
+
+def test_serve_static_whitelist_headers_and_blocks_sensitive_files():
+    expected = {
+        "app.js": "application/javascript",
+        "progress.js": "application/javascript",
+        "quiz.js": "application/javascript",
+        "week.js": "application/javascript",
+        "styles.css": "text/css",
+    }
+    assert backend.STATIC_FILES == expected
+    for fname, mime in expected.items():
+        resp = backend.serve_static(fname)
+        assert resp.media_type == mime
+        norm_headers = {k.lower(): v for k, v in resp.headers.items()}
+        assert norm_headers.get("cache-control") == "no-cache"
+
+    for blocked in (".env", "app.py", "../.env", "supabase_setup.sql", "requirements.txt"):
+        with pytest.raises(backend.HTTPException) as exc_info:
+            backend.serve_static(blocked)
+        assert exc_info.value.status_code == 404
+
+
+def test_sb_load_progress_isolates_user_id_and_ignores_spoofed_client_uid(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
+
+    captured_params = []
+    returned_row_uid = ["user_real"]
+
+    def _fake_request(method, url, headers=None, params=None, **kw):
+        if url.endswith("/auth/v1/user"):
+            return _FakeResp(status_code=200, json_data={"id": "user_real", "email": "real@example.com"})
+        if url.endswith("/rest/v1/learning_progress"):
+            captured_params.append(params or {})
+            return _FakeResp(
+                status_code=200,
+                json_data=[{"user_id": returned_row_uid[0], "data": {"studyDates": ["2026-12-09"], "owner": "user_spoofed"}}],
+            )
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(backend.requests, "request", _fake_request)
+
+    spoofed_sess = {"access_token": "tok_1", "refresh_token": "ref_1", "user_id": "user_spoofed", "email": "real@example.com"}
+    prog, err, new_sess = backend.sb_load_progress(spoofed_sess)
+    assert err == ""
+    assert captured_params[0]["user_id"] == "eq.user_real"
+    assert prog["owner"] == "user_real"
+    assert prog["studyDates"] == ["2026-12-09"]
+    assert new_sess["user_id"] == "user_real"
+
+    # Nếu bản ghi trả về thuộc user_id khác -> từ chối, không trộn dữ liệu
+    returned_row_uid[0] = "user_other"
+    prog_other, err_other, _ = backend.sb_load_progress(spoofed_sess)
+    assert err_other == ""
+    assert prog_other is None
+
+
+def test_sb_load_progress_refreshes_expired_jwt_once(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
+
+    auth_calls = []
+
+    def _fake_request(method, url, headers=None, params=None, **kw):
+        token = (headers or {}).get("Authorization", "")
+        if url.endswith("/auth/v1/user"):
+            auth_calls.append(token)
+            if token == "Bearer expired_tok":
+                return _FakeResp(status_code=401, json_data={"msg": "jwt expired"})
+            assert token == "Bearer fresh_tok"
+            return _FakeResp(status_code=200, json_data={"id": "uid_1", "email": "u1@example.com"})
+        if url.endswith("/rest/v1/learning_progress"):
+            assert token == "Bearer fresh_tok"
+            return _FakeResp(status_code=200, json_data=[{"user_id": "uid_1", "data": {"studyDates": ["2026-12-09"]}}])
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    def _fake_post(url, params=None, json=None, **kw):
+        assert url.endswith("/auth/v1/token")
+        assert params == {"grant_type": "refresh_token"}
+        assert json == {"refresh_token": "ref_tok_1"}
+        return _FakeResp(
+            status_code=200,
+            json_data={"access_token": "fresh_tok", "refresh_token": "ref_tok_2", "user": {"id": "uid_1", "email": "u1@example.com"}},
+        )
+
+    monkeypatch.setattr(backend.requests, "request", _fake_request)
+    monkeypatch.setattr(backend.requests, "post", _fake_post)
+
+    prog, err, new_sess = backend.sb_load_progress({"access_token": "expired_tok", "refresh_token": "ref_tok_1", "user_id": "uid_1"})
+    assert auth_calls == ["Bearer expired_tok", "Bearer fresh_tok"]
+    assert err == ""
+    assert prog["owner"] == "uid_1"
+    assert new_sess["access_token"] == "fresh_tok"
+    assert new_sess["refresh_token"] == "ref_tok_2"
+
+
+def test_sb_save_progress_enforces_verified_owner_and_handles_refresh(monkeypatch):
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_KEY", "anon-key")
+
+    saved_payloads = []
+    rpc_tokens = []
+
+    def _fake_request(method, url, headers=None, json=None, **kw):
+        token = (headers or {}).get("Authorization", "")
+        if url.endswith("/auth/v1/user"):
+            return _FakeResp(status_code=200, json_data={"id": "uid_verified", "email": "v@example.com"})
+        if url.endswith("/rest/v1/rpc/save_my_progress"):
+            rpc_tokens.append(token)
+            saved_payloads.append(json)
+            if token == "Bearer old_tok":
+                return _FakeResp(status_code=401, json_data={"msg": "jwt expired"})
+            assert token == "Bearer fresh_save_tok"
+            return _FakeResp(status_code=204, json_data={})
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    def _fake_post(url, params=None, json=None, **kw):
+        assert url.endswith("/auth/v1/token")
+        return _FakeResp(
+            status_code=200,
+            json_data={"access_token": "fresh_save_tok", "refresh_token": "ref_save_2", "user": {"id": "uid_verified", "email": "v@example.com"}},
+        )
+
+    monkeypatch.setattr(backend.requests, "request", _fake_request)
+    monkeypatch.setattr(backend.requests, "post", _fake_post)
+
+    err, new_sess = backend.sb_save_progress(
+        {"access_token": "old_tok", "refresh_token": "ref_save_1", "user_id": "uid_verified"},
+        {"owner": "someone_else", "studyDates": ["2026-12-09"]},
+    )
+    assert err == ""
+    assert rpc_tokens == ["Bearer old_tok", "Bearer fresh_save_tok"]
+    assert saved_payloads[-1]["p_data"]["owner"] == "uid_verified"
+    assert new_sess["access_token"] == "fresh_save_tok"
+
