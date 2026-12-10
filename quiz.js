@@ -126,7 +126,7 @@ function renderToday() {
 
     const head = makeEl('div', undefined, 'display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; gap:10px; flex-wrap:wrap;');
     const t = makeEl('div');
-    t.appendChild(makeEl('h3', `Việc cần làm hôm nay (${todayLabel()})`, 'font-size:1.12rem; font-weight:700;'));
+    t.appendChild(makeEl('h2', `Việc cần làm hôm nay (${todayLabel()})`, 'font-size:1.12rem; font-weight:700;'));
     head.appendChild(t);
     const actions = makeEl('div', undefined, 'display:flex; gap:8px; flex-wrap:wrap;');
     const quizBtn = makeEl('button', 'Làm quiz 5 câu'); quizBtn.type = 'button'; quizBtn.className = 'btn-white-pill btn-sm'; quizBtn.onclick = () => navigateTo('quiz');

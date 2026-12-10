@@ -1318,11 +1318,15 @@ function addRow(tbodyId, colCount, values = []) {
     const colLabels = tbodyId === 'ttBody'
         ? ['Môn học', 'Thứ', 'Giờ bắt đầu', 'Giờ kết thúc', 'Phòng học']
         : ['Tên bài tập', 'Môn học', 'Hạn nộp', 'Số giờ cần học'];
+    const colPlaceholders = tbodyId === 'ttBody'
+        ? ['Tên môn học...', '2–7 / CN', '07:00', '09:30', 'Phòng']
+        : ['Tên bài tập / nội dung ôn...', 'Tên môn', 'dd/mm', 'Giờ'];
     for (let i = 0; i < colCount; i++) {
         const td = document.createElement('td');
         const inp = document.createElement('input');
         inp.value = values[i] || '';
         if (colLabels[i]) inp.setAttribute('aria-label', colLabels[i]);
+        if (colPlaceholders[i]) inp.placeholder = colPlaceholders[i];
         inp.addEventListener('input', refreshDashboardAndAnalytics);
         inp.addEventListener('paste', (e) => handleExcelPaste(e, tbodyId, colCount));
         td.appendChild(inp);

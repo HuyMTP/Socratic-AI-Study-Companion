@@ -1257,9 +1257,11 @@ button svg {
 }
 
 .slot-badge-primary {
-    font-size: 0.68rem;
+    font-size: 0.75rem;
     font-weight: 700;
-    padding: 2px 7px;
+    line-height: 1.2;
+    white-space: nowrap;
+    padding: 3px 9px;
     border-radius: var(--radius-pill);
     background: var(--primary);
     color: var(--primary-fg);
@@ -1486,6 +1488,11 @@ button svg {
 .msg-assistant p { margin-bottom: 8px; }
 .msg-assistant p:last-child { margin-bottom: 0; }
 .msg-assistant ul, .msg-assistant ol { padding-left: 20px; margin-bottom: 8px; }
+.msg-assistant p,
+.msg-assistant ul,
+.msg-assistant ol {
+    max-width: 72ch;
+}
 
 .prompt-suggestions {
     display: flex;
@@ -2090,6 +2097,14 @@ button svg {
 }
 
 /* ==================== TABLES ==================== */
+#planPanel-study-calendar .card-caption {
+    padding: 10px 14px;
+    max-width: 72ch;
+    border-radius: var(--radius-md);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-subtle);
+    margin-bottom: 14px;
+}
 .table-wrap {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -2117,6 +2132,10 @@ table.finto-table td {
     border-bottom: 1px solid var(--border-subtle);
     padding: 0;
 }
+table.finto-table th:not(:last-child):not(.dl-check-th),
+table.finto-table td:not(:last-child):not(.dl-check-td) {
+    border-right: 1px solid var(--border-subtle);
+}
 table.finto-table tr:last-child td { border-bottom: none; }
 table.finto-table td input {
     width: 100%;
@@ -2128,6 +2147,10 @@ table.finto-table td input {
     font-family: inherit;
     outline: none;
     min-height: 44px;
+    transition: background-color 0.14s ease;
+}
+table.finto-table td input:hover:not(:focus):not(.dl-done-check) {
+    background: var(--bg-elevated);
 }
 table.finto-table td input:focus,
 table.finto-table td input:focus-visible {
@@ -3655,6 +3678,11 @@ body.focus-overlay-open {
     .msg-bubble {
         max-width: 92%;
         padding: 12px 14px;
+    }
+    .msg-assistant p,
+    .msg-assistant ul,
+    .msg-assistant ol {
+        max-width: 100%;
     }
     .prompt-suggestions {
         flex-wrap: nowrap;
