@@ -1066,6 +1066,22 @@ window.addEventListener('DOMContentLoaded', () => {
                 closeFocusTargetMenu();
             }
         }
+        if (floatingChatOpen && target && target.isConnected !== false) {
+            const imgInput = document.getElementById('chatImageFileInput');
+            const panel = document.getElementById('floatingChatPanel');
+            const fab = document.getElementById('floatingChatFab');
+            const toastBox = document.getElementById('toastBox');
+            const path = typeof e.composedPath === 'function' ? e.composedPath() : null;
+            const inEl = el => Boolean(el && (el.contains(target) || (path && path.includes(el))));
+            if (
+                !(imgInput && target === imgInput)
+                && !inEl(panel)
+                && !inEl(fab)
+                && !inEl(toastBox)
+            ) {
+                closeFloatingChat();
+            }
+        }
         if (!accountMenuOpen) return;
         if (!target) return;
         const avatarInput = document.getElementById('profileAvatarInput');
