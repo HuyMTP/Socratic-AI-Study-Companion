@@ -1,0 +1,278 @@
+{
+  "benchmark_name": "MCMF Global Scheduler vs Greedy EDF Baseline",
+  "version": "1.0",
+  "total_scenarios": 24,
+  "now_iso": "2026-12-12T08:00:00+07:00",
+  "scenarios": [
+    {
+      "id": "MCMF-01",
+      "group": "light_balanced",
+      "description": "2 môn nhẹ trong 4 ngày, ưu tiên Tối",
+      "timetable": [["Giải tích", "2", "07:30", "09:30", "A101"]],
+      "deadlines": [["BT Chương 1", "Giải tích", "15/12", "2"], ["BT Chương 2", "CTDL", "16/12", "2"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối"]
+    },
+    {
+      "id": "MCMF-02",
+      "group": "light_balanced",
+      "description": "3 bài rải trong 6 ngày, ưu tiên Sáng",
+      "timetable": [["Mạng máy tính", "3", "13:30", "16:30", "C202"]],
+      "deadlines": [["Lab 1", "Mạng máy tính", "16/12", "1.5"], ["Lab 2", "CSDL", "17/12", "2"], ["Đọc tài liệu", "Tư duy", "18/12", "1.5"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Sáng"]
+    },
+    {
+      "id": "MCMF-03",
+      "group": "light_balanced",
+      "description": "1 bài dài 6h trong 5 ngày",
+      "timetable": [],
+      "deadlines": [["Đồ án mini", "CTDL", "17/12", "6"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Chiều", "Tối"]
+    },
+    {
+      "id": "MCMF-04",
+      "group": "light_balanced",
+      "description": "TKB trải dài T2-T6, 3 deadline vừa phải",
+      "timetable": [["Toán rời rạc", "2,4", "07:30", "09:30", "B1"], ["Lập trình", "3,5", "13:30", "15:30", "B2"]],
+      "deadlines": [["Bài 1", "Toán rời rạc", "16/12", "2"], ["Bài 2", "Lập trình", "18/12", "2.5"], ["Bài 3", "Anh văn", "19/12", "1.5"]],
+      "hours_per_day": 3.5,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Sáng"]
+    },
+    {
+      "id": "MCMF-05",
+      "group": "light_balanced",
+      "description": "Nhiều khung giờ ưu tiên Sáng > Chiều > Tối",
+      "timetable": [["CTDL", "2-5", "09:30", "11:30", "E102"]],
+      "deadlines": [["Ôn cây đỏ đen", "CTDL", "17/12", "3"], ["Ôn B-Tree", "CSDL", "18/12", "2"]],
+      "hours_per_day": 4.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Sáng", "Chiều", "Tối"]
+    },
+    {
+      "id": "MCMF-06",
+      "group": "spacing_same_deadline",
+      "description": "3 bài trùng hạn 18/12 cần san tải đều qua 6 ngày",
+      "timetable": [["CTDL", "2", "07:30", "09:30", "A1"]],
+      "deadlines": [["Đề 1", "CTDL", "18/12", "3"], ["Đề 2", "Giải tích", "18/12", "3"], ["Đề 3", "CSDL", "18/12", "3"]],
+      "hours_per_day": 4.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Chiều"]
+    },
+    {
+      "id": "MCMF-07",
+      "group": "spacing_same_deadline",
+      "description": "4 bài trùng hạn 19/12 tổng 12h qua 7 ngày",
+      "timetable": [["CSDL", "3,5", "07:30", "10:00", "F2"]],
+      "deadlines": [["Lab SQL", "CSDL", "19/12", "3"], ["Bài tập Cây", "CTDL", "19/12", "3"], ["Xác suất", "XSTK", "19/12", "3"], ["Slide nhóm", "Tư duy", "19/12", "3"]],
+      "hours_per_day": 4.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Sáng"]
+    },
+    {
+      "id": "MCMF-08",
+      "group": "spacing_same_deadline",
+      "description": "Bẫy tham lam: bài hạn xa lớn + bài hạn gần nhỏ",
+      "timetable": [],
+      "deadlines": [["Bài gấp", "Toán", "14/12", "2"], ["Đồ án lớn", "CTDL", "17/12", "6"], ["Báo cáo", "CSDL", "17/12", "4"]],
+      "hours_per_day": 4.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Chiều"]
+    },
+    {
+      "id": "MCMF-09",
+      "group": "spacing_same_deadline",
+      "description": "5 bài ngắn rải trong 8 ngày",
+      "timetable": [["HĐH", "4", "13:30", "16:30", "D1"]],
+      "deadlines": [["Task A", "HĐH", "19/12", "2"], ["Task B", "HĐH", "19/12", "2"], ["Task C", "Mạng", "19/12", "2"], ["Task D", "Mạng", "19/12", "2"], ["Task E", "AI", "19/12", "2"]],
+      "hours_per_day": 3.5,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Sáng"]
+    },
+    {
+      "id": "MCMF-10",
+      "group": "spacing_same_deadline",
+      "description": "2 bài nặng 7.5h cùng hạn 19/12",
+      "timetable": [["AI", "2,6", "13:30", "16:00", "E3"]],
+      "deadlines": [["Project AI", "AI", "19/12", "4.5"], ["Report AI", "AI", "19/12", "3"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Sáng", "Tối"]
+    },
+    {
+      "id": "MCMF-11",
+      "group": "spacing_same_deadline",
+      "description": "Trùng hạn cuối tuần với TKB buổi tối thưa",
+      "timetable": [["Anh văn", "2,4", "18:00", "20:00", "P1"]],
+      "deadlines": [["Reading", "Anh văn", "18/12", "3"], ["Writing", "Anh văn", "18/12", "3"], ["Listening", "Anh văn", "18/12", "2"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Chiều"]
+    },
+    {
+      "id": "MCMF-12",
+      "group": "busy_timetable_blocked",
+      "description": "Nhiều giờ bận rải rác + TKB dày buổi sáng",
+      "timetable": [["Giải tích", "2-6", "07:30", "11:00", "B1"]],
+      "deadlines": [["BT Giải tích", "Giải tích", "17/12", "4"], ["BT Đại số", "Đại số", "18/12", "3"]],
+      "hours_per_day": 3.5,
+      "break_minutes": 15,
+      "preferred_slots": ["Chiều", "Tối"],
+      "blocked_slots": [
+        {"date_iso": "2026-12-13", "start_min": 1140, "end_min": 1320},
+        {"weekday": 0, "start_min": 1080, "end_min": 1260},
+        {"weekday": 2, "start_min": 840, "end_min": 1020}
+      ]
+    },
+    {
+      "id": "MCMF-13",
+      "group": "busy_timetable_blocked",
+      "description": "Chặn toàn bộ buổi tối T2-T4, ép hệ thống chuyển sang sáng/chiều",
+      "timetable": [["CSDL", "2", "13:30", "15:30", "A2"]],
+      "deadlines": [["Chuẩn hóa", "CSDL", "18/12", "4"], ["SQL nâng cao", "CSDL", "19/12", "3"]],
+      "hours_per_day": 3.5,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Sáng", "Chiều"],
+      "blocked_slots": [
+        {"weekday": 0, "start_min": 1080, "end_min": 1350},
+        {"weekday": 1, "start_min": 1080, "end_min": 1350},
+        {"weekday": 2, "start_min": 1080, "end_min": 1350}
+      ]
+    },
+    {
+      "id": "MCMF-14",
+      "group": "busy_timetable_blocked",
+      "description": "TKB học cả ngày T3 và T5",
+      "timetable": [["Mạng", "3,5", "07:30", "11:30", "C1"], ["Thực hành Mạng", "3,5", "13:00", "17:00", "PM1"]],
+      "deadlines": [["Wireshark Lab", "Mạng", "18/12", "4"], ["Socket C++", "Mạng", "20/12", "5"]],
+      "hours_per_day": 4.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Sáng"]
+    },
+    {
+      "id": "MCMF-15",
+      "group": "busy_timetable_blocked",
+      "description": "Chặn theo ngày cụ thể 14/12 và 15/12",
+      "timetable": [["HĐH", "4", "07:30", "10:30", "E1"]],
+      "deadlines": [["Deadlock", "HĐH", "18/12", "4.5"], ["Paging", "HĐH", "19/12", "3"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Chiều"],
+      "blocked_slots": [
+        {"date_iso": "2026-12-14", "start_min": 420, "end_min": 1350},
+        {"date_iso": "2026-12-15", "start_min": 1080, "end_min": 1350}
+      ]
+    },
+    {
+      "id": "MCMF-16",
+      "group": "busy_timetable_blocked",
+      "description": "Nhiều ca TKB lắt nhắt trong ngày cần BUFFER 15p",
+      "timetable": [["Ca 1", "2,4", "08:00", "09:30", "P1"], ["Ca 2", "2,4", "13:30", "15:00", "P2"], ["Ca 3", "2,4", "19:00", "20:30", "P3"]],
+      "deadlines": [["Ôn giữa kỳ", "Tổng hợp", "18/12", "5"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Sáng", "Chiều", "Tối"]
+    },
+    {
+      "id": "MCMF-17",
+      "group": "locked_completed_breaks",
+      "description": "Có buổi đã hoàn thành + buổi ghim + ưu tiên môn + break 30p",
+      "timetable": [["CTDL", "2", "07:30", "09:30", "C2"]],
+      "deadlines": [["Đồ thị", "CTDL", "17/12", "4"], ["Xác suất", "XSTK", "17/12", "3"]],
+      "hours_per_day": 3.5,
+      "break_minutes": 30,
+      "preferred_slots": ["Tối", "Chiều"],
+      "subject_priority": ["XSTK", "CTDL"],
+      "completed_sessions": [
+        {"session_id": "done_1", "task_index": 0, "date_iso": "2026-12-12", "start_min": 1140, "end_min": 1200, "duration_min": 60}
+      ],
+      "locked_sessions": [
+        {"session_id": "lock_1", "task_index": 1, "date_iso": "2026-12-13", "start_min": 540, "end_min": 630, "duration_min": 90}
+      ]
+    },
+    {
+      "id": "MCMF-18",
+      "group": "locked_completed_breaks",
+      "description": "Break 5 phút trong ngày tải vừa",
+      "timetable": [["CSDL", "3", "08:00", "10:00", "F1"]],
+      "deadlines": [["Truy vấn SQL", "CSDL", "16/12", "4"], ["NoSQL", "CSDL", "17/12", "3"]],
+      "hours_per_day": 4.0,
+      "break_minutes": 5,
+      "preferred_slots": ["Tối", "Sáng"]
+    },
+    {
+      "id": "MCMF-19",
+      "group": "locked_completed_breaks",
+      "description": "Nhiều buổi ghim rải ở các ngày khác nhau + break 15p",
+      "timetable": [["Giải tích", "5", "07:30", "09:30", "A1"]],
+      "deadlines": [["Tích phân", "Giải tích", "18/12", "5"], ["Chuỗi số", "Giải tích", "19/12", "4"]],
+      "hours_per_day": 4.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Chiều", "Tối"],
+      "locked_sessions": [
+        {"session_id": "lock_a", "task_index": 0, "date_iso": "2026-12-14", "start_min": 1140, "end_min": 1230, "duration_min": 90},
+        {"session_id": "lock_b", "task_index": 1, "date_iso": "2026-12-15", "start_min": 540, "end_min": 600, "duration_min": 60}
+      ]
+    },
+    {
+      "id": "MCMF-20",
+      "group": "locked_completed_breaks",
+      "description": "Break 30 phút và ngày gần như kín",
+      "timetable": [["Lập trình", "2,3,4", "13:30", "17:00", "PM2"]],
+      "deadlines": [["Code OOP", "Lập trình", "18/12", "5"], ["Unit Test", "Lập trình", "18/12", "3"]],
+      "hours_per_day": 3.5,
+      "break_minutes": 30,
+      "preferred_slots": ["Tối", "Sáng"],
+      "subject_priority": ["Lập trình"]
+    },
+    {
+      "id": "MCMF-21",
+      "group": "overload_stress",
+      "description": "Quá tải nhẹ: cần 14h trong 3 ngày với hours_per_day=3h",
+      "timetable": [["CTDL", "2", "07:30", "09:30", "C1"]],
+      "deadlines": [["Bài lớn 1", "CTDL", "14/12", "7"], ["Bài lớn 2", "CSDL", "14/12", "7"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Sáng"]
+    },
+    {
+      "id": "MCMF-22",
+      "group": "overload_stress",
+      "description": "Nhờ xếp gấp trong 2 ngày cuối tuần với TKB/chặn dày",
+      "timetable": [],
+      "deadlines": [["Thi thử", "XSTK", "13/12", "8"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Sáng", "Chiều"],
+      "blocked_slots": [{"date_iso": "2026-12-12", "start_min": 720, "end_min": 1350}]
+    },
+    {
+      "id": "MCMF-23",
+      "group": "overload_stress",
+      "description": "Lịch quá tải nhiều môn ưu tiên khác nhau",
+      "timetable": [["AI", "2-5", "07:30", "11:30", "E2"]],
+      "deadlines": [["Môn ưu tiên 1", "AI", "15/12", "6"], ["Môn ưu tiên 2", "CTDL", "15/12", "6"], ["Môn 3", "Anh", "15/12", "4"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 15,
+      "preferred_slots": ["Tối", "Chiều"],
+      "subject_priority": ["AI", "CTDL", "Anh"]
+    },
+    {
+      "id": "MCMF-24",
+      "group": "overload_stress",
+      "description": "Quá tải khi có cả buổi ghim + giờ bận + break 30p",
+      "timetable": [["HĐH", "2,3", "13:30", "16:30", "D2"]],
+      "deadlines": [["Lab HĐH", "HĐH", "15/12", "8"], ["Báo cáo", "HĐH", "16/12", "5"]],
+      "hours_per_day": 3.0,
+      "break_minutes": 30,
+      "preferred_slots": ["Tối"],
+      "locked_sessions": [{"session_id": "lk24", "task_index": 0, "date_iso": "2026-12-13", "start_min": 1140, "end_min": 1230, "duration_min": 90}],
+      "blocked_slots": [{"date_iso": "2026-12-14", "start_min": 1080, "end_min": 1350}]
+    }
+  ]
+}
