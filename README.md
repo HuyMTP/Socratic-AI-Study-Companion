@@ -1,4 +1,4 @@
-# 🎓 Socratic AI Study Companion (`socraticai.study`)
+# 🎓 Socratic AI Study Companion
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
