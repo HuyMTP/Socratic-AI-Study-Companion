@@ -4,7 +4,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Gemini-3.5%20Flash%20Lite-4285F4?logo=google&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-Auth%20%26%20RLS-3ECF8E?logo=supabase&logoColor=white)
-![Tests](https://img.shields.io/badge/Pytest-92%20passed-15803D)
+![Tests](https://img.shields.io/badge/Pytest-100%20passed-15803D)
 
 Trợ lý học tập chủ động cho sinh viên, kết hợp **Gia sư AI theo phương pháp Socratic** (đa phương thức văn bản + hình ảnh), **thuật toán xếp lịch tối ưu toàn cục Min-Cost Max-Flow (MCMF)** với **11 công cụ điều chỉnh lịch qua chat (Human-in-the-loop)**, **Quiz thích ứng 5 cấp độ** và **Ôn tập giãn cách Leitner**.
 
@@ -83,15 +83,17 @@ Socratic AI Study Companion/
 ├── DESIGN.md               # Tài liệu hệ thống thiết kế, color tokens, typography và quy tắc responsive
 ├── supabase_setup.sql      # Schema bảng timetable_entries, tasks + RLS + RPC save_my_data & delete_my_account
 ├── supabase_progress.sql   # Schema bảng learning_progress (JSONB <= 500 KB) + RLS + RPC save_my_progress
-├── test_infra.py           # Kiểm thử hạ tầng: retry, SSE, rate limiter, model resolver, static whitelist, Supabase sync (11 test)
-├── test_quiz.py            # Kiểm thử Quiz: tách trang, BM25 tiếng Việt, parser đáp án, hysteresis, OpenAPI schema (14 test)
+├── test_infra.py           # Kiểm thử hạ tầng: nạp .env, retry, SSE, rate limiter, model resolver, static whitelist, Supabase sync (12 test)
+├── test_quiz.py            # Kiểm thử Quiz: tách trang, BM25 tiếng Việt + typo/PDF dính chữ, parser đáp án, hysteresis (16 test)
 ├── test_scheduler.py       # Kiểm thử MCMF: spacing bậc 2, precedence, break_minutes & 1.000 property test (15 test)
-├── test_tools.py           # Kiểm thử 11 tool lịch, HH:MM, dời cục bộ, hoàn thành 2 chiều, sanitize_progress (27 test)
-├── test_tutor.py           # Kiểm thử Gia sư Socratic: lịch sử chat, trích xuất DOCX/PPTX/TXT, 4 cấp Socratic, đa ảnh (16 test)
+├── test_tools.py           # Kiểm thử 11 tool lịch, giờ tiếng Việt, dời cục bộ, hoàn thành 2 chiều, sanitize_progress, lọc intent (36 test)
+├── test_tutor.py           # Kiểm thử Gia sư Socratic: lịch sử chat, trích xuất DOCX/PPTX/TXT, 4 cấp Socratic, đa ảnh (21 test)
 ├── requirements.txt        # Danh sách thư viện Python (có phiên bản tối thiểu)
 ├── requirements-dev.txt    # Thư viện phát triển & kiểm thử (bao gồm pytest)
 ├── render.yaml             # Cấu hình deploy Render Web Service
 ├── .env.example            # Mẫu biến môi trường chạy cục bộ
+├── docs/
+│   └── 04_evaluation/      # Hồ sơ Đánh giá & Kiểm thử (datasets, run_eval.py, kết quả Before/After, evaluation_report.md)
 └── samples/                # Bộ dữ liệu mẫu sạch để kiểm thử nhanh không cần tự chuẩn bị
     ├── sample_lecture.txt          # Tài liệu bài giảng mẫu 4 trang (Tư duy tính toán, MCMF, BM25, Leitner)
     ├── sample_timetable_tasks.txt  # Thời khóa biểu & 5 deadline mẫu định dạng Tab để dán (Ctrl + V)
@@ -163,20 +165,20 @@ Thư mục `samples/` cung cấp sẵn dữ liệu sạch để người chấm 
 
 ## Kiểm thử tự động
 
-Dự án hiện có **92 unit test & property test (`pytest`)** chạy độc lập không cần kết nối mạng (cài `pip install -r requirements-dev.txt` trước khi chạy):
+Dự án hiện có **100 unit test & property test (`pytest`)** chạy độc lập không cần kết nối mạng (cài `pip install -r requirements-dev.txt` trước khi chạy):
 
 | Tệp kiểm thử | Số test | Phạm vi bao phủ |
 |---|---:|---|
 | [`test_infra.py`](test_infra.py) | 12 | Nạp `.env`, retry Gemini, đóng socket SSE, rate limiter sliding-window, fallback model, whitelist `/static/{filename}`, cô lập `user_id` & refresh JWT Supabase |
-| [`test_quiz.py`](test_quiz.py) | 14 | Cắt trang PDF/Slide, BM25 tiếng Việt, lọc đáp án cấm, `next_level` hysteresis, tạo Quiz theo chủ đề/hội thoại & khắc phục điểm yếu |
+| [`test_quiz.py`](test_quiz.py) | 16 | Cắt trang PDF/Slide, BM25 tiếng Việt (gồm typo nhẹ & PDF dính chữ), lọc đáp án cấm, `next_level` hysteresis, tạo Quiz theo chủ đề/hội thoại & khắc phục điểm yếu |
 | [`test_scheduler.py`](test_scheduler.py) | 15 | Bộ giải MCMF, spacing bậc 2, precedence ràng buộc, `break_minutes`, thứ tự ưu tiên môn & 1.000 test ngẫu nhiên |
-| [`test_tools.py`](test_tools.py) | 32 | Schema OpenAPI 11 tool lịch, định dạng `HH:MM`, dời cục bộ giữ khoảng nghỉ, bỏ ghim/tách/hoán đổi/hoàn thành 2 chiều, `sanitize_progress`, trích xuất bảng `/api/table/extract` |
-| [`test_tutor.py`](test_tutor.py) | 19 | Nén/neo lịch sử chat, trích xuất TXT/PPTX/DOCX, 4 cấp Socratic, CTA Quiz sau 5 lượt, đa ảnh tối đa 10 ảnh |
+| [`test_tools.py`](test_tools.py) | 36 | Schema OpenAPI 11 tool lịch, chuẩn hóa giờ tiếng Việt, dời cục bộ giữ khoảng nghỉ, bỏ ghim/tách/hoán đổi/hoàn thành 2 chiều, `sanitize_progress`, lọc intent lịch vs CS, trích xuất bảng `/api/table/extract` |
+| [`test_tutor.py`](test_tutor.py) | 21 | Nén/neo lịch sử chat, trích xuất TXT/PPTX/DOCX, 4 cấp Socratic, nhận diện biến thể nài nỉ tiếng Việt, CTA Quiz sau 5 lượt, đa ảnh tối đa 10 ảnh |
 
 Chạy toàn bộ bộ kiểm thử Python và kiểm tra cú pháp JavaScript:
 
 ```bash
-# Chạy toàn bộ 92 test Python
+# Chạy toàn bộ 100 test Python
 pytest -v
 
 # Kiểm tra cú pháp 4 tệp JavaScript

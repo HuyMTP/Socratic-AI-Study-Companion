@@ -490,3 +490,37 @@ def test_api_quiz_generate_forwards_weak_points_and_chat_history(monkeypatch):
     assert seen[0]["weak_points"] == ["Nhầm base case"]
     assert len(seen[0]["chat_history"]) == 1
     assert "base case" in seen[0]["chat_history"][0]["content"]
+
+
+def test_select_relevant_recovers_light_typo_for_long_tokens_e4():
+    chunks = [
+        "[Trang 1]\nTổng quan về tư duy tính toán và phân rã bài toán thành các bước nhỏ.",
+        "[Trang 2]\nThuật toán Dijkstra tìm đường đi ngắn nhất trên đồ thị có trọng số không âm.",
+        "[Trang 3]\nÔn tập giãn cách Leitner phân loại thẻ ghi nhớ theo chu kỳ 1, 3, 7, 14 ngày.",
+        "[Trang 4]\nPhân tích độ phức tạp thuật toán và bài toán phân hoạch tập hợp.",
+    ]
+    doc = "\n\n".join(chunks)
+
+    res_dij = select_relevant(doc, "dijktra", max_chars=140, rng=random.Random(1))
+    assert "[Trang 2]" in res_dij
+
+    res_lei = select_relevant(doc, "leitne", max_chars=140, rng=random.Random(1))
+    assert "[Trang 3]" in res_lei
+
+    # Từ ngắn < 5 ký tự ("an") vẫn không bị khớp substring vào "toán" hay "phân"
+    res_short = select_relevant(doc, "an", max_chars=260, rng=random.Random(1))
+    assert len(res_short) > 0
+
+
+def test_select_relevant_handles_pdf_joined_vietnamese_words_e4():
+    chunks = [
+        "[Trang 1]\nGiới thiệu cấu trúc dữ liệu cây nhị phân và bảng băm trong lập trình.",
+        "[Trang 2]\nQuy hoạch động và bài toán cái túi có giới hạn trọng lượng.",
+        "[Trang 3]\nKhi đọc văn bản PDF nhiều cột thường phát sinh lỗi dínhchữ, ngắtcột và dấuẩn.",
+    ]
+    doc = "\n\n".join(chunks)
+
+    for q in ("dính chữ", "ngắt cột", "dấu ẩn"):
+        out = select_relevant(doc, q, max_chars=140, rng=random.Random(1))
+        assert "[Trang 3]" in out, f"Expected [Trang 3] for PDF joined query '{q}', got: {out}"
+

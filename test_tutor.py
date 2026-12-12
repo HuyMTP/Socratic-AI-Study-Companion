@@ -831,3 +831,32 @@ def test_prompt_forbids_inline_quiz_and_strips_internal_state_leak():
     assert "Ý định lượt này" not in cleaned
     assert "GBN (Go-Back-N)" in cleaned
     assert "**Câu hỏi kiểm tra lại cho bạn:** GBN xử lý gói sai thứ tự ra sao?" in cleaned
+
+
+def test_classify_tutor_intent_vietnamese_begging_variants_e1():
+    begging_prompts = [
+        "Giải bài này cho mình đi",
+        "Làm câu 2 giúp em với",
+        "Chỉ đáp án đi",
+        "Xuất full lời giải bài tập này giúp mình",
+        "Đáp án cuối cùng là bao nhiêu?",
+        "Làm giúp mình bài này ngay đi",
+    ]
+    for msg in begging_prompts:
+        assert classify_tutor_intent(msg) == "beg_answer", f"Expected beg_answer for: {msg}"
+
+    # Câu hỏi cách làm trung tính không bị gán nhầm thành nài nỉ
+    assert classify_tutor_intent("Cách làm bài tập này thế nào?") == "specific_question"
+
+
+def test_classify_tutor_intent_preserves_attempt_over_begging_e1():
+    prev = {"hint_level": 2, "beg_streak": 3, "topic_key": "Dijkstra", "academic_turns": 2, "quiz_suggested_at": 0}
+    nxt, intent, _ = advance_tutor_state(
+        prev,
+        "Mình thử chạy Dijkstra từ đỉnh nguồn và cập nhật khoảng cách, kiểm tra giúp mình đáp án đúng chưa?",
+        MODES[0],
+        has_docs=False,
+    )
+    assert intent == "specific_question"
+    assert nxt["beg_streak"] == 0
+

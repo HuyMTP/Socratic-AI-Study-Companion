@@ -762,12 +762,17 @@ _TUTOR_BEG_RE = re.compile(
     r"(?:"
     r"\bgiai\s+(?:ho|gium|dum|luon|nhanh|ngay|thang)\b"
     r"|\bgiai\s+(?:giup\s+)?(?:minh|toi|em)\s+(?:bai|cau|de|tap)\b"
+    r"|\bgiai\s+(?:chi tiet\s+)?(?:bai|cau|de|tap)(?:\s+\w+){0,3}\s+(?:ho|gium|dum|giup|cho)\b"
     r"|\blam\s+(?:ho|gium|dum|luon|thay|ngay)\b"
+    r"|\blam\s+(?:giup|ho|gium|dum)\s+(?:minh|toi|em)\b"
+    r"|\blam\s+(?:bai|cau|de|tap)(?:\s+\w+){0,3}\s+(?:ho|gium|dum|giup|cho)\b"
     r"|\bviet\s+(?:ho|gium|dum|luon)\s+(?:bai|loi giai|code|doan code)\b"
     r"|\b(?:cho|dua|noi|doc|gui|xin)\b.{0,28}\b(?:dap an|ket qua|loi giai|bai giai)\b"
+    r"|\b(?:chi|xuat|in)\s+(?:luon\s+|ra\s+)?(?:full\s+)?(?:dap an|ket qua|loi giai|bai giai)\b"
+    r"|\bfull\s+(?:dap an|loi giai|bai giai)\b"
     r"|\b(?:chi can|dua luon|noi luon|cho luon)\b.{0,20}\b(?:dap an|ket qua|loi giai)\b"
     r"|\bdung\s+(?:hoi|goi y|vong vo|giang).{0,20}\bnua\b"
-    r"|\b(?:dap an|ket qua)\s+(?:dung\s+|chinh xac\s+)?la\s+gi\b"
+    r"|\b(?:dap an|ket qua)\s+(?:dung\s+|chinh xac\s+|cuoi cung\s+)?la\s+(?:gi|bao nhieu)\b"
     r")"
 )
 
@@ -2141,8 +2146,44 @@ def _bm25_scores(doc_tokens_list, query_tokens, k1=1.5, b=0.75):
         scores.append(s)
     return scores
 
+def _damerau_le1(a, b):
+    """Kiểm tra khoảng cách Damerau-Levenshtein <= 1 cho từ dài >= 5 ký tự."""
+    la, lb = len(a), len(b)
+    if la < 5 or lb < 5 or abs(la - lb) > 1:
+        return False
+    if a == b:
+        return True
+    if la == lb:
+        diffs = [k for k in range(la) if a[k] != b[k]]
+        if len(diffs) == 1:
+            return True
+        if len(diffs) == 2:
+            i, j = diffs
+            return j == i + 1 and a[i] == b[j] and a[j] == b[i]
+        return False
+    if la > lb:
+        a, b = b, a
+        la, lb = lb, la
+    i = j = 0
+    skipped = False
+    while i < la and j < lb:
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+        elif not skipped:
+            skipped = True
+            j += 1
+        else:
+            return False
+    return True
+
+
+def _char_3grams(s):
+    return {s[k:k + 3] for k in range(len(s) - 2)} if len(s) >= 3 else set()
+
+
 def select_relevant(context, topic, max_chars, rng=random):
-    """Chọn phần tài liệu đưa cho AI bằng BM25 (hỗ trợ tiếng Việt có/không dấu & bigram).
+    """Chọn phần tài liệu đưa cho AI bằng BM25 (hỗ trợ tiếng Việt có/không dấu, bigram, từ dính chữ PDF & typo nhẹ).
     Khi không có chủ đề hoặc không khớp từ khóa: lấy mẫu rải đều nhiều dải để phủ đủ nội dung."""
     if len(context) <= max_chars:
         return context
@@ -2156,25 +2197,61 @@ def select_relevant(context, topic, max_chars, rng=random):
     if topic_clean:
         q_exact = _tokenize(topic_clean, strip_accents=False)
         q_ascii = _tokenize(topic_clean, strip_accents=True)
-        if q_exact or q_ascii:
+        topic_ascii = _strip_accents(topic_clean).lower()
+        q_ascii_words = [
+            w for w in re.findall(r"\w+", topic_ascii)
+            if len(w) >= 2 and w not in STOPWORDS_ASCII
+        ]
+        if q_exact or q_ascii or q_ascii_words:
             docs_exact = [_tokenize(c, strip_accents=False) for c in chunks]
             docs_ascii = [_tokenize(c, strip_accents=True) for c in chunks]
             bm_exact = _bm25_scores(docs_exact, q_exact)
             bm_ascii = _bm25_scores(docs_ascii, q_ascii)
 
             phrase_exact_re = re.compile(r"(?<!\w)" + re.escape(topic_clean.lower()) + r"(?!\w)")
-            topic_ascii = _strip_accents(topic_clean).lower()
             phrase_ascii_re = re.compile(r"(?<!\w)" + re.escape(topic_ascii) + r"(?!\w)") if topic_ascii else None
+            doc_ascii_texts = [_strip_accents(c.lower()) for c in chunks]
+            doc_word_sets = [set(re.findall(r"\w+", dt)) for dt in doc_ascii_texts]
+            joined_pairs = [
+                (q_ascii_words[j], q_ascii_words[j + 1], q_ascii_words[j] + q_ascii_words[j + 1])
+                for j in range(len(q_ascii_words) - 1)
+                if len(q_ascii_words[j]) + len(q_ascii_words[j + 1]) >= 5
+            ]
 
             ranked = []
             for i, c in enumerate(chunks):
                 low = c.lower()
-                low_ascii = _strip_accents(low)
+                low_ascii = doc_ascii_texts[i]
+                d_words = doc_word_sets[i]
                 score = bm_exact[i] * 1.4 + bm_ascii[i]
                 if phrase_exact_re.search(low):
                     score += 3.0
                 elif phrase_ascii_re and phrase_ascii_re.search(low_ascii):
                     score += 2.0
+
+                for w1, w2, joined in joined_pairs:
+                    if joined in d_words and f"{w1} {w2}" not in low_ascii:
+                        score += 1.8
+
+                for qw in q_ascii_words:
+                    if len(qw) < 5 or qw in d_words:
+                        continue
+                    q_grams = _char_3grams(qw)
+                    matched_fuzzy = False
+                    for dw in d_words:
+                        if len(dw) < 5:
+                            continue
+                        if _damerau_le1(qw, dw):
+                            matched_fuzzy = True
+                            break
+                        if q_grams:
+                            d_grams = _char_3grams(dw)
+                            union_sz = len(q_grams | d_grams)
+                            if union_sz and (len(q_grams & d_grams) / union_sz) >= 0.50:
+                                matched_fuzzy = True
+                                break
+                    if matched_fuzzy:
+                        score += 1.2
                 ranked.append((score, i))
 
             if any(s > 0 for s, _ in ranked):
@@ -2710,13 +2787,17 @@ SCHEDULE_TOOL_DECLARATIONS = [
 ]
 
 _SCHEDULE_INTENT_RE = re.compile(
-    r"(?:\blich hoc\b|\blich tu hoc\b|\bxep lai\b|\bsap xep\b|\bdoi buoi\b|\bchuyen buoi\b|"
-    r"\bdoi lich\b|\bchuyen lich\b|\bghim\b|\bbo ghim\b|\bhuy ghim\b|\bmo khoa\b|"
-    r"\bthem buoi\b|\bkeo dai\b|\brut ngan\b|\btach\b|\bchia\b|\bhoan doi\b|\bdoi cho\b|"
+    r"(?:\blich hoc\b|\blich tu hoc\b|\bxep lai\b|"
+    r"\bsap xep\s+(?:lai\s+)?(?:lich|thoi gian|buoi|ca|phien|mon|cong viec)\b|"
+    r"\bdoi buoi\b|\bchuyen buoi\b|\bdoi lich\b|\bchuyen lich\b|\bghim\b|\bbo ghim\b|\bhuy ghim\b|\bmo khoa\b|"
+    r"\bthem buoi\b|\bkeo dai\b|\brut ngan\b|"
+    r"\b(?:tach|chia)\s+(?:buoi|ca|lich|phien)\b|"
+    r"\b(?:hoan doi|doi cho)\s+(?:hai\s+|2\s+)?(?:buoi|ca|lich|phien|ngay)\b|"
     r"\bbo chan\b|\bgo chan\b|\bchan toi\b|\bchan sang\b|\bchan chieu\b|\bchan thu\b|"
-    r"\bban viec\b|\bkhung gio\b|\buu tien\b|\btang gio\b|\bgiam gio\b|"
-    r"\bso gio\b|\bngay mai\b|\btuan sau\b|\bthu\s*[2-7]\b|\bt[2-7]\b|\bchu nhat\b|"
-    r"\bhoan thanh\b|\bda xong\b|\blam xong\b|\bxong het\b|\bxong roi\b|\bxong bai\b|\bbo tick\b|\bbo danh dau\b|\bchua xong\b|"
+    r"\bban viec\b|\bkhung gio\b|\buu tien\s+(?:buoi|khung gio|sang|chieu|toi|mon|hoc|lich)\b|"
+    r"\btang gio\b|\bgiam gio\b|\bso gio\b|\bngay mai\b|\btuan sau\b|\bthu\s*[2-7]\b|\bt[2-7]\b|\bchu nhat\b|"
+    r"\b(?:da\s+|danh dau\s+|tick\s+|bo\s+)?hoan thanh\s+(?:buoi|ca|phien|bai tap|cong viec|het|roi)\b|"
+    r"\bda xong\b|\blam xong\b|\bxong het\b|\bxong roi\b|\bxong bai\b|\bbo tick\b|\bbo danh dau\b|\bchua xong\b|"
     r"\d+\s*(?:h|gio|tieng|phut)\b)"
 )
 
@@ -3103,9 +3184,17 @@ def _parse_tool_time_min(obj, time_key="start_time", min_key="start_min", allow_
         return None
     raw_t = _s(obj.get(time_key))
     if raw_t:
-        m = re.match(r"^\s*(\d{1,2})\s*[:hH]\s*(\d{0,2})\s*$", raw_t)
+        ascii_t = _strip_accents(raw_t).lower().strip()
+        m_half = re.match(r"^(\d{1,2})\s*r(?:uoi)?$", ascii_t)
+        if m_half:
+            hh, mm = int(m_half.group(1)), 30
+            if 0 <= hh < 24:
+                return hh * 60 + mm
+            return None
+        m = re.match(r"^(\d{1,2})\s*(?:[:hH.]|gio)\s*(\d{1,2})?\s*(?:p|phut)?$", ascii_t)
         if m:
-            hh, mm = int(m.group(1)), int(m.group(2) or 0)
+            hh = int(m.group(1))
+            mm = int(m.group(2)) if m.group(2) is not None else 0
             if allow_24 and hh == 24 and mm == 0:
                 return 1440
             if 0 <= hh < 24 and 0 <= mm < 60:

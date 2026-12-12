@@ -1862,6 +1862,44 @@ def test_build_schedule_respects_multi_weekday_range_and_list():
             assert not (s_min < 22 * 60 + 45 and 18 * 60 - 15 < e_min)
 
 
+def test_parse_tool_time_min_vietnamese_formats_e2():
+    assert backend._parse_tool_time_min({"start_time": "7h30p"}) == 450
+    assert backend._parse_tool_time_min({"start_time": "19 giờ 30"}) == 1170
+    assert backend._parse_tool_time_min({"start_time": "20.30"}) == 1230
+    assert backend._parse_tool_time_min({"start_time": "7r"}) == 450
+    assert backend._parse_tool_time_min({"end_time": "24:00"}, time_key="end_time", allow_24=True) == 1440
+
+
+def test_parse_tool_time_min_rejects_out_of_range_e2():
+    for bad in ("25:99", "19 giờ 75", "7h90p", "24r", "24.30"):
+        assert backend._parse_tool_time_min({"start_time": bad}) is None
+
+
+def test_schedule_intent_avoids_cs_false_positives_e5():
+    academic_queries = [
+        "Giải thích thuật toán sắp xếp nhanh QuickSort giúp mình",
+        "Phân biệt chia để trị và quy hoạch động như thế nào?",
+        "Hàng đợi ưu tiên (Priority Queue) hoạt động thế nào?",
+        "Cách hoán đổi 2 biến không dùng biến tạm trong C++ là sao?",
+        "Thuật toán hoàn thành trong thời gian đa thức nghĩa là gì?",
+    ]
+    for q in academic_queries:
+        assert backend._looks_like_schedule_request(q) is False, f"False positive schedule intent: {q}"
+
+
+def test_schedule_intent_keeps_real_schedule_commands_e5():
+    real_commands = [
+        "Sắp xếp lại lịch học tuần này giúp mình",
+        "Tách buổi tối nay thành 2 ca ngắn hơn",
+        "Hoán đổi buổi T3 với buổi T4",
+        "Ưu tiên buổi Sáng thay cho buổi Tối",
+        "Đánh dấu hoàn thành buổi học tối nay",
+    ]
+    for cmd in real_commands:
+        assert backend._looks_like_schedule_request(cmd) is True, f"Missed schedule intent: {cmd}"
+
+
+
 
 
 
