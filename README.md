@@ -113,7 +113,6 @@ Socratic AI Study Companion/
 │       │   ├── results_v1_before.json   # Kết quả trước cải tiến
 │       │   ├── results_v2_after.json    # Kết quả sau cải tiến
 │       │   └── pytest_output.txt        # Nhật ký kiểm thử hồi quy trên Windows
-│       ├── evaluation_report.md
 │       └── evaluation_report.pdf
 └── samples/                # Bộ dữ liệu mẫu sạch để kiểm thử nhanh không cần tự chuẩn bị
     ├── sample_lecture.txt          # Tài liệu bài giảng mẫu 4 trang (Tư duy tính toán, MCMF, BM25, Leitner)
