@@ -89,7 +89,7 @@ Từ phân tích trên, nhóm đã quay lại chỉnh sửa trực tiếp mã ng
    - Bổ sung thưởng **+1.8** khi cặp từ truy vấn liền nhau xuất hiện ở dạng dính chữ đúng nguyên token trong đoạn (`len(w1)+len(w2) >= 5`).
    - Bổ sung fallback đối chiếu gần đúng (khoảng cách Damerau–Levenshtein ≤ 1 hoặc Jaccard 3-gram ≥ 0.50) **chỉ áp dụng cho từ dài ≥ 5 ký tự** để bảo vệ tuyệt đối không gây nhiễu từ ngắn (như `"an"` khớp nhầm `"toán"`).
 4. **Vá E5 (`_SCHEDULE_INTENT_RE`):** Yêu cầu các động từ/danh từ đa nghĩa (`sắp xếp`, `chia/tách`, `hoán đổi/đổi chỗ`, `ưu tiên`, `hoàn thành`) phải đi kèm ngữ cảnh lịch/buổi/ca/môn/giờ.
-5. **Bổ sung Regression Tests:** Thêm `+2` test vào `test_tutor.py` (E1), `+4` test vào `test_tools.py` (E2 & E5), `+2` test vào `test_quiz.py` (E4). Chạy `pytest -v` cho kết quả **100/100 PASSED (0 failed)** trong `1.63s` (lưu chi tiết tại `results/pytest_output.txt`).
+5. **Bổ sung Regression Tests:** Thêm `+2` test vào `test_tutor.py` (E1), `+4` test vào `test_tools.py` (E2 & E5), `+2` test vào `test_quiz.py` (E4). Chạy `pytest -v` cho kết quả **100/100 PASSED (0 failed)** trong `1.05s` (lưu chi tiết tại `results/pytest_output.txt`).
 
 ---
 

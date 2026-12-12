@@ -318,6 +318,13 @@ def test_rate_limiter_sliding_window_and_memory_cap():
     assert len(limiter._hits) <= 3
 
 
+def _json_body(response):
+    """Đọc JSONResponse của Starlette hoặc đối tượng mô phỏng trong bộ test."""
+    if hasattr(response, "body"):
+        return json.loads(response.body)
+    return response.content
+
+
 def test_client_key_and_endpoints_return_429_when_rate_limited(monkeypatch):
     req_xff = types.SimpleNamespace(
         headers={"x-forwarded-for": "203.0.113.9, 10.0.0.1"},
@@ -347,12 +354,12 @@ def test_client_key_and_endpoints_return_429_when_rate_limited(monkeypatch):
 
     limited_chat = api_chat(chat_req, request=req_xff)
     assert limited_chat.status_code == 429
-    assert "giây" in limited_chat.content["reply"]
+    assert "giây" in _json_body(limited_chat)["reply"]
     assert "Retry-After" in limited_chat.headers
 
     limited_stream = api_chat_stream(chat_req, request=req_xff)
     assert limited_stream.status_code == 429
-    assert "giây" in limited_stream.content["detail"]
+    assert "giây" in _json_body(limited_stream)["detail"]
 
     # Gọi trực tiếp không truyền request (request=None) vẫn tương thích ngược
     assert api_chat(chat_req) == {"reply": "Trả lời mẫu"}
@@ -363,8 +370,9 @@ def test_client_key_and_endpoints_return_429_when_rate_limited(monkeypatch):
 
     limited_quiz = api_quiz_generate(quiz_req, request=req_xff)
     assert limited_quiz.status_code == 429
-    assert limited_quiz.content["ok"] is False
-    assert "giây" in limited_quiz.content["error"]
+    quiz_body = _json_body(limited_quiz)
+    assert quiz_body["ok"] is False
+    assert "giây" in quiz_body["error"]
 
 
 def test_resolve_gemini_model_default_and_safety_fallback(monkeypatch):

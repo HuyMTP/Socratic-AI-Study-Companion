@@ -93,7 +93,28 @@ Socratic AI Study Companion/
 ├── render.yaml             # Cấu hình deploy Render Web Service
 ├── .env.example            # Mẫu biến môi trường chạy cục bộ
 ├── docs/
-│   └── 04_evaluation/      # Hồ sơ Đánh giá & Kiểm thử (datasets, run_eval.py, kết quả Before/After, evaluation_report.md)
+│   ├── 01_engineering_report/           # Hình minh họa và tài liệu tham khảo cho báo cáo kỹ thuật
+│   │   ├── figures/
+│   │   │   ├── evaluation_before_after.png
+│   │   │   ├── mcmf_vs_greedy.png
+│   │   │   ├── scheduler.png
+│   │   │   └── weekly_schedule.png
+│   │   └── references/
+│   │       └── references.md
+│   └── 04_evaluation/                   # Đánh giá và kiểm thử
+│       ├── datasets/                    # Dữ liệu đầu vào cho 4 bộ benchmark
+│       │   ├── bm25_queries.json
+│       │   ├── mcmf_scenarios.json
+│       │   ├── schedule_tools_benchmark.json
+│       │   └── socratic_benchmark.json
+│       ├── scripts/
+│       │   └── run_eval.py              # Chạy đánh giá offline hoặc live
+│       ├── results/
+│       │   ├── results_v1_before.json   # Kết quả trước cải tiến
+│       │   ├── results_v2_after.json    # Kết quả sau cải tiến
+│       │   └── pytest_output.txt        # Nhật ký kiểm thử hồi quy trên Windows
+│       ├── evaluation_report.md
+│       └── evaluation_report.pdf
 └── samples/                # Bộ dữ liệu mẫu sạch để kiểm thử nhanh không cần tự chuẩn bị
     ├── sample_lecture.txt          # Tài liệu bài giảng mẫu 4 trang (Tư duy tính toán, MCMF, BM25, Leitner)
     ├── sample_timetable_tasks.txt  # Thời khóa biểu & 5 deadline mẫu định dạng Tab để dán (Ctrl + V)

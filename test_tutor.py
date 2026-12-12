@@ -410,6 +410,27 @@ def test_tutor_beg_streak_reaches_5_and_proactive_quiz_suggestion():
     assert suggest_5 is None
 
 
+def _sse_events(response):
+    """Đọc các sự kiện JSON của /api/chat/stream trong test đồng bộ."""
+    import asyncio
+
+    async def collect(iterator):
+        return [chunk async for chunk in iterator]
+
+    if hasattr(response, "body_iterator"):
+        chunks = asyncio.run(collect(response.body_iterator))
+    else:
+        chunks = response.content
+
+    # Ghép byte trước khi giải mã để giữ đúng ký tự UTF-8 qua ranh giới chunk.
+    raw = b"".join(c.encode("utf-8") if isinstance(c, str) else c for c in chunks)
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    return [
+        json.loads(event.removeprefix("data:").strip())
+        for event in text.split("\n\n") if event.strip()
+    ]
+
+
 def test_api_chat_stream_emits_tutor_state_meta_before_done(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
 
@@ -440,7 +461,7 @@ def test_api_chat_stream_emits_tutor_state_meta_before_done(monkeypatch):
         tutor_state={"hint_level": 2, "beg_streak": 4, "topic_key": "Tích phân", "academic_turns": 1, "quiz_suggested_at": 0},
     )
     resp = api_chat_stream(req)
-    events = [json.loads(chunk.removeprefix("data:").strip()) for chunk in resp.content]
+    events = _sse_events(resp)
     assert events[0] == {"delta": "Gợi ý bước 1."}
     assert "tutor_state" in events[1]
     assert events[1]["tutor_state"]["beg_streak"] == 5
@@ -556,7 +577,7 @@ def test_api_chat_and_stream_forward_multimodal_image_and_reject_invalid(monkeyp
         image_mime="image/png",
     )
     stream_resp = api_chat_stream(stream_req)
-    events = [json.loads(chunk.removeprefix("data:").strip()) for chunk in stream_resp.content]
+    events = _sse_events(stream_resp)
     assert events[0] == {"delta": "Đang xem ảnh..."}
     assert events[-1] == {"done": True}
     assert captured_payloads[1]["contents"][-1]["parts"][1] == {
@@ -575,7 +596,7 @@ def test_api_chat_and_stream_forward_multimodal_image_and_reject_invalid(monkeyp
     )
     bad_sync = api_chat(bad_req)
     assert bad_sync["reply"].startswith("⚠️")
-    bad_stream_events = [json.loads(c.removeprefix("data:").strip()) for c in api_chat_stream(bad_req).content]
+    bad_stream_events = _sse_events(api_chat_stream(bad_req))
     assert "error" in bad_stream_events[0] and bad_stream_events[0]["error"].startswith("⚠️")
     assert len(captured_payloads) == before_cnt
 
@@ -640,7 +661,7 @@ def test_validate_and_forward_multiple_chat_images_up_to_10(monkeypatch):
         {"inlineData": {"mimeType": "image/webp", "data": b64_list[2]}},
     ]
 
-    stream_ev = [json.loads(c.removeprefix("data:").strip()) for c in api_chat_stream(req_multi).content]
+    stream_ev = _sse_events(api_chat_stream(req_multi))
     assert stream_ev[0] == {"delta": "Đang phân tích 3 ảnh..."}
     assert len(captured[1]["contents"][-1]["parts"]) == 4
 

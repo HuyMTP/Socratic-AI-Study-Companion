@@ -219,6 +219,27 @@ def test_remove_blocked_slot_restores_availability():
     assert res["proposed_constraints"]["blockedSlots"][0]["date_iso"] == "2026-12-07"
 
 
+def _sse_events(response):
+    """Đọc các sự kiện JSON của /api/chat/stream trong test đồng bộ."""
+    import asyncio
+
+    async def collect(iterator):
+        return [chunk async for chunk in iterator]
+
+    if hasattr(response, "body_iterator"):
+        chunks = asyncio.run(collect(response.body_iterator))
+    else:
+        chunks = response.content
+
+    # Ghép byte trước khi giải mã để giữ đúng ký tự UTF-8 qua ranh giới chunk.
+    raw = b"".join(c.encode("utf-8") if isinstance(c, str) else c for c in chunks)
+    text = raw.decode("utf-8").replace("\r\n", "\n")
+    return [
+        json.loads(event.removeprefix("data:").strip())
+        for event in text.split("\n\n") if event.strip()
+    ]
+
+
 def test_api_chat_stream_emits_schedule_proposal_on_function_call(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "test-key")
 
@@ -253,7 +274,7 @@ def test_api_chat_stream_emits_schedule_proposal_on_function_call(monkeypatch):
         schedule_context=ctx,
     )
     resp = api_chat_stream(req)
-    events = [json.loads(c.removeprefix("data:").strip()) for c in resp.content]
+    events = _sse_events(resp)
 
     # Khi Gemini chỉ trả functionCall (không trả text), phải tự phát fallback delta lời dẫn
     assert "delta" in events[0]
@@ -603,7 +624,7 @@ def test_schedule_request_does_not_increment_academic_turns_or_trigger_proactive
         "_get_http_session",
         lambda: type("_S", (), {"post": lambda *a, **kw: _StreamToolResp()})(),
     )
-    stream_events = [json.loads(c.removeprefix("data:").strip()) for c in api_chat_stream(req).content]
+    stream_events = _sse_events(api_chat_stream(req))
     meta = next(ev for ev in stream_events if "tutor_state" in ev)
     assert meta["tutor_state"]["academic_turns"] == 3
     assert meta["suggest_quiz"] is None

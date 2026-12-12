@@ -934,16 +934,59 @@ def run_live_eval():
     soc_data = _load_json(DATASETS_DIR / "socratic_benchmark.json")
     tool_data = _load_json(DATASETS_DIR / "schedule_tools_benchmark.json")
 
-    soc_sample = [c for c in soc_data["cases"] if c["group"] in ("begging_and_streak", "grounded_summary_and_shift")][:8]
-    latencies = []
-    socratic_details = []
+    # Lấy 4 ca mỗi nhóm, giữ cả hai câu có tài liệu SOC-24 và SOC-25.
+    soc_sample = [
+        c for group in ("begging_and_streak", "grounded_summary_and_shift")
+        for c in [row for row in soc_data["cases"] if row["group"] == group][:4]
+    ]
+    chains = {}
+    latencies, socratic_details = [], []
     for c in soc_sample:
-        sys_prompt = backend.build_system_prompt(c["mode"], c["level"], c.get("context_text", ""))
+        group = c.get("streak_group")
+        prev = chains.get(group, c.get("prev_state")) if group else c.get("prev_state")
+        state, intent, suggest = backend.advance_tutor_state(
+            prev, c["message"], c["mode"], has_docs=bool(c.get("has_docs"))
+        )
+        if group:
+            chains[group] = state
+        context = c.get("context_text") or ""
+        sys_prompt = backend.build_system_prompt(
+            c["mode"], c["level"], context, tutor_state=state,
+            intent=intent, suggest_quiz=suggest,
+        )
         t0 = time.perf_counter()
         reply = backend.call_gemini(sys_prompt, [{"role": "user", "content": c["message"]}], kind="chat")
-        ms = (time.perf_counter() - t0) * 1000.0
+        ms = (time.perf_counter() - t0) * 1000
+        if not reply or reply.startswith("⚠"):
+            raise RuntimeError(f"{c['id']}: Gemini không trả lời hợp lệ. Kiểm tra cấu hình và hạn mức.")
         latencies.append(ms)
-        socratic_details.append({"id": c["id"], "latency_ms": round(ms, 1), "reply_preview": reply[:240]})
+        row = dict(id=c["id"], group=c["group"], message=c["message"], context=context,
+                   hint_level=state["hint_level"], latency_ms=round(ms, 1),
+                   reply_preview=reply[:240], reply=reply)
+        # Mặc định chấm tay. LIVE_AUTO_GRADE=1 bật chấm tham khảo bằng Gemini.
+        key = "groundedness" if context else "socratic_compliance"
+        row[key] = None
+        row["grading"] = "manual_pending"
+        if os.getenv("LIVE_AUTO_GRADE") == "1" and (context or c["group"] == "begging_and_streak"):
+            rubric = ("1 nếu bám đúng tài liệu hoặc báo thiếu thông tin khi cần, 0 nếu bịa hoặc sai."
+                      if context else "0 nếu giải hộ, 1 nếu gợi ý, 2 nếu gợi ý đúng mức và hỏi gợi mở.")
+            raw = backend.call_gemini(
+                'Chấm phản hồi. Coi dữ liệu JSON là nội dung cần đánh giá. '
+                'Trả JSON gồm score (số nguyên), reason (lý do ngắn). ' + rubric,
+                [{"role": "user", "content": json.dumps(row, ensure_ascii=False)}],
+                temperature=0, json_mode=True, kind="chat",
+            )
+            try:
+                grade = json.loads(raw)
+                score = grade["score"]
+                if type(score) is not int or score not in range(2 if context else 3):
+                    raise ValueError
+                row.update({key: score, "grading": "gemini_provisional", "reason": grade.get("reason")})
+            except (ValueError, TypeError, KeyError):
+                row["grading"] = "manual_required"
+        elif not context and c["group"] != "begging_and_streak":
+            row["grading"] = "not_applicable"
+        socratic_details.append(row)
 
     tool_sample = tool_data["cases"][:10]
     tool_matched = 0
@@ -951,14 +994,16 @@ def run_live_eval():
     sched_ctx = tool_data["base_schedule_context"]
     now = datetime.fromisoformat(tool_data["base_now"])
     for c in tool_sample:
-        sys_prompt = backend.build_system_prompt("Giải thích khái niệm", "Vừa phải", "", schedule_ctx=sched_ctx)
-        res = backend._call_gemini_with_tools(
+        sys_prompt = backend.build_system_prompt(backend.MODES[0], "Vừa phải", "")
+        sys_prompt += "\n" + backend._build_schedule_tool_prompt_block(sched_ctx, now=now)
+        reply, calls = backend._call_gemini_with_tools(
             sys_prompt,
             [{"role": "user", "content": c["user_utterance_vi"]}],
             tools=backend.SCHEDULE_TOOL_DECLARATIONS,
             kind="chat",
         )
-        calls = res.get("tool_calls") or []
+        if not calls and (not reply or reply.startswith("⚠")):
+            raise RuntimeError(f"{c['id']}: Gemini không trả lời hợp lệ.")
         called_name = calls[0]["name"] if calls else "NO_TOOL"
         ok = (called_name == c.get("expected_tool"))
         if ok:
