@@ -4,7 +4,7 @@
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![Gemini](https://img.shields.io/badge/Gemini-3.5%20Flash%20Lite-4285F4?logo=google&logoColor=white)
 ![Supabase](https://img.shields.io/badge/Supabase-Auth%20%26%20RLS-3ECF8E?logo=supabase&logoColor=white)
-![Tests](https://img.shields.io/badge/Pytest-83%20passed-15803D)
+![Tests](https://img.shields.io/badge/Pytest-92%20passed-15803D)
 
 Trợ lý học tập chủ động cho sinh viên, kết hợp **Gia sư AI theo phương pháp Socratic** (đa phương thức văn bản + hình ảnh), **thuật toán xếp lịch tối ưu toàn cục Min-Cost Max-Flow (MCMF)** với **11 công cụ điều chỉnh lịch qua chat (Human-in-the-loop)**, **Quiz thích ứng 5 cấp độ** và **Ôn tập giãn cách Leitner**.
 
@@ -35,6 +35,7 @@ Thay vì trả lời thẳng đáp án hay để AI tự bịa khung giờ rời
   - Hiển thị song song **Lịch cố định**, **Lịch tự xếp**, phiên đã hoàn thành và **khối `Bận`** (sọc chéo viền nét đứt — **bấm 1 chạm để gỡ chặn** và xếp lại phần còn lại).
   - Bấm vào phiên trên lịch để mở modal chi tiết: bắt đầu tập trung ngay, điểm danh hoàn thành nhanh, bật/tắt **Ghim phiên** ngay cạnh tiêu đề, hoặc chỉnh Ngày / Giờ bắt đầu / Thời lượng linh hoạt trong `05:00–24:00` (kèm cảnh báo mềm khi làm việc quá sớm hoặc quá khuya).
   - Đồng bộ 2 chiều giữa checkbox từng dòng ở bảng **Công việc & Hạn chót** (hỗ trợ dán nhiều dòng từ Excel bằng `Ctrl + V`) với trạng thái hoàn thành bên **Lịch tuần** và tiến độ giờ đã thực hiện.
+  - **Trích xuất bảng TKB & Công việc bằng AI (`POST /api/table/extract`):** Hỗ trợ dán văn bản rời hoặc tối đa **3 ảnh chụp** thời khóa biểu / danh sách bài tập để AI tự bóc tách và chuẩn hóa thành các dòng bảng sẵn sàng xếp lịch.
 
 ### 3. Điều chỉnh lịch qua Chat với 11 Tool Gemini (Human-in-the-loop)
 Khi người học nhắn yêu cầu bằng tiếng Việt tự nhiên, backend khai báo 11 tool chuẩn OpenAPI cho Gemini:
@@ -87,9 +88,14 @@ Socratic AI Study Companion/
 ├── test_scheduler.py       # Kiểm thử MCMF: spacing bậc 2, precedence, break_minutes & 1.000 property test (15 test)
 ├── test_tools.py           # Kiểm thử 11 tool lịch, HH:MM, dời cục bộ, hoàn thành 2 chiều, sanitize_progress (27 test)
 ├── test_tutor.py           # Kiểm thử Gia sư Socratic: lịch sử chat, trích xuất DOCX/PPTX/TXT, 4 cấp Socratic, đa ảnh (16 test)
-├── requirements.txt        # Danh sách thư viện Python
+├── requirements.txt        # Danh sách thư viện Python (có phiên bản tối thiểu)
+├── requirements-dev.txt    # Thư viện phát triển & kiểm thử (bao gồm pytest)
 ├── render.yaml             # Cấu hình deploy Render Web Service
-└── .env.example            # Mẫu biến môi trường chạy cục bộ
+├── .env.example            # Mẫu biến môi trường chạy cục bộ
+└── samples/                # Bộ dữ liệu mẫu sạch để kiểm thử nhanh không cần tự chuẩn bị
+    ├── sample_lecture.txt          # Tài liệu bài giảng mẫu 4 trang (Tư duy tính toán, MCMF, BM25, Leitner)
+    ├── sample_timetable_tasks.txt  # Thời khóa biểu & 5 deadline mẫu định dạng Tab để dán (Ctrl + V)
+    └── sample_problem.png          # Ảnh bài tập mẫu dùng thử Gia sư Socratic đa phương thức
 ```
 
 ---
@@ -116,7 +122,7 @@ git clone <url-repository-cua-ban>
 cd "Socratic AI Study Companion"
 pip install -r requirements.txt
 ```
-*(Khuyến nghị Python `3.10+`; kiểm thử tự động trong dự án đã xác nhận chạy xanh trên Python `3.15`.)*
+*(Nếu muốn chạy thêm bộ kiểm thử tự động `pytest`, cài bằng `pip install -r requirements-dev.txt`. Khuyến nghị Python `3.10+`; kiểm thử tự động trong dự án đã xác nhận chạy xanh trên Python `3.15`.)*
 
 ### Bước 2: Thiết lập cơ sở dữ liệu Supabase *(tùy chọn nếu chỉ dùng Chế độ khách)*
 Mở **Supabase → SQL Editor**, chạy lần lượt 2 tệp:
@@ -125,21 +131,19 @@ Mở **Supabase → SQL Editor**, chạy lần lượt 2 tệp:
 
 ### Bước 3: Cấu hình biến môi trường & Khởi chạy
 
+`app.py` tự động nạp tệp `.env` nằm cùng thư mục khi khởi động (và ưu tiên giữ nguyên nếu biến đã được đặt trực tiếp trên shell). Bạn chỉ cần sao chép `.env.example` thành `.env`, điền API key vào `.env` rồi chạy:
+
 **Trên Windows (PowerShell):**
 ```powershell
 Copy-Item .env.example .env
-$env:GEMINI_API_KEY="your_gemini_api_key"
-$env:SUPABASE_URL="https://your-project-id.supabase.co"
-$env:SUPABASE_KEY="your_supabase_anon_key"
+# Mở .env để điền GEMINI_API_KEY (và SUPABASE_URL, SUPABASE_KEY nếu dùng Cloud)
 uvicorn app:app --reload --port 8501
 ```
 
 **Trên macOS / Linux:**
 ```bash
 cp .env.example .env
-export GEMINI_API_KEY="your_gemini_api_key"
-export SUPABASE_URL="https://your-project-id.supabase.co"
-export SUPABASE_KEY="your_supabase_anon_key"
+# Mở .env để điền GEMINI_API_KEY (và SUPABASE_URL, SUPABASE_KEY nếu dùng Cloud)
 uvicorn app:app --reload --port 8501
 ```
 
@@ -147,22 +151,32 @@ Mở trình duyệt tại `http://127.0.0.1:8501`.
 
 ---
 
+## Dữ liệu mẫu để dùng thử nhanh (`samples/`)
+
+Thư mục `samples/` cung cấp sẵn dữ liệu sạch để người chấm hoặc thành viên mới kiểm thử trọn bộ tính năng ngay:
+
+- [`samples/sample_lecture.txt`](samples/sample_lecture.txt): Nạp ở trang **Tài liệu** hoặc **Gia sư AI** để thử tóm tắt, hỏi khái niệm và sinh Quiz bằng BM25 tiếng Việt.
+- [`samples/sample_timetable_tasks.txt`](samples/sample_timetable_tasks.txt): Sao chép từng khối và nhấn `Ctrl + V` trực tiếp vào bảng **Lịch cố định** và **Công việc & Hạn chót**, sau đó chạy **Xếp lịch tự động (MCMF)**.
+- [`samples/sample_problem.png`](samples/sample_problem.png): Dán hoặc tải lên khung chat **Gia sư AI** để thử chế độ gợi mở Socratic đa phương thức trên ảnh bài tập.
+
+---
+
 ## Kiểm thử tự động
 
-Dự án hiện có **83 unit test & property test (`pytest`)** chạy độc lập không cần kết nối mạng:
+Dự án hiện có **92 unit test & property test (`pytest`)** chạy độc lập không cần kết nối mạng (cài `pip install -r requirements-dev.txt` trước khi chạy):
 
 | Tệp kiểm thử | Số test | Phạm vi bao phủ |
 |---|---:|---|
-| [`test_infra.py`](test_infra.py) | 11 | Retry Gemini, đóng socket SSE, rate limiter sliding-window, fallback model, whitelist `/static/{filename}`, cô lập `user_id` & refresh JWT Supabase |
+| [`test_infra.py`](test_infra.py) | 12 | Nạp `.env`, retry Gemini, đóng socket SSE, rate limiter sliding-window, fallback model, whitelist `/static/{filename}`, cô lập `user_id` & refresh JWT Supabase |
 | [`test_quiz.py`](test_quiz.py) | 14 | Cắt trang PDF/Slide, BM25 tiếng Việt, lọc đáp án cấm, `next_level` hysteresis, tạo Quiz theo chủ đề/hội thoại & khắc phục điểm yếu |
 | [`test_scheduler.py`](test_scheduler.py) | 15 | Bộ giải MCMF, spacing bậc 2, precedence ràng buộc, `break_minutes`, thứ tự ưu tiên môn & 1.000 test ngẫu nhiên |
-| [`test_tools.py`](test_tools.py) | 27 | Schema OpenAPI 11 tool lịch, định dạng `HH:MM`, dời cục bộ giữ khoảng nghỉ, bỏ ghim/tách/hoán đổi/hoàn thành 2 chiều, `sanitize_progress` |
-| [`test_tutor.py`](test_tutor.py) | 16 | Nén/neo lịch sử chat, trích xuất TXT/PPTX/DOCX, 4 cấp Socratic, CTA Quiz sau 5 lượt, đa ảnh tối đa 10 ảnh |
+| [`test_tools.py`](test_tools.py) | 32 | Schema OpenAPI 11 tool lịch, định dạng `HH:MM`, dời cục bộ giữ khoảng nghỉ, bỏ ghim/tách/hoán đổi/hoàn thành 2 chiều, `sanitize_progress`, trích xuất bảng `/api/table/extract` |
+| [`test_tutor.py`](test_tutor.py) | 19 | Nén/neo lịch sử chat, trích xuất TXT/PPTX/DOCX, 4 cấp Socratic, CTA Quiz sau 5 lượt, đa ảnh tối đa 10 ảnh |
 
 Chạy toàn bộ bộ kiểm thử Python và kiểm tra cú pháp JavaScript:
 
 ```bash
-# Chạy toàn bộ 83 test Python
+# Chạy toàn bộ 92 test Python
 pytest -v
 
 # Kiểm tra cú pháp 4 tệp JavaScript

@@ -1,0 +1,22 @@
+# HƯỚNG DẪN DÙNG NHANH DỮ LIỆU MẪU
+# 1) Mở trang "Lịch trình & Công việc":
+#    - Copy toàn bộ 7 dòng ở KHỐI 1 (từ dòng "Môn học..." đến hết dòng "T6...") và nhấn Ctrl+V vào bảng Lịch cố định.
+#    - Copy toàn bộ 6 dòng ở KHỐI 2 (từ dòng "Công việc..." đến hết dòng cuối) và nhấn Ctrl+V vào bảng Công việc & Hạn chót.
+# 2) Sang trang "Xếp lịch tự động" và bấm tạo lịch để kiểm thử thuật toán MCMF.
+
+=== KHỐI 1: LỊCH CỐ ĐỊNH (5 cột ngăn cách bằng Tab) ===
+Môn học	Thứ	Giờ bắt đầu	Giờ kết thúc	Phòng
+Tư duy tính toán	2	07:30	09:30	B402
+Cấu trúc dữ liệu & Giải thuật	2	13:30	15:30	C204
+Xác suất thống kê	3	09:30	11:30	E301
+Cơ sở dữ liệu	4	07:30	10:00	F102
+Cấu trúc dữ liệu & Giải thuật	5	13:30	15:30	C204
+Thực hành Tư duy tính toán	6	15:30	17:30	PM03
+
+=== KHỐI 2: CÔNG VIỆC & HẠN CHÓT (4 cột ngăn cách bằng Tab) ===
+Công việc	Môn học	Hạn (dd/mm)	Số giờ ước tính
+Bài tập Đồ thị & Luồng cực đại	Cấu trúc dữ liệu & Giải thuật	15/12	3
+Ôn tập Phân phối xác suất	Xác suất thống kê	16/12	2.5
+Chuẩn hóa lược đồ quan hệ BCNF	Cơ sở dữ liệu	18/12	2
+Báo cáo phân rã bài toán tuần 4	Tư duy tính toán	20/12	3.5
+Luyện đề giữa kỳ Giải thuật	Cấu trúc dữ liệu & Giải thuật	22/12	4

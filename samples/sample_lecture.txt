@@ -1,0 +1,61 @@
+[Trang 1]
+CHƯƠNG 1: TƯ DUY TÍNH TOÁN & PHÂN RÃ BÀI TOÁN XẾP LỊCH HỌC TẬP
+
+1. Đặt vấn đề
+Trong thực tế học tập, sinh viên thường gặp hai vấn đề lớn:
+- Lệch tải theo thời gian (Cramming): dồn toàn bộ bài tập sát ngày hết hạn dẫn đến kiệt sức và giảm khả năng ghi nhớ dài hạn.
+- Xung đột ràng buộc cứng: lịch tự học trùng với thời khóa biểu cố định trên lớp, khung giờ bận cá nhân, hoặc không chừa thời gian nghỉ giữa các ca học.
+
+2. Phân rã bài toán (Decomposition)
+Thay vì để một mô hình ngôn ngữ (LLM) tự đoán khung giờ một cách cảm tính, bài toán lập lịch được tách thành hai lớp rõ ràng:
+- Lớp hiểu ngữ cảnh và ý định người học (AI): chuyển câu yêu cầu tiếng Việt tự nhiên thành các thao tác có cấu trúc (dời buổi, chặn giờ bận, đổi thời lượng, ghim buổi).
+- Lớp tối ưu tất định (Deterministic Solver): tính lịch học thỏa mãn 100% ràng buộc cứng và tối ưu mục tiêu phân bố đều.
+
+[Trang 2]
+CHƯƠNG 2: MÔ HÌNH HÓA ĐỒ THỊ MIN-COST MAX-FLOW (MCMF)
+
+1. Ý tưởng đồ thị luồng cực tiểu chi phí
+Bài toán phân bổ giờ tự học được biểu diễn thành đồ thị có hướng gồm:
+- Đỉnh nguồn (Source) nối tới các nút Bài tập (Task) với dung lượng bằng tổng số đơn vị thời gian cần học (mỗi đơn vị = 30 phút).
+- Các nút Bài tập nối tới các nút Ngày hợp lệ trước hạn nộp (Deadline).
+- Các nút Ngày nối tới đỉnh đích (Sink) thông qua nhiều cạnh song song, mỗi cạnh đại diện cho 1 bậc tải trong ngày (ví dụ: ca thứ 1, ca thứ 2, ca thứ 3 trong ngày).
+
+2. Hiệu ứng giãn cách (Spacing Effect) bằng hàm chi phí lồi
+Để tránh dồn nhiều giờ vào một ngày duy nhất, chi phí của đơn vị thời gian thứ k trong cùng một ngày tăng phi tuyến theo bậc hai (hàm lồi):
+  cost(k) = base_cost + alpha * k^2
+Nhờ tính chất lồi của hàm chi phí, thuật toán Successive Shortest Path kết hợp Dijkstra và thế vị Johnson (Johnson Potentials) luôn ưu tiên rải đều các buổi học sang những ngày còn rảnh trước khi chất thêm tải vào một ngày đã bận.
+
+3. Thứ tự ưu tiên ràng buộc
+Hệ thống tuân thủ nghiêm ngặt thứ tự:
+  Buổi đã hoàn thành & Buổi đã ghim > Khung giờ bận > Thời khóa biểu cố định > Tối ưu MCMF.
+
+[Trang 3]
+CHƯƠNG 3: TRUY XUẤT VĂN BẢN TIẾNG VIỆT VỚI BM25 LAI
+
+1. Thách thức của tài liệu học tập tiếng Việt
+Khi sinh viên đặt câu hỏi hoặc tạo Quiz từ tài liệu PDF/PPTX, từ khóa tìm kiếm thường:
+- Không có dấu đầy đủ (ví dụ: "giai thuat tim kiem" thay vì "giải thuật tìm kiếm").
+- Dính chữ do trích xuất PDF hoặc dùng cụm từ ghép hai âm tiết.
+
+2. Cơ chế chấm điểm BM25 kết hợp
+Hệ thống chia nhỏ tài liệu theo các mốc [Trang N] hoặc [Slide N], sau đó tính điểm liên quan dựa trên 4 tín hiệu:
+- BM25 trên token có dấu (giữ độ chính xác ngữ nghĩa).
+- BM25 trên token không dấu (chống lỗi gõ thiếu dấu).
+- Khớp bigram (cặp từ liên tiếp như "tối ưu", "giãn cách", "lịch học").
+- Thưởng khớp nguyên cụm từ (Exact Phrase Match).
+Nhờ vậy, hệ thống chỉ nạp các đoạn tài liệu liên quan nhất vào ngữ cảnh của Gia sư AI và bộ sinh câu hỏi Quiz, giúp giảm nhiễu và hạn chế ảo giác (hallucination).
+
+[Trang 4]
+CHƯƠNG 4: PHƯƠNG PHÁP SOCRATIC & ÔN TẬP GIÃN CÁCH LEITNER
+
+1. Gia sư Socratic 4 bậc gợi ý
+Thay vì đưa thẳng đáp án khi người học hỏi bài tập, Gia sư AI dẫn dắt qua 4 mức tăng dần:
+- Mức 1: Gợi ý hướng tiếp cận hoặc khái niệm cốt lõi cần dùng.
+- Mức 2: Đưa một ví dụ tương tự đơn giản hơn để người học tự đối chiếu.
+- Mức 3: Phân tích bước trung gian, chừa bước chốt cuối cho người học hoàn thiện.
+- Mức 4: Chẩn đoán lỗ hổng kiến thức nền nếu người học vẫn bế tắc.
+
+2. Hệ thống hộp ôn tập Leitner
+Mỗi câu hỏi trắc nghiệm trả lời sai được đưa vào hàng đợi ôn tập giãn cách với 4 hộp chu kỳ:
+  Hộp 1 (1 ngày) -> Hộp 2 (3 ngày) -> Hộp 3 (7 ngày) -> Hộp 4 (14 ngày).
+Nếu trả lời đúng khi ôn lại, câu hỏi tiến lên hộp tiếp theo; nếu trả lời sai, câu hỏi quay về Hộp 1 để củng cố lại trí nhớ chủ động (Active Recall).

@@ -22,6 +22,37 @@ app = FastAPI(title="AI Student Assistant")
 # ============================================================
 # 2. CẤU HÌNH VÀ HẰNG SỐ
 # ============================================================
+def _load_dotenv(env_path: Optional[str] = None) -> None:
+    """Nạp biến môi trường từ file .env cục bộ nếu có; không ghi đè biến đã đặt trên shell."""
+    path = env_path or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+    if not os.path.isfile(path):
+        return
+    try:
+        with open(path, "r", encoding="utf-8-sig") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("export "):
+                    line = line[7:].lstrip()
+                if "=" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                key = key.strip()
+                val = val.strip()
+                if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+                    continue
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                    val = val[1:-1]
+                elif " #" in val:
+                    val = val.split(" #", 1)[0].rstrip()
+                os.environ.setdefault(key, val)
+    except OSError:
+        pass
+
+
+_load_dotenv()
+
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 def _resolve_gemini_model(raw=None) -> str:

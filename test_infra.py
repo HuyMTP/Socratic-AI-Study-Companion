@@ -125,6 +125,7 @@ from app import (
     _RateLimiter,
     _build_gemini_body,
     _client_key,
+    _load_dotenv,
     _resolve_gemini_model,
     api_chat,
     api_chat_stream,
@@ -525,4 +526,35 @@ def test_sb_save_progress_enforces_verified_owner_and_handles_refresh(monkeypatc
     assert rpc_tokens == ["Bearer old_tok", "Bearer fresh_save_tok"]
     assert saved_payloads[-1]["p_data"]["owner"] == "uid_verified"
     assert new_sess["access_token"] == "fresh_save_tok"
+
+
+def test_load_dotenv_parses_values_and_preserves_existing_env(tmp_path, monkeypatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "\n".join(
+            [
+                "# comment dong dau",
+                "",
+                'export DOTENV_QUOTED="gia tri co khoang trang"',
+                "DOTENV_SINGLE='single_val'",
+                "DOTENV_PLAIN=plain_val # inline comment",
+                "DOTENV_KEEP=from_file",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    for k in ("DOTENV_QUOTED", "DOTENV_SINGLE", "DOTENV_PLAIN"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("DOTENV_KEEP", "from_shell")
+
+    _load_dotenv(str(env_file))
+
+    assert backend.os.environ["DOTENV_QUOTED"] == "gia tri co khoang trang"
+    assert backend.os.environ["DOTENV_SINGLE"] == "single_val"
+    assert backend.os.environ["DOTENV_PLAIN"] == "plain_val"
+    assert backend.os.environ["DOTENV_KEEP"] == "from_shell"
+
+    # Không ném lỗi khi file .env không tồn tại
+    _load_dotenv(str(tmp_path / "does_not_exist.env"))
+
 
