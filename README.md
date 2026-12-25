@@ -22,9 +22,10 @@ Thay vì trả lời thẳng đáp án hay để AI tự bịa khung giờ rời
 ## Tính năng nổi bật
 
 ### 1. Gia sư AI Socratic & Đa phương thức
-- **Hai chế độ chuyên biệt:** `Giải thích khái niệm` (gợi mở từng bước, không giải hộ bài tập) và `Tóm tắt tài liệu`, kèm 3 mức độ giải thích (`Ngắn gọn`, `Vừa phải`, `Chi tiết`).
+- **Hai chế độ chuyên biệt:** `Giải thích khái niệm` (gợi mở từng bước, không giải hộ bài tập) và `Tóm tắt tài liệu`, kèm 3 mức độ giải thích (`Dễ hiểu (như mới học lần đầu)`, `Vừa phải`, `Chuyên sâu`).
+- **Hiển thị công thức toán học (LaTeX/KaTeX):** Render công thức toán học trực tiếp trong phản hồi Gia sư AI qua `katex@0.16.11` kèm fallback văn bản an toàn nếu thư viện chưa tải được.
 - **Thang gợi ý 4 cấp & Chuyển sang Quiz:** Theo dõi `hint_level` (1 → 4) và `beg_streak` (số lượt nài nỉ làm bài hộ liên tiếp). Khi `beg_streak` chạm mốc **5 lượt** (hoặc đủ ngữ cảnh học thuật), khung chat hiển thị thẻ CTA để người học chủ động bấm làm ngay bộ Quiz 5 câu theo đúng chủ đề đang trao đổi.
-- **Đọc nhiều định dạng tài liệu:** Hỗ trợ tải và trích xuất văn bản từ **PDF** (`pypdf`), **DOCX** (`python-docx`), **PPTX** (`python-pptx`) và **TXT** (`UTF-8`, `UTF-16`, `CP1258`, `Latin-1`).
+- **Đọc nhiều định dạng tài liệu (tối đa `20 MiB`):** Quản lý qua mục **Tài liệu học** ngay trên trang **Gia sư AI**, hỗ trợ tải và trích xuất văn bản từ **PDF** (`pypdf`), **DOCX** (`python-docx`), **PPTX** (`python-pptx`) và **TXT** (`UTF-8`, `UTF-16`, `CP1258`, `Latin-1`).
 - **Gửi & dán tối đa 10 hình ảnh mỗi lượt chat:** Bấm nút `+` hoặc dán ảnh (`Ctrl + V`) vào ô nhập (cả trang **Gia sư AI** chính lẫn **Floating Chat Widget**). Ảnh được nén qua `<canvas>` (cạnh dài tối đa `1024px`, JPEG `0.78`) trước khi gửi lên Gemini; không lưu chuỗi base64 ảnh vào `localStorage`/Supabase để giữ dung lượng nhẹ.
 - **Floating Chat đồng bộ:** Dùng chung lịch sử hội thoại, `tutor_state` và luồng SSE trên mọi trang (tự ẩn khi đang ở trang `Gia sư AI` hoặc trong `Góc tập trung`, hỗ trợ bấm ra ngoài hoặc nhấn `Esc` để đóng).
 
@@ -59,12 +60,12 @@ Khi người học nhắn yêu cầu bằng tiếng Việt tự nhiên, backend 
 - **Ôn tập giãn cách Leitner:** Câu trả lời sai tự động vào hàng đợi ôn tập với chu kỳ hộp `1 → 3 → 7 → 14` ngày.
 
 ### 5. Góc tập trung (Pomodoro) & Bộ đếm siêng năng
-- **Đồng hồ Pomodoro:** Hỗ trợ preset `25/5` hoặc `45/10`, chế độ toàn màn hình (`#focusOverlay`), gắn trực tiếp vào phiên **Lịch tự xếp** hoặc **Công việc** đang làm để tự cộng giờ hoàn thành, và tích hợp tìm kiếm/phát nhạc nền YouTube.
+- **Đồng hồ Pomodoro:** Hỗ trợ preset `25/5` hoặc `45/10`, âm chuông báo hết giờ, tự động chuyển sang phiên nghỉ, chế độ nghiêm ngặt tạm dừng khi rời tab, chế độ toàn màn hình (`#focusOverlay`), gắn trực tiếp vào phiên **Lịch tự xếp** hoặc **Công việc** đang làm để tự cộng giờ hoàn thành, và tích hợp tìm kiếm/phát nhạc nền YouTube.
 - **Bộ đếm siêng năng (00:00–23:59 giờ địa phương):** Hiển thị tổng số ngày đã học và chuỗi ngày học liên tiếp (`🔥`) trên trang **Tổng quan**, tự lọc bỏ mọi ngày tương lai ở cả client lẫn server.
 
 ### 6. Đồng bộ đám mây (Supabase), Chế độ khách & Giao diện Warm Paper EdTech
 - **Chế độ khách hoàn chỉnh:** Có thể dùng ngay không cần tài khoản; menu tài khoản cho phép đổi **Giao diện (`Sáng` / `Tối`)**, **Cỡ chữ (`Nhỏ` / `Vừa` / `Lớn`)** và **Xuất dữ liệu (`.json`)**.
-- **Supabase Auth + Row Level Security (RLS):** Đồng bộ thời khóa biểu, danh sách bài tập, tiến độ Quiz/Leitner, `studyDates`, `scheduleConstraints`, `completedTasks`, `scheduleResult`, `schedulerPrefs`, `userSettings`, `tutorState` và đoạn chat gần nhất.
+- **Supabase Auth + Row Level Security (RLS):** Hỗ trợ cập nhật tên hiển thị (`/api/auth/display-name`), ảnh đại diện (`/api/auth/avatar`) và đồng bộ thời khóa biểu, danh sách bài tập, tiến độ Quiz/Leitner, `studyDates`, `scheduleConstraints`, `completedTasks`, `scheduleResult`, `schedulerPrefs`, `userSettings`, `tutorState` cùng đoạn chat gần nhất.
 - **Hệ thống giao diện `Warm Paper EdTech`:** Sử dụng duy nhất họ chữ `Be Vietnam Pro`, toàn bộ màu định nghĩa bằng CSS custom properties đạt chuẩn WCAG AA (`styles.css`), 3 breakpoint chuẩn (`1024px`, `768px`, `480px`), quản lý tiêu điểm & phím `Esc` cho các modal/drawer (chi tiết trong [`DESIGN.md`](DESIGN.md)).
 
 ---
@@ -74,7 +75,7 @@ Khi người học nhắn yêu cầu bằng tiếng Việt tự nhiên, backend 
 ```text
 Socratic AI Study Companion/
 ├── app.py                  # Backend FastAPI: Gemini Chat/SSE, 11 tool lịch, MCMF, Quiz BM25, Upload, Supabase & Rate Limiter
-├── index.html              # Giao diện đa trang SPA (Tổng quan, Gia sư AI, Tài liệu, Quiz, Lịch trình & Công việc, Xếp lịch tự động, Góc tập trung, Cài đặt)
+├── index.html              # Giao diện đa trang SPA (Tổng quan, Gia sư AI, Quiz ôn tập, Góc tập trung, Lịch trình & Công việc, Xếp lịch tự động, Cài đặt)
 ├── styles.css              # Design system Warm Paper EdTech (Light/Dark tokens, responsive 3 breakpoint)
 ├── app.js                  # State management, chat SSE + đa ảnh, modal chỉnh/ghim lịch, Diff/Undo, Pomodoro, Supabase client
 ├── week.js                 # Lưới Lịch tuần (Lịch cố định, Lịch tự xếp, giờ bận bấm gỡ, hỗ trợ 06:00–22:30 & 05:00–24:00)
@@ -92,26 +93,6 @@ Socratic AI Study Companion/
 ├── requirements-dev.txt    # Thư viện phát triển & kiểm thử (bao gồm pytest)
 ├── render.yaml             # Cấu hình deploy Render Web Service
 ├── .env.example            # Mẫu biến môi trường chạy cục bộ
-├── docs/
-│   ├── 01_engineering_report/           # Báo cáo kỹ thuật
-│   │   └── Engineering_Report.pdf
-│   ├── 03_architecture_design/          # Kiến trúc và thiết kế hệ thống
-│   │   └── architecture_design_pack.pdf
-│   ├── 04_evaluation/                   # Đánh giá và kiểm thử
-│   │   ├── datasets/                    # Dữ liệu đầu vào cho 4 bộ benchmark
-│   │   │   ├── bm25_queries.json
-│   │   │   ├── mcmf_scenarios.json
-│   │   │   ├── schedule_tools_benchmark.json
-│   │   │   └── socratic_benchmark.json
-│   │   ├── scripts/
-│   │   │   └── run_eval.py              # Chạy đánh giá offline hoặc live
-│   │   ├── results/
-│   │   │   ├── results_v1_before.json   # Kết quả trước cải tiến
-│   │   │   ├── results_v2_after.json    # Kết quả sau cải tiến
-│   │   │   └── pytest_output.txt        # Nhật ký kiểm thử hồi quy trên Windows
-│   │   └── evaluation_report.pdf
-│   └── 05_failure_risk/                 # Phân tích lỗi và rủi ro
-│       └── failure_risk_pack.pdf
 └── samples/                # Bộ dữ liệu mẫu sạch để kiểm thử nhanh không cần tự chuẩn bị
     ├── sample_lecture.txt          # Tài liệu bài giảng mẫu 4 trang (Tư duy tính toán, MCMF, BM25, Leitner)
     ├── sample_timetable_tasks.txt  # Thời khóa biểu & 5 deadline mẫu định dạng Tab để dán (Ctrl + V)
@@ -129,7 +110,7 @@ Socratic AI Study Companion/
 | `SUPABASE_KEY` | Có (nếu dùng Cloud) | — | Publishable / Anon key của Supabase |
 | `YOUTUBE_API_KEY` | Không | — | API key YouTube Data v3 để tìm nhạc trong Góc tập trung (vẫn hỗ trợ dán link trực tiếp nếu không cấu hình) |
 | `GEMINI_MODEL` | Không | `gemini-3.5-flash-lite` | Model Gemini sử dụng (tự kiểm tra an toàn và fallback về mặc định nếu sai định dạng) |
-| `AI_CHAT_RPM` | Không | `20` | Giới hạn số lượt gọi chat/phút theo IP |
+| `AI_CHAT_RPM` | Không | `20` | Giới hạn số lượt gọi chat và trích xuất bảng/phút theo IP |
 | `AI_QUIZ_RPM` | Không | `8` | Giới hạn số lượt tạo Quiz/phút theo IP |
 
 ---
@@ -138,8 +119,8 @@ Socratic AI Study Companion/
 
 ### Bước 1: Cài đặt thư viện Python
 ```bash
-git clone <url-repository-cua-ban>
-cd "Socratic AI Study Companion"
+git clone https://github.com/HuyMTP/Socratic-AI-Study-Companion.git
+cd Socratic-AI-Study-Companion
 pip install -r requirements.txt
 ```
 *(Nếu muốn chạy thêm bộ kiểm thử tự động `pytest`, cài bằng `pip install -r requirements-dev.txt`. Khuyến nghị Python `3.10+`; kiểm thử tự động trong dự án đã xác nhận chạy xanh trên Python `3.15`.)*
@@ -175,7 +156,7 @@ Mở trình duyệt tại `http://127.0.0.1:8501`.
 
 Thư mục `samples/` cung cấp sẵn dữ liệu sạch để người chấm hoặc thành viên mới kiểm thử trọn bộ tính năng ngay:
 
-- [`samples/sample_lecture.txt`](samples/sample_lecture.txt): Nạp ở trang **Tài liệu** hoặc **Gia sư AI** để thử tóm tắt, hỏi khái niệm và sinh Quiz bằng BM25 tiếng Việt.
+- [`samples/sample_lecture.txt`](samples/sample_lecture.txt): Nạp qua mục **Tài liệu học** trên trang **Gia sư AI** để thử tóm tắt, hỏi khái niệm và sinh Quiz bằng BM25 tiếng Việt.
 - [`samples/sample_timetable_tasks.txt`](samples/sample_timetable_tasks.txt): Sao chép từng khối và nhấn `Ctrl + V` trực tiếp vào bảng **Lịch cố định** và **Công việc & Hạn chót**, sau đó chạy **Xếp lịch tự động (MCMF)**.
 - [`samples/sample_problem.png`](samples/sample_problem.png): Dán hoặc tải lên khung chat **Gia sư AI** để thử chế độ gợi mở Socratic đa phương thức trên ảnh bài tập.
 
@@ -221,7 +202,7 @@ Dự án đi kèm [`render.yaml`](render.yaml) chuẩn để deploy nhanh bằng
 
 ## Bảo mật & Độ tin cậy
 
-- **Phục vụ tệp tĩnh theo whitelist:** `GET /static/{filename}` chỉ cho phép 5 tệp trong `STATIC_FILES` (`app.js`, `progress.js`, `quiz.js`, `week.js`, `styles.css`) kèm header `Cache-Control: no-cache`; mọi đường dẫn nhạy cảm khác (`.env`, `app.py`, file `.sql`, v.v.) đều trả về `404`.
-- **Chống XSS ở Frontend:** Toàn bộ phản hồi Markdown từ AI đều được render qua `marked` và làm sạch bằng `DOMPurify` trước khi đưa vào DOM.
+- **Phục vụ tệp tĩnh & trang giao diện theo whitelist:** `GET /static/{filename}` chỉ cho phép 5 tệp trong `STATIC_FILES` (`app.js`, `progress.js`, `quiz.js`, `week.js`, `styles.css`) kèm header `Cache-Control: no-cache`; `GET /{page_slug}` chỉ chấp nhận các route nằm trong `VALID_PAGES`; mọi đường dẫn nhạy cảm khác (`.env`, `app.py`, file `.sql`, v.v.) đều trả về `404`.
+- **Chống XSS ở Frontend:** Toàn bộ phản hồi Markdown/toán học từ AI đều được render qua `marked` và `KaTeX` rồi làm sạch bằng `DOMPurify` trước khi đưa vào DOM.
 - **Cô lập dữ liệu Supabase & Xác thực phía server:** Backend xác thực token qua `/auth/v1/user` để lấy `uid` thật (từ chối `user_id` giả mạo từ client), tự động gia hạn JWT qua `sb_refresh()` khi gặp `401`, và ép `owner == uid` khi lưu; phía DB bật RLS theo `auth.uid()`, thu hồi quyền `anon` và giới hạn payload `learning_progress` tối đa `500 KB`.
-- **Chống quá tải AI:** Rate limiter theo cửa sổ trượt (`_RateLimiter`) giới hạn tần suất gọi `/api/chat`, `/api/chat/stream` và `/api/quiz/generate`, trả về mã `429` kèm header `Retry-After`.
+- **Chống quá tải AI:** Rate limiter theo cửa sổ trượt (`_RateLimiter`) giới hạn tần suất gọi `/api/chat`, `/api/chat/stream`, `/api/table/extract` và `/api/quiz/generate`, trả về mã `429` kèm header `Retry-After`.
